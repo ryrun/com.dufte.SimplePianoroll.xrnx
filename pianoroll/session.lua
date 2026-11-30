@@ -10,7 +10,6 @@ return function(modules)
     local preview = modules.preview
     local scale = modules.scale
     local selection = modules.selection
-    local actions = modules.actions
     local module = modules.session
     local auxiliaryUi = modules.auxiliaryUi
     local colors = modules.colors
@@ -413,6 +412,7 @@ return function(modules)
                     module.refreshStates.updateGridCanvas = true
                     dialog.restoreFocus()
                 end
+                if host.canEditNotes() and input.updatePointerModifiers() then mouse.updateCursor() end
                 if module.refreshStates.refreshControls then controls.refreshNoteControls() end
                 if module.refreshStates.refreshPianoRollNeeded then grid.fillPianoRoll() end
                 if host.canEditNotes() then
@@ -665,21 +665,7 @@ return function(modules)
             dialog.windowObj = host.app:show_custom_dialog(title, dialog.windowContent,
                 function(_, key)
                     if not host.canEditNotes() then return key end
-                    if host.isPhraseMode() then
-                        if not preferences.disableKeyHandler.value and key.state == "pressed" then
-                            if key.modifiers == "" and (key.name == "del" or key.name == "back" or key.name == "delete" or key.name == "backspace") then
-                                editor.removeSelectedNotes()
-                                return
-                            end
-                            local histogramModifier = preferences.swapCtrlAlt.value and "control" or "alt"
-                            if key.name == "h" and key.modifiers == histogramModifier then
-                                actions.executeToolAction("histogram", true)
-                                return
-                            end
-                        end
-                        return key
-                    end
-                    host.song.transport.edit_mode = false
+                    if not host.isPhraseMode() then host.song.transport.edit_mode = false end
                     if not input.handleKeyEvent(key) then return key end
                 end, {
                     send_key_repeat = true,

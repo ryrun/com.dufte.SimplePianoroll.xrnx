@@ -191,4 +191,182 @@ assert(action("arpeggio", false, 1, 4))
 assert(phrase:line(7):note_column(1).note_value == 72)
 assert(modules.selection.noteSelection[1].len == 2)
 
+-- Real input handlers must select notes even when Renoise lists a canvas before the button.
+phrase = sequence(8)
+context.phrase, context.editLine, context.sample = phrase, 1, 0
+local first, second = note(1, 1, 61, 0), note(1, 4, 63, 1)
+for id, value in pairs({first = first, second = second}) do
+    value.idx, value.dly, value.end_dly = id, 0, 0
+    value.rowIndex = value.note - 59
+    pattern.writeNote(song, value)
+end
+local prefs = modules.settings.preferences
+for name, value in pairs({
+    gridXZoom = 1, swapCtrlAlt = false, enableInvisibleLasso = false, resetVolPanDlyControlOnClick = false,
+    clickAreaSizeForScalingPx = 3, disableKeyHandler = false, azertyMode = false, autoEnableDelayWhenNeeded = true,
+    restrictNotesToScale = false, useChordStampingForNotePreview = false, scrollWheelSpeed = 4,
+}) do
+    prefs[name] = {value = value}
+end
+local views = {
+    canvas = {width = 128}, pianorollColumns = {width = 128, height = 80},
+    canvas_selection = {update = function() end}, key_state = {},
+    first = {origin = {x = 0}, width = 32}, second = {origin = {x = 48}, width = 32},
+}
+modules.dialog.vbw = views
+local geometry = modules.geometry
+require("pianoroll.geometry")(modules)
+geometry.gridWidth, geometry.gridHeight = 8, 8
+geometry.gridStepSizeW, geometry.gridStepSizeH, geometry.noteOffset = 16, 10, 60
+modules.grid.noteData = {first = first, second = second}
+modules.grid.findNoteByButtonId = function(id) return modules.grid.noteData[id] end
+modules.grid.finishDragMeasurement = function() end
+modules.grid.fillPianoRoll = function() end
+modules.session.finishNoteDrag = function() end
+modules.preview.stopPhraseNotePreviews = function() end
+modules.preview.isPhrasePlaying = function() return false end
+modules.timeline.getPhraseEditLine = function() return context.editLine end
+modules.selection.updateNoteSelection = updateNoteSelection
+modules.selection.noteSelection = {}
+local savedPlatform = os.platform
+os.platform = function() return "MACINTOSH" end
+require("pianoroll.input")(modules)
+os.platform = savedPlatform
+require("pianoroll.ui.controls")(modules)
+require("pianoroll.mouse")(modules)
+
+local function mouseEvent(kind, x, y, hovered, flags, button)
+    button = button or "left"
+    return modules.mouse.handleMouse({
+        type = kind, position = {x = x, y = y}, button = button,
+        button_flags = {[button] = kind ~= "up"}, hover_views = hovered or {},
+        modifier_flags = flags or {control = false, shift = false, alt = false},
+    })
+end
+
+local function key(name, modifiers, state, noteValue)
+    return modules.input.handleKeyEvent({name = name, modifiers = modifiers or "", state = state or "pressed", note = noteValue})
+end
+
+mouseEvent("down", 10, 63, {{id = "canvas_selection"}, {id = "first"}})
+assert(#modules.selection.noteSelection == 1 and modules.selection.noteSelection[1] == first)
+mouseEvent("up", 10, 63)
+mouseEvent("down", 53, 46, {{id = "canvas"}, {id = "second"}}, {shift = true})
+assert(#modules.selection.noteSelection == 2)
+mouseEvent("up", 53, 46)
+mouseEvent("down", 10, 63, {{id = "first"}}, {control = true})
+mouseEvent("up", 10, 63)
+assert(#modules.selection.noteSelection == 1 and modules.selection.noteSelection[1] == second)
+mouseEvent("down", 2, 73)
+mouseEvent("drag", 65, 35)
+assert(#modules.selection.noteSelection == 2)
+mouseEvent("up", 65, 35)
+assert(not views.canvas_selection.visible)
+
+-- Ctrl-drag can start over a note. Apply the selection on drag and keep it when Ctrl is released first.
+assert(key("esc"))
+mouseEvent("down", 10, 63, {{id = "first"}}, {control = true})
+mouseEvent("drag", 65, 35, nil, {control = true})
+assert(views.canvas_selection.visible and #modules.selection.noteSelection == 2)
+mouseEvent("up", 65, 35)
+assert(not views.canvas_selection.visible and #modules.selection.noteSelection == 2)
+
+-- macOS can report physical Ctrl as meta, with right button flags and no button on the drag event.
+assert(key("esc") and key("f1"))
+mouseEvent("down", 2, 73, nil, {meta = true}, "right")
+modules.mouse.handleMouse({
+    type = "drag", position = {x = 65, y = 35}, button_flags = {right = true},
+    hover_views = {}, modifier_flags = {meta = true},
+})
+assert(views.canvas_selection.visible and #modules.selection.noteSelection == 2)
+mouseEvent("up", 65, 35, nil, nil, "right")
+assert(not views.canvas_selection.visible and phrase:line(1):note_column(1).note_value == 61)
+-- A physical Control modifier can also travel with a left-button event.
+assert(key("esc"))
+mouseEvent("down", 10, 63, {{id = "first"}}, {meta = true})
+mouseEvent("drag", 65, 35, nil, {meta = true})
+assert(views.canvas_selection.visible and #modules.selection.noteSelection == 2)
+mouseEvent("up", 65, 35)
+
+-- The host state can be the only indication that Control was held on mouse-down.
+assert(key("esc"))
+modules.host.app.key_modifier_states = {control = "pressed"}
+modules.mouse.handleMouse({
+    type = "down", position = {x = 2, y = 73}, button_flags = {left = true},
+    hover_views = {}, modifier_flags = {},
+})
+modules.host.app.key_modifier_states.control = "released"
+mouseEvent("drag", 65, 35)
+assert(views.canvas_selection.visible and #modules.selection.noteSelection == 2)
+mouseEvent("up", 65, 35)
+
+assert(key("f2"))
+
+assert(key("esc"))
+assert(#modules.selection.noteSelection == 0)
+assert(key("a", "command"))
+assert(#modules.selection.noteSelection == 2)
+assert(key("c", "command") and #editor.clipboard == 2)
+assert(key("up"))
+assert(phrase:line(1):note_column(1).note_value == 62 and phrase:line(4):note_column(1).note_value == 64)
+assert(key("right", "control"))
+assert(first.len == 3 and second.len == 3)
+assert(key("right", "shift + control"))
+assert(key("right", "shift + control", "released"))
+assert(phrase.delay_column_visible and not songData.delay_column_visible)
+assert(key("del"))
+assert(phrase:line(1):note_column(1).note_value >= 120 and phrase:line(4):note_column(1).note_value >= 120)
+assert(key("f1") and modules.input.penMode)
+assert(key("f3") and modules.input.audioPreviewMode)
+assert(key("f2") and not modules.input.audioPreviewMode)
+
+-- A held keyboard note and the right arrow enter a note at the Phrase cursor.
+context.editLine = 2
+song.transport.octave = 5
+assert(key("z", "", "pressed", 0))
+assert(key("right"))
+assert(phrase:line(2):note_column(1).note_value == 60 and context.editLine == 3)
+assert(key("z", "", "released", 0))
+assert(next(modules.timeline.notesPlaying) == nil)
+assert(song.transport.edit_mode and song.transport.follow_player)
+assert(songData:line(2):note_column(1).note_value == 121)
+
+-- Dragging and right-click erasing use the selected phrase even when note buttons are overlaid.
+local dragged = pattern.readPatternNotes(song, 0, geometry.noteValue2GridRowOffset, {})[1]
+dragged.idx, dragged.end_vel = "dragged", 255
+modules.grid.noteData = {dragged = dragged}
+views.dragged = {origin = {x = 16}, width = 16}
+modules.grid.redrawNotes = function() end
+modules.grid.startDragMeasurement = function() end
+modules.session.editDraggedNotes = function(edit, ...) return edit(...) end
+prefs.setVelocityWhenDrawingNotes = {value = false}
+mouseEvent("down", 19, 75, {{id = "canvas"}, {id = "dragged"}})
+mouseEvent("drag", 20, 75)
+mouseEvent("drag", 37, 75)
+mouseEvent("up", 37, 75)
+assert(dragged.line == 3 and phrase:line(3):note_column(1).note_value == 60)
+assert(key("f1"))
+mouseEvent("down", 37, 75, {{id = "canvas"}, {id = "dragged"}}, nil, "right")
+assert(phrase:line(3):note_column(1).note_value >= 120)
+mouseEvent("up", 37, 75, nil, nil, "right")
+assert(songData:line(3):note_column(1).note_value == 121)
+
+-- Find empty grid space by coordinates and draw with the same pen handler.
+modules.grid.noteData = {}
+modules.grid.reindexNotes = function(notes)
+    for _, value in ipairs(notes) do modules.grid.noteData[value.idx] = value end
+end
+modules.grid.noteKey = function(step, row, column) return step .. "_" .. row .. "_" .. column end
+prefs.resetNoteSizeOnNoteDraw = {value = true}
+context.phrase.instrument_column_visible = false
+mouseEvent("down", 50, 64)
+assert(phrase:line(4):note_column(1).note_value == 61)
+assert(#modules.selection.noteSelection == 1)
+mouseEvent("up", 50, 64)
+
+-- Locked Phrase Scripts yield mouse and keyboard events without editing.
+modules.host.canEditNotes = function() return false end
+assert(mouseEvent("down", 10, 63, {{id = "first"}}).type == "down")
+assert(not key("del") and phrase:line(4):note_column(1).note_value == 61)
+
 renoise = savedRenoise

@@ -430,6 +430,22 @@ assert(views.mode_audiopreview.active)
 views.mode_audiopreview.notifier()
 assert(modules.input.audioPreviewMode)
 
+-- Phrase mode polls Renoise even while the pointer is stationary.
+views.mode_pen.notifier()
+preferences.midiIn = {value = false}
+preferences.keyInfoTime = {value = 1}
+local realRefreshControls = modules.controls.refreshNoteControls
+modules.controls.refreshNoteControls = refreshNoteControls
+refreshNoteControls()
+assert(views.pianorollColumns.cursor == "pencil")
+modules.host.app.key_modifier_states = {control = "pressed"}
+tool.app_idle_observable:notify()
+assert(views.pianorollColumns.cursor == "default")
+modules.host.app.key_modifier_states.control = "released"
+tool.app_idle_observable:notify()
+assert(views.pianorollColumns.cursor == "pencil")
+modules.controls.refreshNoteControls = realRefreshControls
+
 local previewOn, previewOff = 0, 0
 function song:trigger_instrument_note_on(instrument, trackIndex, pitch)
     assert(instrument == 1 and trackIndex == 1 and pitch == 48)

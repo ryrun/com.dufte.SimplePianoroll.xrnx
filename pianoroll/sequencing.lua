@@ -156,6 +156,8 @@ return function(modules)
 
     --step sequencing like in other daws
     function module.stepSequencing(pos, steps)
+        local context = host.phraseContext
+        local patch = context and context.phrase.instrument_column_visible and context.sample or 255
         local refresh = false
         local column
         local newLen
@@ -180,14 +182,14 @@ return function(modules)
                 notedata = {
                     column = 0,
                     line = pos,
-                    len = 1,
+                    len = context and steps or 1,
                     note = note,
-                    vel = controls.currentNoteVelocity,
+                    vel = context and timeline.notesPlaying[note] or controls.currentNoteVelocity,
                     end_vel = 0,
-                    pan = 0,
+                    pan = context and controls.currentNotePan or 0,
                     dly = 0,
                     end_dly = 0,
-                    ins = controls.currentInstrument
+                    ins = context and patch or controls.currentInstrument
                 }
                 column = pattern.returnColumnWhenEnoughSpaceForNote(host.song, notedata.line, notedata.len, notedata.dly, notedata.end_dly)
                 if column then

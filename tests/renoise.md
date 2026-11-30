@@ -40,6 +40,14 @@ sequencer tracks.
   play cursor on one-shot and looping phrases. Scroll over the piano keys
   and grid, use Shift+wheel for horizontal scrolling, and zoom over the
   timeline or with Control+wheel over the grid.
+- In a pattern phrase, use F2 to click notes, extend the selection with
+  Shift-click, toggle notes with Ctrl/Command-click, and drag a selection
+  rectangle. Drag selected notes and their right edges. In F1, draw with
+  the pen and erase with the right mouse button. Repeat the selection
+  and editing actions with keyboard shortcuts, including copy, paste,
+  transpose, length, Delete and Undo. Hold a note key or MIDI note and
+  advance the edit cursor to enter a step. Repeat with a Phrase Script
+  selected and check that editing stays locked.
 - Use the Tool Panel in a pattern phrase. Select notes, transpose and
   reverse them, cut and paste, and apply Quick Arp with a different LPB from
   the song. Run Undo and Redo and check the pinned phrase. Enable the sample

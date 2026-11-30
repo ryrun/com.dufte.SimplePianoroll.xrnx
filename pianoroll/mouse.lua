@@ -472,6 +472,13 @@ return function(modules)
             if zoomModifier and mouseXPosition and not horizontal then
                 return module.handleTimelineMouse({direction = delta, position = {x = mouseXPosition}})
             end
+            if not horizontal and #selection.noteSelection > 0 and not zoomModifier then
+                input.updateModifiers(modifiers)
+                if input.modifier.keyAlt or input.modifier.keyShift then
+                    input.handleKeyEvent({name = delta < 0 and "scrollup" or "scrolldown"}, mouseXPosition)
+                    return
+                end
+            end
             local slider = (horizontal or modifiers.shift) and dialog.stepSlider or dialog.noteSlider
             dialog.setScrollbarValue(slider.value + delta * preferences.scrollWheelSpeed.value, slider)
             return
@@ -498,6 +505,56 @@ return function(modules)
         state.dragging = true
     end
 
+    local function handlePhraseRectangle(event, x, y, startButton)
+        local state = module.xypadpos
+        if startButton then
+            local note
+            for _, view in ipairs(event.hover_views) do
+                note = grid.findNoteByButtonId(view.id)
+                if note then break end
+            end
+            state.phraseRectangle = {
+                button = startButton,
+                note = note,
+                additive = input.modifier.keyShift,
+                startX = event.position.x,
+                startY = event.position.y,
+            }
+            state.nx, state.ny = x, y
+            state.previewmode, state.dragging = false, false
+            module.updateCursor()
+            return true
+        end
+
+        local rectangle = state.phraseRectangle
+        if not rectangle then return false end
+        if event.type == "drag" and (event.button == rectangle.button or event.button_flags[rectangle.button]
+            or event.button_flags.left) then
+            if state.dragging or math.abs(event.position.x - rectangle.startX) > 3
+                or math.abs(event.position.y - rectangle.startY) > 3 then
+                drawSelectionRectangle(x, y, rectangle.additive)
+            end
+            return true
+        end
+        if event.type == "up" and (event.button == rectangle.button or event.button == "left"
+            or not event.button and not event.button_flags[rectangle.button] and not event.button_flags.left) then
+            if state.dragging then
+                drawSelectionRectangle(x, y, rectangle.additive)
+                dialog.vbw.canvas_selection.visible = false
+            elseif rectangle.note then
+                selection.updateNoteSelection(rectangle.note, rectangle.note)
+            elseif not rectangle.additive then
+                selection.updateNoteSelection(nil, true)
+            end
+            state.phraseRectangle = nil
+            state.dragging = false
+            state.leftClick = false
+            module.updateCursor()
+            return true
+        end
+        return false
+    end
+
     --handle mouse events
     function module.handleMouse(event)
         if not host.canEditNotes() then return event end
@@ -505,11 +562,31 @@ return function(modules)
         local phraseMode = host.isPhraseMode()
         if phraseMode then
             if event.type == "wheel" then return module.handleScrollWheel(event) end
+            if input.updatePointerModifiers(flags) then module.updateCursor() end
         end
         local pianorollColumns = dialog.vbw["pianorollColumns"]
         local x, y, clickedNote, hitGrid, forceScaling, val_x, val_y, quickRefresh, forceFullRefresh
         local gridWidthScaled = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
         local minGridStep = geometry.computeAlignedGridSkipX()
+
+        if phraseMode then
+            local startButton
+            if event.type == "down" then
+                local button = event.button or (event.button_flags.left and "left") or (event.button_flags.right and "right")
+                if (button == "left" or button == "right") and input.modifier.keyControl then
+                    startButton = button
+                elseif button == "right" and (flags.meta or flags.super) then
+                    startButton = button
+                end
+            end
+            if startButton or module.xypadpos.phraseRectangle then
+                local column = math.floor(gridWidthScaled * event.position.x / pianorollColumns.width) + 1
+                local row = math.floor(geometry.gridHeight - geometry.gridHeight * event.position.y / pianorollColumns.height + 1)
+                column = geometry.clamp(column, 1, gridWidthScaled)
+                row = geometry.clamp(row, 1, geometry.gridHeight)
+                if handlePhraseRectangle(event, column, row, startButton) then return end
+            end
+        end
 
         --filter out bad move events from modifier keys, bug 3.5.4
         if module.xypadpos.last_x
