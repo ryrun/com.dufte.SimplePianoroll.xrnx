@@ -874,20 +874,18 @@ return function(modules)
                         x = math.floor(val_x)
                         y = math.floor(val_y)
                     else
-                        type, x, y, c = grid.noteButtonPosition(event.hover_views[1]['id'])
-                        if type and x and y and c then
-                            if type == "b" or type == "br" then
-                                local note_data = grid.findNoteAt(x, y, c)
-                                module.xypadpos.mouseCursor = "move"
-                                forceScaling = false
-                                if type == "b"
-                                    and note_data.step + note_data.len - 1 <= gridWidthScaled
-                                    and event.position['x'] >= el.origin.x + el.width - preferences.clickAreaSizeForScalingPx.value
-                                then
-                                    module.xypadpos.mouseCursor = "resize_horizontal"
-                                    forceScaling = true
-                                end
-                                type = "b"
+                        local note_data, isRetrigger = grid.findNoteByButtonId(event.hover_views[1]['id'])
+                        if note_data then
+                            type = "b"
+                            x, y, c = note_data.step, geometry.noteValue2GridRowOffset(note_data.note, true), note_data.column
+                            module.xypadpos.mouseCursor = "move"
+                            forceScaling = false
+                            if not isRetrigger
+                                and note_data.step + note_data.len - 1 <= gridWidthScaled
+                                and event.position['x'] >= el.origin.x + el.width - preferences.clickAreaSizeForScalingPx.value
+                            then
+                                module.xypadpos.mouseCursor = "resize_horizontal"
+                                forceScaling = true
                             end
                         end
                     end
@@ -926,7 +924,11 @@ return function(modules)
             session.refreshStates.blockLineModifier = false
             grid.fillPianoRoll()
         elseif quickRefresh then
+            local dragNote = grid.noteData[module.xypadpos.idx]
             grid.redrawNotes(selection.noteSelection)
+            if dragNote then
+                module.xypadpos.idx = dragNote.idx
+            end
         end
     end
 end

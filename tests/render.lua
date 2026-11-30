@@ -1,6 +1,10 @@
 local function testRedraw()
     local views, rendered = {}, {}
-    views.pianorollColumns = {add_child = function(_, button) rendered[#rendered + 1] = button end}
+    local removed = {}
+    views.pianorollColumns = {
+        add_child = function(_, button) rendered[#rendered + 1] = button end,
+        remove_child = function(_, button) removed[button] = true end,
+    }
     local viewBuilder = {}
     function viewBuilder:button(props)
         props.visible = true
@@ -35,29 +39,72 @@ local function testRedraw()
     }
     modules.selection.noteSelection={{line=2,column=1}}
     modules.grid.drawNotesToGrid(notes)
-    assert(rendered[1].id == "b0_1_2")
-    assert(views["br1_13_1_1"], "retrigger was not rendered")
-    assert(#modules.selection.noteSelection==1 and modules.selection.noteSelection[1].note==60)
-    local selection=modules.selection.noteSelection[1]
     local grid = modules.grid
-    assert(grid.findNoteAt(1, 13, 1) == selection)
-    assert(grid.findNoteAt(1, 13, 2) == nil)
-    local kind, step, row, column = grid.noteButtonPosition("br1_13_1_1")
-    assert(kind == "br" and grid.findNoteAt(step, row, column) == selection)
-    assert(grid.getNoteButtons(selection.idx) == views["b1_13_1"])
-    selection.step=4
-    selection.line=5
-    selection.column=2
-    grid.redrawNotes(modules.selection.noteSelection)
-    assert(views["b4_13_2"] and not views["b1_13_1"].visible)
-    for segment = 1, 3 do
-        assert(not views["br1_13_1_" .. segment].visible)
-        assert(views["br4_13_2_" .. segment].visible)
+    local function selected()
+        return assert(modules.selection.noteSelection[1])
     end
+    local note = selected()
+    local button = assert(grid.getNoteButtons(note.idx))
+    local retrigger
+    for _, view in ipairs(rendered) do
+        local owner, isRetrigger = grid.findNoteByButtonId(view.id)
+        if owner == note and isRetrigger then
+            retrigger = view
+            break
+        end
+    end
+    assert(retrigger)
+    assert(grid.findNoteAt(1, 13, 1) == note)
+    assert(grid.findNoteAt(1, 13, 2) == nil)
+    assert(grid.findNoteByButtonId(button.id) == note)
+    local retriggerNote, isRetrigger = grid.findNoteByButtonId(retrigger.id)
+    assert(retriggerNote == note and isRetrigger)
+    assert(grid.getNoteButtons("1_17_2").size.width < grid.getNoteButtons("1_21_3").size.width)
+    assert(grid.findNoteAt(1, 21, 3).vel == 255)
+
+    local allocated = #rendered
+    local oldX = button.origin.x
+    local oldWidth = button.size.width
+    for step = 4, 6 do
+        note = selected()
+        note.step, note.line, note.column = step, step + 1, 2
+        note.len = 4
+        grid.redrawNotes(modules.selection.noteSelection)
+        assert(grid.findNoteAt(step, 13, 2) == selected())
+        assert(grid.findNoteAt(step - 1, 13, 2) == nil)
+        assert(grid.findNoteByButtonId(button.id) == selected())
+        assert(grid.findNoteByButtonId(retrigger.id) == selected())
+        assert(grid.getNoteButtons(selected().idx) == button)
+        assert(#rendered == allocated)
+    end
+    assert(grid.findNoteAt(1, 13, 1) == nil)
+    assert(button.origin.x > oldX and button.size.width > oldWidth)
+    assert(retrigger.origin.x > button.origin.x)
+
+    selected().vel = 434
+    grid.redrawNotes(modules.selection.noteSelection)
+    assert(#rendered == allocated + 2)
+    selected().vel = 64
+    grid.redrawNotes(modules.selection.noteSelection)
+    assert(not retrigger.visible and grid.findNoteByButtonId(retrigger.id) == nil)
+    assert(grid.findNoteByButtonId(button.id) == selected())
+
+    note = selected()
+    note.step, note.line = 13, 14
+    grid.redrawNotes(modules.selection.noteSelection)
+    assert(not button.visible and grid.findNoteByButtonId(button.id) == nil)
+    note = selected()
+    note.step, note.line = 7, 8
+    grid.redrawNotes(modules.selection.noteSelection)
+    assert(button.visible and grid.findNoteByButtonId(button.id) == selected())
+    assert(#rendered == allocated + 2)
     assert(modules.session.refreshStates.refreshPianoRollNeeded)
-    assert(grid.findNoteAt(4, 13, 2) == modules.selection.noteSelection[1])
-    assert(views["b1_17_2"].width < views["b1_21_3"].width)
-    assert(modules.grid.noteData["1_21_3"].vel == 255)
+
+    grid.clearNoteButtons()
+    assert(removed[button] and removed[retrigger] and next(removed))
+    assert(views[button.id] == nil and grid.findNoteByButtonId(button.id) == nil)
+    grid.drawNotesToGrid(notes)
+    assert(grid.getNoteButtons("1_13_1") ~= button)
 end
 
 testRedraw()

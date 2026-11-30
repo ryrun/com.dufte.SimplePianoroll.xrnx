@@ -211,12 +211,9 @@ return function(modules)
 
     --function set set note button colors
     function module.setNoteColor(note_data, isOnStep, isInSelection)
-        local nB, shadeButton = grid.getNoteButtons(note_data.idx)
+        local nB = grid.getNoteButtons(note_data.idx)
         if nB then
             nB.color = module.colorNoteVelocity(note_data.vel, isOnStep, isInSelection, note_data.ins)
-            if shadeButton then
-                shadeButton.color = module.shadeColor(nB.color, preferences.scaleBtnShadingAmount.value)
-            end
         end
     end
 

@@ -197,12 +197,11 @@ return function(modules)
         local rows = {}
         local n = 0
         module.notesOnStep = {}
-        if grid.noteOnStep[step] ~= nil and #grid.noteOnStep[step] > 0 then
-            for i = 1, #grid.noteOnStep[step] do
-                --when notes are on current step and not selected
-                if grid.noteOnStep[step][i] ~= nil then
-                    local note = grid.noteOnStep[step][i]
-                    local button, shadeButton = grid.getNoteButtons(note.index)
+        local notes = grid.noteOnStep[step]
+        if notes then
+            for _, note in ipairs(notes) do
+                if grid.noteData[note.index] == note.data then
+                    local button = grid.getNoteButtons(note.index)
                     n = n + 1
                     module.notesOnStep[n] = note.note
                     rows[note.row] = note.note
@@ -219,9 +218,6 @@ return function(modules)
                             if not grid.noteData[note.index] or not selection.noteInSelection(grid.noteData[note.index]) then
                                 button.color = colors.colorNoteVelocity(note.vel, nil, nil, note.ins)
                             end
-                        end
-                        if shadeButton then
-                            shadeButton.color = colors.shadeColor(button.color, preferences.scaleBtnShadingAmount.value)
                         end
                     end
                 end
