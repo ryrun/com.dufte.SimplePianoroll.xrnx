@@ -31,7 +31,7 @@ return function(modules)
     function module.computeAlignedGridSkipX(x)
         local gW = math.ceil(module.gridWidth * preferences.gridXZoom.value)
         local w = dialog.vbw["canvas"].width / gW
-        local lpb = host.song.transport.lpb
+        local lpb = host.noteTarget().lpb
         local minPx = module.gridStepSizeW * 0.8
         local skipX = 1
 
@@ -98,7 +98,7 @@ return function(modules)
     function module.calculateBarBeat(line, returnbeat, lpb)
         local math_ceil = math.ceil
         if not lpb then
-            lpb = host.song.transport.lpb
+            lpb = host.noteTarget().lpb
         end
         if returnbeat == true then
             return math_ceil((line - lpb) / lpb) % 4 + 1

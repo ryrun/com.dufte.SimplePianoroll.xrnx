@@ -70,9 +70,11 @@ return function(modules)
             end
             local scale_key
             local scale_mode
-            if host.song.instruments[idx] then
-                scale_key = host.song.instruments[idx].trigger_options.scale_key
-                scale_mode = host.song.instruments[idx].trigger_options.scale_mode
+            local context = host.phraseContext
+            local instrument = context and context.valid and context.instrument or host.song.instruments[idx]
+            if instrument then
+                scale_key = instrument.trigger_options.scale_key
+                scale_mode = instrument.trigger_options.scale_mode
             end
 
             if scale_mode == "Natural Major" then

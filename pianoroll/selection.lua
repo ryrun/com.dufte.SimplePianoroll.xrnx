@@ -22,6 +22,7 @@ return function(modules)
         return table.concat({
             note.note, note.ins or 255, note.len, note.vel or 255, note.end_vel or 255,
             note.pan or 255, note.dly or 0, note.end_dly or 0, note.noteoff and 1 or 0,
+            note.sampleEffect or 0, note.sampleEffectAmount or 0,
         }, ":")
     end
 
@@ -177,6 +178,8 @@ return function(modules)
 
     --check if x is in range of note
     function module.posInNoteRange(pos, note_data)
+        local target = host.noteTarget()
+        local columns = target.columns
         local posn = math.floor(pos * 0x100)
         local posx1 = note_data.line * 0x100
         local posx2 = (note_data.line + note_data.len) * 0x100
@@ -185,11 +188,11 @@ return function(modules)
         local dly
 
         --when on the right side, sub -1 so the last note is still plaing
-        if posn == (math.min(host.song.selected_pattern.number_of_lines, geometry.gridWidth) + 1) * 0x100 then
+        if posn == (math.min(target.numberOfLines, geometry.gridWidth) + 1) * 0x100 then
             posn = posn - 1
         end
 
-        if host.song.selected_track.volume_column_visible then
+        if columns.volume_column_visible then
             if note_data.vel >= pattern.fromRenoiseHex("C0") and note_data.vel <= pattern.fromRenoiseHex("CF") then
                 cut = note_data.vel - pattern.fromRenoiseHex("C0")
             end
@@ -200,7 +203,7 @@ return function(modules)
                 dly = note_data.vel - pattern.fromRenoiseHex("Q0")
             end
         end
-        if host.song.selected_track.panning_column_visible then
+        if columns.panning_column_visible then
             if note_data.pan >= pattern.fromRenoiseHex("C0") and note_data.pan <= pattern.fromRenoiseHex("CF") and cut == nil then
                 cut = note_data.pan - 0xc0
             end
@@ -209,26 +212,26 @@ return function(modules)
             end
         end
 
-        if host.song.selected_track.delay_column_visible then
+        if columns.delay_column_visible then
             posx1 = posx1 + note_data.dly
             if endcut and endcut > 0 then
-                endcut = 0x100 / host.song.transport.tpl * math.min(endcut, host.song.transport.tpl)
+                endcut = 0x100 / target.tpl * math.min(endcut, target.tpl)
                 posx2 = posx2 - endcut
             else
                 posx2 = posx2 + note_data.end_dly
             end
         elseif endcut and endcut > 0 then
-            endcut = 0x100 - 0x100 / host.song.transport.tpl * math.min(endcut, host.song.transport.tpl)
+            endcut = 0x100 - 0x100 / target.tpl * math.min(endcut, target.tpl)
             posx2 = posx2 - endcut
         end
 
         if dly and dly > 0 then
-            dly = 0x100 / host.song.transport.tpl * math.min(dly, host.song.transport.tpl)
+            dly = 0x100 / target.tpl * math.min(dly, target.tpl)
             posx1 = note_data.line * 0x100 + dly
         end
 
         if cut and cut > 0 then
-            cut = 0x100 / host.song.transport.tpl * math.min(cut, host.song.transport.tpl)
+            cut = 0x100 / target.tpl * math.min(cut, target.tpl)
             posx2 = posx1 + cut
         end
 
@@ -386,7 +389,7 @@ return function(modules)
         --jump sel start
         if #module.noteSelection > 0 and noNoteReadOut ~= true then
             --only jump to note, when piano roll main window is visible
-            if dialog.windowObj.visible then
+            if dialog.windowObj.visible and (note_data ~= nil or not host.isPhraseMode()) then
                 editor.jumpToNoteInPattern("sel")
             end
             --set control values
@@ -458,9 +461,17 @@ return function(modules)
                     session.refreshStates.refreshControls = true
                 end
 
-                if type(ins) == "number" and ins ~= controls.currentInstrument then
-                    controls.currentInstrument = ins
-                    session.refreshStates.refreshControls = true
+                if type(ins) == "number" then
+                    local context = host.phraseContext
+                    if context then
+                        if context.phrase.instrument_column_visible and context.sample ~= ins then
+                            context.sample = ins
+                            session.refreshStates.refreshControls = true
+                        end
+                    elseif ins ~= controls.currentInstrument then
+                        controls.currentInstrument = ins
+                        session.refreshStates.refreshControls = true
+                    end
                 end
 
                 if type(len) == "number" and len ~= controls.currentNoteLength then
@@ -647,7 +658,8 @@ return function(modules)
         end
 
         -- convert mouse position to integer grid coordinates
-        local cval_x = math.floor((geometry.gridWidth / pianorollColumns.width * event.position.x) + 1)
+        local gridWidth = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
+        local cval_x = math.floor((gridWidth / pianorollColumns.width * event.position.x) + 1)
         local cval_y = math.floor(geometry.gridHeight - (geometry.gridHeight / pianorollColumns.height * event.position.y) + 1)
 
         local now_ms = os.clock() * 1000

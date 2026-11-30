@@ -23,8 +23,28 @@ return function(modules)
         host.song:describe_undo("Simple Pianoroll: " .. description)
     end
 
+    local function prepareNoteEdit()
+        if host.isPhraseMode() then return end
+        host.song.transport.edit_mode = false
+        if host.song.transport.follow_player then
+            session.pauseFollowPlayerWhileEditing()
+        end
+    end
+
     --jump to the note position in pattern
     function module.jumpToNoteInPattern(notedata, force)
+        if host.isPhraseMode() then
+            local context = host.phraseContext
+            local note = notedata == "sel" and selectionModule.noteSelection[1] or notedata
+            local line = type(note) == "table" and note.line or note
+            if type(line) == "number" then
+                context.editLine = geometry.clamp(line, 1, context.phrase.number_of_lines)
+                if host.isPinnedPhraseSelected() then
+                    context.song.selected_phrase_line_index = context.editLine
+                end
+            end
+            return
+        end
         if preferences.setEditPosToSelectedNote.value or force then
             --jump to the first note in selection, when needed
             if type(notedata) == "string" and notedata == "sel" then
@@ -46,7 +66,7 @@ return function(modules)
                 --only when the edit cursor is in the correct pattern
                 if host.song.selected_pattern_index == host.song.sequencer:pattern(host.song.transport.edit_pos.sequence) then
                     local npos = renoise.SongPos()
-                    timeline.currentEditPos = geometry.clamp(notedata.line, 1, host.song.selected_pattern.number_of_lines)
+                    timeline.currentEditPos = geometry.clamp(notedata.line, 1, host.noteTarget().numberOfLines)
                     npos.line = timeline.currentEditPos
                     npos.sequence = host.song.transport.edit_pos.sequence
                     host.song.transport.edit_pos = npos
@@ -62,6 +82,16 @@ return function(modules)
 
     --remove selected notes, resort all other notes on same line and bring them to free columns
     function module.removeSelectedNotes(cut)
+        if host.isPhraseMode() then
+            if #selectionModule.noteSelection == 0 then return end
+            module.setUndoDescription(cut and "Cut phrase notes ..." or "Delete phrase notes ...")
+            for _, note in ipairs(selectionModule.noteSelection) do
+                patternModule.removeNoteInPattern(host.song, note.column, note.line, note.len)
+            end
+            selectionModule.updateNoteSelection(nil, true, true)
+            session.refreshStates.refreshPianoRollNeeded = true
+            return
+        end
         local notesOnLine = {}
         local note_data
         local column
@@ -140,10 +170,7 @@ return function(modules)
             end
         end
         --disable edit mode and following to prevent side effects
-        host.song.transport.edit_mode = false
-        if host.song.transport.follow_player then
-            session.pauseFollowPlayerWhileEditing()
-        end
+        prepareNoteEdit()
         --
         module.setUndoDescription("Move notes ...")
         --go through selection
@@ -220,7 +247,7 @@ return function(modules)
             if microsteps < 0 then
                 microsteps = -math.min(math.abs(microsteps), selectionModule.noteSelection[1].dly + ((selectionModule.noteSelection[1].line - 1) * 0x100))
             elseif microsteps > 0 then
-                microsteps = math.min(microsteps, host.song.selected_pattern.number_of_lines * 0x100 -
+                microsteps = math.min(microsteps, host.noteTarget().numberOfLines * 0x100 -
                     ((selectionModule.noteSelection[1].line + selectionModule.noteSelection[1].len - 1) * 0x100 +
                         selectionModule.noteSelection[1].end_dly))
             end
@@ -242,10 +269,7 @@ return function(modules)
             module.setUndoDescription("Move notes ...")
         end
         --disable edit mode and following to prevent side effects
-        host.song.transport.edit_mode = false
-        if host.song.transport.follow_player then
-            session.pauseFollowPlayerWhileEditing()
-        end
+        prepareNoteEdit()
         --remove all notes before processing
         if removeAll then
             for key = 1, #selectionModule.noteSelection do
@@ -302,7 +326,7 @@ return function(modules)
 
     --transpose each selected notes
     function module.transposeSelectedNotes(transpose, keepscale, nopreview)
-        local lineValues = host.song.selected_pattern_track.lines
+        local lineValues = host.noteTarget().sequence.lines
         local ret = true
         local lo, hi = math.huge, -math.huge
         --resort note selection table or check for highest and lowest note
@@ -337,10 +361,7 @@ return function(modules)
             module.setUndoDescription("Transpose notes ...")
         end
         --disable edit mode and following to prevent side effects
-        host.song.transport.edit_mode = false
-        if host.song.transport.follow_player then
-            session.pauseFollowPlayerWhileEditing()
-        end
+        prepareNoteEdit()
         --go through selection
         for key = 1, #selectionModule.noteSelection do
             local transposeVal = transpose
@@ -700,10 +721,7 @@ return function(modules)
         --get offset
         offset = (selectionModule.noteSelection[1].line + selectionModule.noteSelection[1].len) - offset
         --disable edit mode and following to prevent side effects
-        host.song.transport.edit_mode = false
-        if host.song.transport.follow_player then
-            session.pauseFollowPlayerWhileEditing()
-        end
+        prepareNoteEdit()
         --
         --remove offset to duplicate on same pos
         if noOffset then
@@ -743,8 +761,8 @@ return function(modules)
         local state = true
         local len
         local delay
-        local lpB = host.song.transport.lpb * 4.0
-        local pattern_length = host.song.selected_pattern.number_of_lines
+        local lpB = host.noteTarget().lpb * 4.0
+        local pattern_length = host.noteTarget().numberOfLines
         --no scaling necessary?
         if type(microsteps) == "number" and math.floor(microsteps) == 0 then
             return false
@@ -752,10 +770,7 @@ return function(modules)
         --first notes first
         selectionModule.sortNoteSelection(selectionModule.sortFunc.sortLeftOneFirst)
         --disable edit mode and following to prevent side effects
-        host.song.transport.edit_mode = false
-        if host.song.transport.follow_player then
-            session.pauseFollowPlayerWhileEditing()
-        end
+        prepareNoteEdit()
         --
         if microsteps == "legato" then
             module.setUndoDescription("Make notes legato ...")
@@ -840,10 +855,7 @@ return function(modules)
         --first notes first
         selectionModule.sortNoteSelection(selectionModule.sortFunc.sortLeftOneFirst)
         --disable edit mode and following to prevent side effects
-        host.song.transport.edit_mode = false
-        if host.song.transport.follow_player then
-            session.pauseFollowPlayerWhileEditing()
-        end
+        prepareNoteEdit()
         --
         module.setUndoDescription("Change note lengths ...")
         --go through selection
@@ -885,7 +897,7 @@ return function(modules)
 
     --change note properties
     function module.changePropertiesOfSelectedNotes(vel, end_vel, dly, end_dly, pan, ins, pitch, special)
-        local lineValues = host.song.selected_pattern_track.lines
+        local lineValues = host.noteTarget().sequence.lines
         local temp
         --randomize seed for humanizing
         math.randomseed(os.clock() * 100000000000)
@@ -906,10 +918,7 @@ return function(modules)
             module.setUndoDescription("Change note properties ...")
         end
         --disable edit mode and following to prevent side effects
-        host.song.transport.edit_mode = false
-        if host.song.transport.follow_player then
-            session.pauseFollowPlayerWhileEditing()
-        end
+        prepareNoteEdit()
         --go through selection
         local selection
         local note
@@ -1095,7 +1104,7 @@ return function(modules)
 
     function module.removeNoteInPattern(song, column, line, len)
         local removed = patternModule.removeNoteInPattern(song, column, line, len)
-        if removed then
+        if removed and not host.isPhraseMode() then
             module.afterEditProcessTime = os.clock()
         end
         return removed
@@ -1108,13 +1117,15 @@ return function(modules)
     end
 
     function module.applyHistogramValues(mode, values)
+        local columns = host.noteTarget().columns
         if mode == 1 then
+            if host.isPhraseMode() then columns.volume_column_visible = true end
             module.changePropertiesOfSelectedNotes(values, nil, nil, nil, nil, nil, nil, "histogram")
         elseif mode == 2 then
-            host.song.selected_track.panning_column_visible = true
+            columns.panning_column_visible = true
             module.changePropertiesOfSelectedNotes(nil, nil, nil, nil, values, nil, nil, "histogram")
         elseif mode == 3 then
-            host.song.selected_track.delay_column_visible = true
+            columns.delay_column_visible = true
             module.changePropertiesOfSelectedNotes(nil, nil, values, nil, nil, nil, nil, "histogram")
         elseif mode == 4 then
             module.changePropertiesOfSelectedNotes(nil, nil, nil, nil, nil, nil, values, "histogram")

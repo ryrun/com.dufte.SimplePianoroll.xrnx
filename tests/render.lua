@@ -23,6 +23,9 @@ local function testRedraw()
         dialog={vb=viewBuilder,vbw=views}, timeline={lastStepOn=2}, session={refreshStates={}},
         grid={}, selection={}, pattern={}, scale={}, controls={},
     }
+    modules.host.noteTarget = function()
+        return require("pianoroll.note_target").forSong(modules.host.song)
+    end
     require("pianoroll.selection")(modules)
     require("pianoroll.ui.grid")(modules)
     local notes = {

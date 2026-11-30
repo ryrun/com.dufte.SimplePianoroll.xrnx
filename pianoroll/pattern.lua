@@ -1,4 +1,5 @@
 return function(modules)
+    local host = modules.host
     local module = modules.pattern
     local preferences = modules.settings.preferences
 
@@ -43,31 +44,38 @@ return function(modules)
 
     -- Return true when a Note-Off was written after the note.
     function module.writeNote(song, note, instrumentOverride)
+        local target = host.noteTarget(song)
+        if not target then return false end
         local column, line, len = note.column, note.line, note.len
         local pitch, vel, end_vel = note.note, note.vel, note.end_vel
         local pan, dly, end_dly = note.pan, note.dly, note.end_dly
         local ins = instrumentOverride or note.ins
         local noteoff = false
-        local lineValues = song.selected_pattern_track.lines
+        local lineValues = target.sequence.lines
 
         lineValues[line]:note_column(column).note_value = pitch
         lineValues[line]:note_column(column).volume_string = module.toRenoiseHex(vel)
         lineValues[line]:note_column(column).panning_string = module.toRenoiseHex(pan)
         lineValues[line]:note_column(column).delay_string = module.toRenoiseHex(dly)
         lineValues[line]:note_column(column).instrument_value = ins
+        if target.isPhrase then
+            local cell = lineValues[line]:note_column(column)
+            cell.effect_number_value = note.sampleEffect or 0
+            cell.effect_amount_value = note.sampleEffectAmount or 0
+        end
         if len > 1 then
             lineValues[line + len - 1]:note_column(column).volume_string = module.toRenoiseHex(end_vel)
         elseif end_vel > 0 and end_vel ~= 255 then
             lineValues[line]:note_column(column).volume_string = module.toRenoiseHex(end_vel)
         end
         --set note off?
-        if line + len <= song.selected_pattern.number_of_lines then
+        if line + len <= target.numberOfLines then
             if lineValues[line + len]:note_column(column).note_value >= 120 then
                 noteoff = true
                 lineValues[line + len]:note_column(column).note_value = 120
                 lineValues[line + len]:note_column(column).delay_string = module.toRenoiseHex(end_dly)
             end
-        elseif line + len - 1 == song.selected_pattern.number_of_lines then
+        elseif line + len - 1 == target.numberOfLines then
             --set note off to the beginning of a pattern for looping purpose
             if lineValues[1]:note_column(column).note_value >= 120 then
                 --noteoff = true
@@ -75,16 +83,18 @@ return function(modules)
             end
         end
         --show note column if hidden
-        if column > song.selected_track.visible_note_columns then
-            song.selected_track.visible_note_columns = column
+        if column > target.columns.visible_note_columns then
+            target.columns.visible_note_columns = column
         end
         return noteoff
     end
 
     --search for a column, which have enough space for the line and length of a new note
     function module.returnColumnWhenEnoughSpaceForNote(song, line, len, dly, end_dly)
-        local sT = song.selected_pattern_track
-        local number_of_lines = song.selected_pattern.number_of_lines
+        local target = host.noteTarget(song)
+        if not target then return nil end
+        local sT = target.sequence
+        local number_of_lines = target.numberOfLines
         local lineLen = line + len
         local column, validSpace, maxColumns, lV, lVnC
         --check if lineLen outside limits, reduce by one, because we dont need a note off at the end
@@ -100,14 +110,14 @@ return function(modules)
             return nil
         end
         --check if enough space for a new note
-        maxColumns = song.selected_track.visible_note_columns
+        maxColumns = target.columns.visible_note_columns
         if preferences.addNoteColumnsIfNeeded.value then
-            maxColumns = song.selected_track.max_note_columns
+            maxColumns = target.maxNoteColumns
         end
         for c = 1, maxColumns do
             validSpace = true
             --check if column is muted
-            if song.selected_track:column_is_muted(c) then
+            if target.columns:column_is_muted(c) then
                 validSpace = false
             end
             --check for note on before
@@ -136,7 +146,10 @@ return function(modules)
                     if not lV.is_empty then
                         lVnC = lV:note_column(c)
                         --no note off allowed to overwrite, when delay is set and the note off is not on line 1
-                        if i == line and line > 1 and dly and dly > 0 and lVnC.note_value == 120 then
+                        if target.isPhrase and i == line and (lVnC.effect_number_value ~= 0 or lVnC.effect_amount_value ~= 0) then
+                            validSpace = false
+                            break
+                        elseif i == line and line > 1 and dly and dly > 0 and lVnC.note_value == 120 then
                             validSpace = false
                             break
                         elseif lVnC.note_value < 120 then
@@ -175,9 +188,11 @@ return function(modules)
 
     --remove note
     function module.removeNoteInPattern(song, column, line, len)
-        local lineValues = song.selected_pattern_track.lines
+        local target = host.noteTarget(song)
+        if not target then return false end
+        local lineValues = target.sequence.lines
         local note_column = lineValues[line]:note_column(column)
-        local steps = song.selected_pattern.number_of_lines
+        local steps = target.numberOfLines
         if note_column ~= nil then
             note_column:clear()
             if line == 1 then
@@ -206,20 +221,34 @@ return function(modules)
             --remove end note vel
             if len > 1 then
                 note_column = lineValues[line + len - 1]:note_column(column)
-                note_column:clear()
-            end
-            --remove note off, when needed
-            if line + len <= song.selected_pattern.number_of_lines then
-                note_column = lineValues[line + len]:note_column(column)
-                if note_column.note_value == 120 then
+                if target.isPhrase then
+                    note_column.volume_value = 255
+                else
                     note_column:clear()
                 end
             end
+            --remove note off, when needed
+            if line + len <= target.numberOfLines then
+                note_column = lineValues[line + len]:note_column(column)
+                if note_column.note_value == 120 then
+                    if target.isPhrase then
+                        note_column.note_value = 121
+                        note_column.delay_value = 0
+                    else
+                        note_column:clear()
+                    end
+                end
+            end
             --remove note off in the beginning, when note off was added for looping purpose
-            if line + len - 1 == song.selected_pattern.number_of_lines then
+            if line + len - 1 == target.numberOfLines then
                 note_column = lineValues[1]:note_column(column)
                 if note_column.note_value == 120 then
-                    note_column:clear()
+                    if target.isPhrase then
+                        note_column.note_value = 121
+                        note_column.delay_value = 0
+                    else
+                        note_column:clear()
+                    end
                 end
             end
             return true
@@ -228,16 +257,19 @@ return function(modules)
     end
 
     function module.readPatternNotes(song, stepOffset, rowForNote, usedNoteIndices, currentInstrument)
-        local track = song.selected_track
+        local target = host.noteTarget(song)
+        if not target then return {}, 0, {}, currentInstrument end
+        local track = target.columns
         local columns = track.visible_note_columns
-        local steps = song.selected_pattern.number_of_lines
-        local lineValues = song.selected_pattern_track.lines
+        local steps = target.numberOfLines
+        local lineValues = target.sequence.lines
         local newNotes = {}
         local newNotes_length = 0
         local usedInstruments = {}
         for c = 1, columns do
             local current_note
             local current_note_string
+            local sampleEffect, sampleEffectAmount
             local current_note_ins = 0
             local current_note_len = 0
             local current_note_vel = 255
@@ -268,6 +300,8 @@ return function(modules)
                     end_dly = current_note_end_dly,
                     ins = current_note_ins,
                     noteoff = noteoff,
+                    sampleEffect = sampleEffect,
+                    sampleEffectAmount = sampleEffectAmount,
                 }
             end
 
@@ -290,6 +324,10 @@ return function(modules)
                         end
                         if current_note ~= nil then
                             finishNote(false)
+                        end
+                        if target.isPhrase then
+                            sampleEffect = note_column.effect_number_value
+                            sampleEffectAmount = note_column.effect_amount_value
                         end
                         current_note = note
                         current_note_string = note_string

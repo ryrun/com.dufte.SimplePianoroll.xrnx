@@ -1,4 +1,4 @@
-local modules = {pattern = {}, settings = {preferences = {addNoteColumnsIfNeeded = {value = false}}}}
+local modules = {host = {noteTarget = require("pianoroll.note_target").forSong}, pattern = {}, settings = {preferences = {addNoteColumnsIfNeeded = {value = false}}}}
 require("pianoroll.pattern")(modules)
 
 local function column(note, instrument, volume, delay)
@@ -26,6 +26,7 @@ local lines = {
     line(column(120, nil, nil, "20"), column(65, 2)),
 }
 local song = {
+    transport = {},
     selected_pattern = {number_of_lines = #lines},
     selected_pattern_track = {lines = lines},
     selected_track = {visible_note_columns = 3, column_is_muted = function(_, index) return index == 3 end},
