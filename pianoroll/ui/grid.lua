@@ -126,9 +126,9 @@ return function(modules)
 
     --enable a note button, when its visible, set correct length of the button
     function module.drawNotesToGrid(allNotes, reusableViews)
-        local l_song = host.song
-        local l_song_transport = l_song.transport
-        local l_song_st = l_song.selected_track
+        local target = host.noteTarget()
+        local ticksPerLine = target.tpl
+        local l_song_st = target.columns
         local l_vbw = dialog.vbw
         local l_math_min = math.min
         local l_math_max = math.max
@@ -247,7 +247,9 @@ return function(modules)
                     pan = current_note_pan,
                     len = current_note_len,
                     noteoff = noteoff,
-                    column = column
+                    column = column,
+                    sampleEffect = noteData.sampleEffect,
+                    sampleEffectAmount = noteData.sampleEffectAmount,
                 }
                 local views = reusableViews and reusableViews[noteData]
                 local buttonShown, segmentsShown = false, 0
@@ -353,8 +355,8 @@ return function(modules)
 
                         if delayWidth > 0 then
                             delayWidth = delayWidth - 416
-                            if delayWidth < l_song_transport.tpl then
-                                delayWidth = l_math_floor(0x100 / l_song_transport.tpl * delayWidth)
+                            if delayWidth < ticksPerLine then
+                                delayWidth = l_math_floor(0x100 / ticksPerLine * delayWidth)
                             else
                                 delayWidth = 0
                             end
@@ -362,9 +364,9 @@ return function(modules)
 
                         if cutValue and cutValue > 0 then
                             cutValue = cutValue - 192
-                            if cutValue < l_song_transport.tpl then
+                            if cutValue < ticksPerLine then
                                 buttonWidth = buttonWidth -
-                                    (gridStepSizeWScaled / 100 * (100 / l_song_transport.tpl * (l_song_transport.tpl - cutValue)))
+                                    (gridStepSizeWScaled / 100 * (100 / ticksPerLine * (ticksPerLine - cutValue)))
                             end
                         end
 
@@ -394,7 +396,7 @@ return function(modules)
                         --recalc retrigger value, reset it to 0, when greater than tpl
                         if retriggerWidth > 0 then
                             retriggerWidth = retriggerWidth - 432
-                            if retriggerWidth >= l_song_transport.tpl then
+                            if retriggerWidth >= ticksPerLine then
                                 retriggerWidth = 0
                             end
                         end
@@ -431,8 +433,8 @@ return function(modules)
                         colors.setNoteColor(views.note, isPlaying, isInSelection)
 
                         if retriggerWidth > 0 then
-                            rTpl = l_song_transport.tpl - 1
-                            if cutValue and cutValue > 0 and cutValue < l_song_transport.tpl and current_note_len == 1 then
+                            rTpl = ticksPerLine - 1
+                            if cutValue and cutValue > 0 and cutValue < ticksPerLine and current_note_len == 1 then
                                 rTpl = rTpl + (cutValue - 0xf)
                             end
                             n = 1
@@ -474,7 +476,7 @@ return function(modules)
     function module.redrawNotes(notes)
         if dragMeasurement then dragMeasurement.quick = dragMeasurement.quick + 1 end
         local views = dialog.vbw
-        local lines = host.song.selected_pattern_track.lines
+        local lines = host.noteTarget().sequence.lines
         local renderNotes, reusableViews = {}, {}
         views.pianorollColumns.visible = false
         for index, note in ipairs(notes) do
@@ -507,6 +509,8 @@ return function(modules)
                 end_dly = note.end_dly,
                 ins = note.ins,
                 noteoff = note.noteoff,
+                sampleEffect = note.sampleEffect,
+                sampleEffectAmount = note.sampleEffectAmount,
             }
             reusableViews[renderNotes[index]] = noteViews
         end
@@ -545,7 +549,7 @@ return function(modules)
             dialog.vbw["canvas"]:update()
             session.refreshStates.updateGridCanvas = false
             --refresh grid resolution value
-            local lpb = host.song.transport.lpb
+            local lpb = host.noteTarget().lpb
             local skipX = geometry.computeAlignedGridSkipX()
             if lpb > 0 and skipX > 0 then
                 dialog.vbw["gridresolution"].text = "1/" .. tostring(lpb * 4 / skipX)
@@ -633,7 +637,10 @@ return function(modules)
         local views = dialog.vbw
         local label = views.locked_track_label
         local trackType = track.type
-        if trackType == renoise.Track.TRACK_TYPE_MASTER then
+        if host.isPhraseMode() then
+            local context = host.phraseContext
+            module.lockedTrackText = context.valid and context.isScript and "PHRASE SCRIPT" or "NO PHRASE"
+        elseif trackType == renoise.Track.TRACK_TYPE_MASTER then
             module.lockedTrackText = "MASTER TRACK"
         elseif trackType == renoise.Track.TRACK_TYPE_SEND then
             module.lockedTrackText = "SEND TRACK"
@@ -671,9 +678,9 @@ return function(modules)
         end
         local l_vbw = dialog.vbw
         local l_song = host.song
-        local track = l_song.selected_track
-        local steps = l_song.selected_pattern.number_of_lines
-
+        local target = host.noteTarget()
+        local track = target.columns
+        local steps = target.numberOfLines
         local columns = track.visible_note_columns
         local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
         local temp
@@ -683,13 +690,13 @@ return function(modules)
         l_vbw["pianorollColumns"].visible = false
 
         --set auto ghost track
-        if preferences.setLastEditedTrackAsGhost.value and module.lastTrackIndex and module.lastTrackIndex ~= l_song.selected_track_index and module.lastTrackIndex <= host.song.sequencer_track_count then
+        if not target.isPhrase and preferences.setLastEditedTrackAsGhost.value and module.lastTrackIndex and module.lastTrackIndex ~= l_song.selected_track_index and module.lastTrackIndex <= host.song.sequencer_track_count then
             l_vbw.ghosttracks.value = module.lastTrackIndex
             session.refreshStates.updateGhostTrackCanvas = true
         end
 
         --set track index
-        module.lastTrackIndex = l_song.selected_track_index
+        if not target.isPhrase then module.lastTrackIndex = l_song.selected_track_index end
 
         --disable line modifier block and force a quick refresh
         if session.refreshStates.blockLineModifier then
@@ -737,7 +744,7 @@ return function(modules)
 
         local newNotes, newNotes_length, usedInstruments, firstInstrument =
             pattern.readPatternNotes(l_song, geometry.stepOffset, geometry.noteValue2GridRowOffset, scale.usedNoteIndices, controls.currentInstrument)
-        if controls.currentInstrument ~= firstInstrument then
+        if not target.isPhrase and controls.currentInstrument ~= firstInstrument then
             controls.currentInstrument = firstInstrument
             session.refreshStates.refreshControls = true
         end
@@ -774,7 +781,7 @@ return function(modules)
         end
 
         --set current instrument, when no instrument is used
-        if controls.currentInstrument == nil then
+        if not target.isPhrase and controls.currentInstrument == nil then
             controls.currentInstrument = l_song.selected_instrument_index - 1
             session.refreshStates.refreshControls = true
         end
@@ -803,7 +810,7 @@ return function(modules)
         end
 
         --refresh playback pos indicator
-        timeline.refreshPlaybackPosIndicator()
+        if not target.isPhrase then timeline.refreshPlaybackPosIndicator() end
 
         --refresh histogram if needed
         session.refreshStates.refreshHistogram = true

@@ -5,6 +5,10 @@ return function(modules)
     local host = modules.host
     local preferences = modules.settings.preferences
 
+    local function noteTool(kind, properties)
+        return dialog.noteControl(kind, properties, true)
+    end
+
     function modules.toolPanel.createToolPanel()
         return dialog.vb:row {
             id = "toolpanel",
@@ -43,7 +47,7 @@ return function(modules)
                         dialog.vb:horizontal_aligner {
                             width = "100%",
                             mode = "justify",
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "↺ Undo",
                                 width = "50%",
                                 tooltip = "Undo last performed Renoise action ...",
@@ -51,7 +55,7 @@ return function(modules)
                                     actions.executeToolAction("undo")
                                 end,
                             }),
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "↻ Redo",
                                 width = "50%",
                                 tooltip = "Redo last performed Renoise action ...",
@@ -75,7 +79,7 @@ return function(modules)
                         dialog.vb:horizontal_aligner {
                             width = "100%",
                             mode = "justify",
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "Cut",
                                 width = "33%",
                                 tooltip = "Cut all or selected notes ...",
@@ -83,7 +87,7 @@ return function(modules)
                                     actions.executeToolAction("cut", true)
                                 end,
                             }),
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "Copy",
                                 width = "33%",
                                 tooltip = "Copy all or selected notes ...",
@@ -91,7 +95,7 @@ return function(modules)
                                     actions.executeToolAction("copy", true)
                                 end,
                             }),
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "Paste",
                                 width = "33%",
                                 tooltip = "Paste notes from piano roll clipboard ...",
@@ -100,7 +104,8 @@ return function(modules)
                                 end,
                             }),
                         },
-                        dialog.noteControl("button", {
+                        noteTool("button", {
+                            id = "tool_panel_paste_current",
                             text = "Paste with Cur. Inst.",
                             width = "100%",
                             tooltip = "Paste notes from piano roll clipboard with current instrument ...",
@@ -123,7 +128,7 @@ return function(modules)
                         dialog.vb:horizontal_aligner {
                             width = "100%",
                             mode = "justify",
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "All",
                                 width = "50%",
                                 tooltip = "Select all notes ...",
@@ -131,7 +136,7 @@ return function(modules)
                                     actions.executeToolAction("select_all")
                                 end,
                             }),
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "None",
                                 width = "50%",
                                 tooltip = "Deselect all notes ...",
@@ -140,7 +145,7 @@ return function(modules)
                                 end,
                             }),
                         },
-                        dialog.noteControl("button", {
+                        noteTool("button", {
                             text = "Invert",
                             width = "100%",
                             tooltip = "Invert note selection ...",
@@ -151,7 +156,7 @@ return function(modules)
                         dialog.vb:horizontal_aligner {
                             width = "100%",
                             mode = "justify",
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "Top",
                                 width = "50%",
                                 tooltip = "Select all topmost notes ...",
@@ -159,7 +164,7 @@ return function(modules)
                                     actions.executeToolAction("select_topmost")
                                 end,
                             }),
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "Bottom",
                                 width = "50%",
                                 tooltip = "Select all bottommost notes ...",
@@ -168,7 +173,7 @@ return function(modules)
                                 end,
                             }),
                         },
-                        dialog.noteControl("button", {
+                        noteTool("button", {
                             text = "Odd deselect",
                             width = "100%",
                             tooltip = "Deselect odd notes in selection ...",
@@ -176,7 +181,7 @@ return function(modules)
                                 actions.executeToolAction("odddeselect_selection")
                             end,
                         }),
-                        dialog.noteControl("button", {
+                        noteTool("button", {
                             text = "Even deselect",
                             width = "100%",
                             tooltip = "Deselect odd notes in selection ...",
@@ -184,7 +189,7 @@ return function(modules)
                                 actions.executeToolAction("evendeselect_selection")
                             end,
                         }),
-                        dialog.noteControl("button", {
+                        noteTool("button", {
                             text = "Random deselect",
                             width = "100%",
                             tooltip = "Randomly deselect some of the selected notes ...",
@@ -207,7 +212,7 @@ return function(modules)
                         dialog.vb:horizontal_aligner {
                             width = "100%",
                             mode = "justify",
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "-1 Oct",
                                 width = "50%",
                                 tooltip = "Transpose selected or all notes down one octave ...",
@@ -215,7 +220,7 @@ return function(modules)
                                     actions.executeToolAction("octdown_selected_notes", true)
                                 end,
                             }),
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "+1 Oct",
                                 width = "50%",
                                 tooltip = "Transpose selected or all notes up one octave ...",
@@ -227,7 +232,7 @@ return function(modules)
                         dialog.vb:horizontal_aligner {
                             width = "100%",
                             mode = "justify",
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "-1 in Scl",
                                 width = "50%",
                                 tooltip = "Transpose selected or all notes down one semitone in Scale ...",
@@ -235,7 +240,7 @@ return function(modules)
                                     actions.executeToolAction("semiinscaledown_selected_notes", true)
                                 end,
                             }),
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "+1 in Scl",
                                 width = "50%",
                                 tooltip = "Transpose selected or all notes up one semitone in Scale ...",
@@ -247,7 +252,7 @@ return function(modules)
                         dialog.vb:horizontal_aligner {
                             width = "100%",
                             mode = "justify",
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "-1 Inv",
                                 width = "50%",
                                 tooltip = "Apply chord inversion down to selected or all notes ...",
@@ -255,7 +260,7 @@ return function(modules)
                                     actions.executeToolAction("inversiondown_selected_notes", true)
                                 end,
                             }),
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "+1 Inv",
                                 width = "50%",
                                 tooltip = "Apply chord inversion up to selected or all notes  ...",
@@ -264,7 +269,7 @@ return function(modules)
                                 end,
                             }),
                         },
-                        dialog.noteControl("button", {
+                        noteTool("button", {
                             text = "Fit to Scale",
                             width = "100%",
                             tooltip = "Fit selected or all notes to Scale ...",
@@ -275,7 +280,7 @@ return function(modules)
                         dialog.vb:horizontal_aligner {
                             width = "100%",
                             mode = "justify",
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "½ Speed",
                                 width = "50%",
                                 tooltip = "Slow down selected or all notes ...",
@@ -283,7 +288,7 @@ return function(modules)
                                     actions.executeToolAction("scale_selected_notes", true)
                                 end,
                             }),
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "Speed ×2",
                                 width = "50%",
                                 tooltip = "Speed up selected or all notes ...",
@@ -292,7 +297,7 @@ return function(modules)
                                 end,
                             }),
                         },
-                        dialog.noteControl("button", {
+                        noteTool("button", {
                             text = "Duplicate",
                             width = "100%",
                             tooltip = "Duplicate selected or all notes ...",
@@ -300,7 +305,7 @@ return function(modules)
                                 actions.executeToolAction("duplicate_selected_notes", true)
                             end,
                         }),
-                        dialog.noteControl("button", {
+                        noteTool("button", {
                             text = "Reverse",
                             width = "100%",
                             tooltip = "Reverse selected or all notes ...",
@@ -308,7 +313,7 @@ return function(modules)
                                 actions.executeToolAction("reverse_selected_notes", true)
                             end,
                         }),
-                        dialog.noteControl("button", {
+                        noteTool("button", {
                             text = "Pitch flip",
                             width = "100%",
                             tooltip = "Pitch flip selected or all notes ...",
@@ -319,7 +324,7 @@ return function(modules)
                         dialog.vb:horizontal_aligner {
                             width = "100%",
                             mode = "justify",
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "Chop",
                                 width = "50%",
                                 tooltip = "Chop selected or all notes ...",
@@ -327,7 +332,7 @@ return function(modules)
                                     actions.executeToolAction("chop_selected_notes", true)
                                 end,
                             }),
-                            dialog.noteControl("button", {
+                            noteTool("button", {
                                 text = "Glue",
                                 width = "50%",
                                 tooltip = "Glue selected or all notes ...",
@@ -336,7 +341,7 @@ return function(modules)
                                 end,
                             }),
                         },
-                        dialog.noteControl("button", {
+                        noteTool("button", {
                             text = "Legato",
                             width = "100%",
                             tooltip = "Legato selected or all notes ...",
@@ -344,7 +349,7 @@ return function(modules)
                                 actions.executeToolAction("legato_selected_notes", true)
                             end,
                         }),
-                        dialog.noteControl("button", {
+                        noteTool("button", {
                             text = "Flatten",
                             width = "100%",
                             tooltip = "Flatten selected or all notes ...",
@@ -352,7 +357,7 @@ return function(modules)
                                 actions.executeToolAction("flatten_selected_notes", true)
                             end,
                         }),
-                        dialog.noteControl("button", {
+                        noteTool("button", {
                             text = "Monophy",
                             width = "100%",
                             tooltip = "Keep only the topmost notes ...",
@@ -363,7 +368,7 @@ return function(modules)
                                 end
                             end,
                         }),
-                        dialog.noteControl("button", {
+                        noteTool("button", {
                             text = "Histogram",
                             width = "100%",
                             tooltip = "Show histogram tool ...",
@@ -387,7 +392,7 @@ return function(modules)
                             width = "100%",
                             mode = "justify",
                             tooltip = "Arpeggio mode.",
-                            dialog.noteControl("popup", {
+                            noteTool("popup", {
                                 id = "arp_mode",
                                 width = "50%",
                                 items = {
@@ -399,7 +404,7 @@ return function(modules)
                                     "Random"
                                 },
                             }),
-                            dialog.noteControl("valuebox", {
+                            noteTool("valuebox", {
                                 id = "arp_notelen",
                                 tooltip = "Note length for the arp",
                                 width = "50%",
@@ -408,7 +413,7 @@ return function(modules)
                                 max = 512,
                                 value = controls.currentNoteLength,
                                 tonumber = function(string)
-                                    local lpb = host.song.transport.lpb
+                                    local lpb = host.noteTarget().lpb
                                     if string == "bar" then
                                         return lpb * 4
                                     elseif string == "beat" then
@@ -421,7 +426,7 @@ return function(modules)
                                 end
                             }),
                         },
-                        dialog.noteControl("button", {
+                        noteTool("button", {
                             text = "Apply",
                             width = "100%",
                             tooltip = "Create an Arpeggio with the current note length for selected or all notes ...",

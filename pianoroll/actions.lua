@@ -10,9 +10,12 @@ return function(modules)
     local dialog = modules.dialog
     local grid = modules.grid
 
-    --function to execute specific tool actions
-    function module.executeToolAction(action, allWhenNothingSelected, param1, param2)
+    local function executeToolAction(action, allWhenNothingSelected, param1, param2)
         if action ~= "select_track_sequence_slot" and action ~= "force_refresh_pianoroll" and not host.canEditNotes() then
+            return false
+        end
+        local context = host.phraseContext
+        if context and action == "paste_with_current_instrument" and not context.phrase.instrument_column_visible then
             return false
         end
         if allWhenNothingSelected == true and #selection.noteSelection == 0 then
@@ -55,31 +58,34 @@ return function(modules)
                 editor.removeSelectedNotes()
             end
         elseif action == "paste" then
-            if #editor.clipboard > 0 then
+            if #editor.clipboard > 0 and editor.pasteNotesFromClipboard() then
                 controls.showStatus(#editor.clipboard .. " notes pasted.")
-                editor.pasteNotesFromClipboard()
                 editor.jumpToNoteInPattern("sel")
                 return true
             end
             return false
         elseif action == "paste_with_current_instrument" then
             if #editor.clipboard > 0 then
-                controls.showStatus(#editor.clipboard .. " notes with current instrument pasted.")
-                if not controls.currentInstrument or not (dialog.windowObj and dialog.windowObj.visible) then
-                    controls.currentInstrument = host.song.selected_instrument_index - 1
+                local instrument
+                if context then
+                    instrument = context.sample
+                else
+                    if not controls.currentInstrument or not (dialog.windowObj and dialog.windowObj.visible) then
+                        controls.currentInstrument = host.song.selected_instrument_index - 1
+                    end
+                    instrument = controls.currentInstrument
                 end
-                editor.pasteNotesFromClipboard(controls.currentInstrument)
-                editor.jumpToNoteInPattern("sel")
-                return true
+                if editor.pasteNotesFromClipboard(instrument) then
+                    local source = context and "sample" or "instrument"
+                    controls.showStatus(#editor.clipboard .. " notes pasted with current " .. source .. ".")
+                    editor.jumpToNoteInPattern("sel")
+                    return true
+                end
             end
             return false
         elseif action == "cut" then
             if #selection.noteSelection > 0 then
-                editor.clipboard = {}
-                for k in pairs(selection.noteSelection) do
-                    local note_data = selection.noteSelection[k]
-                    table.insert(editor.clipboard, note_data)
-                end
+                editor.copyNoteSelectionToClipboard()
                 --set paste cursor, to the first note
                 table.sort(editor.clipboard, selection.sortFunc.sortLeftOneFirst)
                 editor.pasteCursor = { editor.clipboard[1].line, editor.clipboard[1].note }
@@ -91,11 +97,7 @@ return function(modules)
             end
         elseif action == "copy" then
             if #selection.noteSelection > 0 then
-                editor.clipboard = {}
-                for k in pairs(selection.noteSelection) do
-                    local note_data = selection.noteSelection[k]
-                    table.insert(editor.clipboard, note_data)
-                end
+                editor.copyNoteSelectionToClipboard()
                 --set paste cursor
                 table.sort(editor.clipboard, function(a, b)
                     return a.line > b.line
@@ -113,8 +115,7 @@ return function(modules)
             end
         elseif action == "arpeggio" then
             if #selection.noteSelection > 0 then
-                sequencing.quickArp(param1, param2)
-                return true
+                return sequencing.quickArp(param1, param2)
             end
         elseif action == "histogram" then
             if #selection.noteSelection > 0 then
@@ -248,8 +249,7 @@ return function(modules)
                 return true
             end
         elseif action == "legato_selected_notes" then
-            if #selection.noteSelection > 0 then
-                editor.changeSizeSelectedNotesByMicroSteps("legato")
+            if #selection.noteSelection > 0 and editor.changeSizeSelectedNotesByMicroSteps("legato") then
                 controls.showStatus(#selection.noteSelection .. " notes were set to legato.")
                 return true
             end
@@ -260,16 +260,12 @@ return function(modules)
                 return true
             end
         elseif action == "scale_selected_notes" then
-            if #selection.noteSelection > 0 then
-                editor.scaleNoteSelection(2)
-            end
+            if #selection.noteSelection > 0 and not editor.scaleNoteSelection(2) and context then return false end
             controls.currentNoteLength = math.min(math.floor(controls.currentNoteLength * 2), 256)
             session.refreshStates.refreshControls = true
             return true
         elseif action == "shrink_selected_notes" then
-            if #selection.noteSelection > 0 then
-                editor.scaleNoteSelection(0.5)
-            end
+            if #selection.noteSelection > 0 and not editor.scaleNoteSelection(0.5) and context then return false end
             controls.currentNoteLength = math.max(math.floor(controls.currentNoteLength / 2), 1)
             session.refreshStates.refreshControls = true
             return true
@@ -313,5 +309,27 @@ return function(modules)
             end
         end
         return false
+    end
+
+    local phrasePlacementActions = {
+        paste = true,
+        paste_with_current_instrument = true,
+        arpeggio = true,
+        glue_selected_notes = true,
+        chop_selected_notes = true,
+        duplicate_selected_notes = true,
+        reverse_selected_notes = true,
+        legato_selected_notes = true,
+        scale_selected_notes = true,
+        shrink_selected_notes = true,
+    }
+
+    function module.executeToolAction(action, allWhenNothingSelected, param1, param2)
+        if host.isPhraseMode() and host.canEditNotes() and phrasePlacementActions[action] then
+            return editor.editPhraseWithRollback(function()
+                return executeToolAction(action, allWhenNothingSelected, param1, param2)
+            end)
+        end
+        return executeToolAction(action, allWhenNothingSelected, param1, param2)
     end
 end

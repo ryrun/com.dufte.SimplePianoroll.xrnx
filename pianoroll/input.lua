@@ -42,12 +42,18 @@ return function(modules)
         lastKeyboardNote = {}
     end
 
+    function module.setNoteEditMode(mode)
+        module.penMode = mode == "pen"
+        module.audioPreviewMode = mode == "preview"
+        session.refreshStates.refreshControls = true
+    end
+
     --keyboard preview
     function module.keyClick(y, pressed)
         if not host.canEditNotes() then return end
         local note = geometry.gridOffset2NoteValue(y)
         --disable edit mode
-        host.song.transport.edit_mode = false
+        if not host.isPhraseMode() then host.song.transport.edit_mode = false end
         --select all note events which have the specific note
         if module.modifier.keyControl then
             if not pressed then
@@ -94,7 +100,7 @@ return function(modules)
 
     --function for all keyboard shortcuts
     function module.handleKeyEvent(keyEvent, mouseXPosition)
-        if not host.canEditNotes() then return false end
+        if host.isPhraseMode() or not host.canEditNotes() then return false end
         local handled = false
         local keyInfoText
         local isModifierKey = false
@@ -745,7 +751,7 @@ return function(modules)
 
     --process incoming midi data
     function module.midiInCallback(message)
-        if not host.canEditNotes() then return end
+        if host.isPhraseMode() or not host.canEditNotes() then return end
         --only handle note events
         if message[1] >= 0x90 and message[1] <= 0x9f then
             --pass them as key events

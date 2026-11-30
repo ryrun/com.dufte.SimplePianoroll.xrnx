@@ -429,74 +429,111 @@ return function(modules)
         return ret
     end
 
+    local function copyNote(note)
+        local result = {}
+        for key, value in pairs(note) do result[key] = value end
+        return result
+    end
+
+    -- Bulk tools can remove source notes before they know whether every replacement fits.
+    function module.editPhraseWithRollback(edit)
+        local target = host.noteTarget()
+        local noteColumns = {}
+        local properties = {
+            "note_value", "instrument_value", "volume_string", "panning_string", "delay_string",
+            "effect_number_value", "effect_amount_value",
+        }
+        local visibleColumns = target.columns.visible_note_columns
+        for line = 1, target.numberOfLines do
+            local row = target.sequence:line(line)
+            for column = 1, target.maxNoteColumns do
+                local cell = row:note_column(column)
+                if not cell.is_empty then
+                    local values = {}
+                    for index, property in ipairs(properties) do values[index] = cell[property] end
+                    noteColumns[(line - 1) * target.maxNoteColumns + column] = values
+                end
+            end
+        end
+        local selected = {}
+        for index, note in ipairs(selectionModule.noteSelection) do selected[index] = copyNote(note) end
+
+        local ok, result = pcall(edit)
+        if ok and result then return result end
+        for line = 1, target.numberOfLines do
+            local row = target.sequence:line(line)
+            for column = 1, target.maxNoteColumns do
+                local cell = row:note_column(column)
+                local values = noteColumns[(line - 1) * target.maxNoteColumns + column]
+                if values then
+                    for index, property in ipairs(properties) do
+                        if cell[property] ~= values[index] then cell[property] = values[index] end
+                    end
+                elseif not cell.is_empty then
+                    cell:clear()
+                end
+            end
+        end
+        target.columns.visible_note_columns = visibleColumns
+        selectionModule.noteSelection = selected
+        session.refreshStates.refreshPianoRollNeeded = true
+        if not ok then error(result, 0) end
+        return result
+    end
+
+    function module.copyNoteSelectionToClipboard()
+        module.clipboard = {}
+        module.clipboardIsPhrase = host.isPhraseMode()
+        for index, note in ipairs(selectionModule.noteSelection) do
+            module.clipboard[index] = copyNote(note)
+        end
+    end
+
     --paste notes from clipboard
     function module.pasteNotesFromClipboard(overwriteInstrument)
-        local column
-        local noteoffset = 0
-        local lineoffset = 0
-        local instrument = nil
-        --disable edit mode and following to prevent side effects
-        host.song.transport.edit_mode = false
-        if host.song.transport.follow_player then
-            session.pauseFollowPlayerWhileEditing()
-        end
-        --describe undo for renoise
-        module.setUndoDescription("Paste notes from clipboard ...")
+        local target = host.noteTarget()
+        local lineOffset, noteOffset = 0, 0
         if #module.pasteCursor > 0 then
             table.sort(module.clipboard, function(a, b)
-                if a.line == b.line then
-                    return a.note < b.note
-                end
+                if a.line == b.line then return a.note < b.note end
                 return a.line < b.line
             end)
-            lineoffset = module.pasteCursor[1] - module.clipboard[1].line
+            lineOffset = module.pasteCursor[1] - module.clipboard[1].line
             if module.pasteCursor[2] then
-                noteoffset = module.pasteCursor[2] - module.clipboard[1].note
-            else
-                noteoffset = 0
+                noteOffset = module.pasteCursor[2] - module.clipboard[1].note
             end
         end
-        --process last note first
-        table.sort(module.clipboard, function(a, b)
-            return a.line > b.line
-        end)
-        --clear current note selection
+        prepareNoteEdit()
+        module.setUndoDescription("Paste notes from clipboard ...")
         selectionModule.updateNoteSelection(nil, true)
-        --resort so column order stays
         table.sort(module.clipboard, selectionModule.sortFunc.sortFirstColumnFirst)
-        --go through clipboard
-        for key in pairs(module.clipboard) do
-            -- allow overwrite instrument for pasted notes
-            instrument = module.clipboard[key].ins
-            if overwriteInstrument then
-                instrument = overwriteInstrument
+
+        for _, source in ipairs(module.clipboard) do
+            local note = copyNote(source)
+            note.line = note.line + lineOffset
+            note.step = note.line - geometry.stepOffset
+            note.note = geometry.clamp(note.note + noteOffset, 0, 119)
+            if overwriteInstrument ~= nil then
+                note.ins = overwriteInstrument
+            elseif (target.isPhrase == true) ~= (module.clipboardIsPhrase == true) then
+                note.ins = 255
             end
-            --search for valid column
-            column = patternModule.returnColumnWhenEnoughSpaceForNote(
-                host.song, module.clipboard[key].line + lineoffset,
-                module.clipboard[key].len,
-                module.clipboard[key].dly,
-                module.clipboard[key].end_dly
+            note.column = patternModule.returnColumnWhenEnoughSpaceForNote(
+                host.song, note.line, note.len, note.dly, note.end_dly
             )
-            if column then
-                module.clipboard[key].column = column
-                module.clipboard[key].line = module.clipboard[key].line + lineoffset
-                module.clipboard[key].note = module.clipboard[key].note + noteoffset
-            else
+            if not note.column then
                 controls.showStatus("Not enough space to paste notes here.")
                 session.refreshStates.refreshPianoRollNeeded = true
                 return false
             end
-            module.clipboard[key].noteoff = patternModule.writeNote(host.song, module.clipboard[key], instrument)
-            --add pasted note to selection
-            table.insert(selectionModule.noteSelection, module.clipboard[key])
+            note.noteoff = patternModule.writeNote(host.song, note)
+            table.insert(selectionModule.noteSelection, note)
         end
-        --move paste cursor
         selectionModule.sortNoteSelection(function(a, b)
             return a.line > b.line
         end)
-        module.pasteCursor = { selectionModule.noteSelection[1].line + selectionModule.noteSelection[1].len, module.pasteCursor[2] }
-        --
+        local last = selectionModule.noteSelection[1]
+        module.pasteCursor = {last.line + last.len, module.pasteCursor[2]}
         session.refreshStates.refreshPianoRollNeeded = true
         return true
     end
@@ -628,6 +665,8 @@ return function(modules)
                         pan     = first.pan,
                         ins     = first.ins,
                         column  = target_column,
+                        sampleEffect = first.sampleEffect,
+                        sampleEffectAmount = first.sampleEffectAmount,
                         end_vel = first.end_vel,
                         -- carry over end params from last note
                         end_dly = last.end_dly,
@@ -697,6 +736,10 @@ return function(modules)
                         column = column,
                         ins = selectionModule.noteSelection[key].ins
                     }
+                    if v.line == selectionModule.noteSelection[key].line then
+                        note_data.sampleEffect = selectionModule.noteSelection[key].sampleEffect
+                        note_data.sampleEffectAmount = selectionModule.noteSelection[key].sampleEffectAmount
+                    end
                     note_data.noteoff = patternModule.writeNote(host.song, note_data)
                     table.insert(newSelection, note_data)
                 end

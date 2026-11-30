@@ -8,6 +8,11 @@ local function observable()
             callbacks[callback] = true
             self.count = self.count + 1
         end,
+        remove_notifier = function(self, callback)
+            assert(callbacks[callback])
+            callbacks[callback] = nil
+            self.count = self.count - 1
+        end,
         notify = function(_, ...)
             for callback in pairs(callbacks) do callback(...) end
         end,
@@ -66,7 +71,7 @@ dialog.windowObj = {visible = true, close = function() end}
 local modules = {
     session = {}, host = {}, dialog = dialog, editor = {}, controls = {},
     grid = {cancelDragMeasurement = function() end}, preview = {}, timeline = {}, selection = {resetPatternSnapshot = function() end}, geometry = {},
-    actions = {}, input = {}, mouse = {}, histogram = {}, toolbar = {}, toolPanel = {},
+    actions = {}, input = {}, mouse = {}, histogram = {}, toolbar = {}, toolPanel = {}, pattern = {},
     auxiliaryUi = {dialogVars = {}}, colors = {colorDefault = {}, colorStepOn = {}},
     settings = {
         preferences = {showToolPanel = {value = true}, gridXZoom = {value = 1}, gridWidth = {value = 64}},
@@ -80,6 +85,8 @@ renoise = {
     tool = function() return tool end,
     Document = {create = function() return function() return {load_from = function() end} end end},
     Track = {TRACK_TYPE_SEQUENCER = 1, TRACK_TYPE_MASTER = 2, TRACK_TYPE_SEND = 3, TRACK_TYPE_GROUP = 4},
+    InstrumentPhrase = {PLAY_PATTERN = 1, PLAY_SCRIPT = 2, MAX_NUMBER_OF_NOTE_COLUMNS = 12},
+    Instrument = {PHRASES_PLAY_SELECTIVE = 2},
 }
 require("pianoroll.host")(modules)
 require("pianoroll.ui.dialog")(modules)
@@ -140,6 +147,7 @@ modules.geometry.noteOffset = 0
 modules.geometry.gridHeight = 2
 modules.geometry.pianoKeyWidth = 64
 local preferences = modules.settings.preferences
+preferences.notePreview = {value = true}
 preferences.scaleHighlightingType = {value = 1}
 preferences.keyboardStyle = {value = 1}
 preferences.keyLabels = {value = 4}
@@ -157,7 +165,7 @@ require("pianoroll.ui.tool_panel")(modules)
 local views = {
     locked_track_label = {update = function() end}, canvas_selection = {visible = true}, canvas_ghosttrack = {visible = true},
     pianorollColumns = {remove_child = function() end}, se = {}, sp = {}, trackcolor = {}, chorddetection = {},
-    currentscale = {text = ""}, k1 = {active = false}, k2 = {active = false},
+    currentscale = {text = ""}, notepreview = {}, key_state = {}, k1 = {active = false}, k2 = {active = false},
 }
 local anonymousControls = {}
 local vb = setmetatable({}, {__index = function(_, kind)
@@ -231,7 +239,7 @@ assert(song.transport.loop_pattern == true)
 switchTrack(masterTrack)
 dialog.windowObj = nil
 dialog.windowContent = {}
-dialog.noteSlider = {max = 120, pagestep = 42}
+dialog.noteSlider = {max = 120, pagestep = 42, width = 8}
 dialog.setScrollbarValue = function() end
 modules.settings.preferences.forceSelectMode = {value = false}
 modules.session.refreshStates.rebuildWindowDialog = false
@@ -278,4 +286,235 @@ assert(states.refreshPianoRollNeeded and modules.editor.afterEditProcessTime == 
 states.refreshPianoRollNeeded = false
 modules.session.finishNoteDrag()
 assert(not states.refreshPianoRollNeeded, "Each release requests at most one final rebuild")
+
+-- Pin a phrase by object identity and use its notifiers even while the native selection changes.
+renoise.Track = {TRACK_TYPE_SEQUENCER = 1}
+local function phrase(name, lpb, length)
+    local changed, muted = observable(), {}
+    for i = 1, 12 do muted[i] = observable() end
+    local item = {
+        name = name, lpb = lpb, number_of_lines = length, base_note = 48,
+        playback_mode = renoise.InstrumentPhrase.PLAY_PATTERN,
+        add_line_notifier = function(_, callback) changed:add_notifier(callback) end,
+        remove_line_notifier = function(_, callback) changed:remove_notifier(callback) end,
+        column_is_muted_observable = function(_, index) return muted[index] end,
+    }
+    for _, property in ipairs({
+        "playback_mode", "number_of_lines", "lpb", "visible_note_columns",
+        "volume_column_visible", "panning_column_visible", "delay_column_visible", "instrument_column_visible",
+    }) do
+        item[property .. "_observable"] = observable()
+    end
+    return item, changed
+end
+local phraseA, phraseALines = phrase("Bass", 7, 23)
+local phraseB, phraseBLines = phrase("Lead", 3, 5)
+firstInstrument.name = "Synth"
+firstInstrument.phrases = {phraseA, phraseB}
+firstInstrument.phrases_observable = observable()
+firstInstrument.samples = {{name = "Kick"}, {name = "Snare"}}
+firstInstrument.samples_observable = observable()
+firstInstrument.phrase_program, firstInstrument.phrase_playback_mode = 127, 3
+song.selected_instrument, song.selected_phrase = firstInstrument, phraseA
+song.selected_instrument_index, song.selected_phrase_index = 1, 1
+
+local dialogs = 0
+local title, keyHandler
+modules.host.app.show_custom_dialog = function(_, name, _, handler)
+    dialogs = dialogs + 1
+    title, keyHandler = name, handler
+    return {visible = true, close = function(self) self.visible = false end}
+end
+dialog.windowObj.close = function(self) self.visible = false end
+dialog.createPianoRollDialog = function() end
+renoise.ViewBuilder = function() return {views = views} end
+modules.colors.initColors = function() end
+modules.grid.fillPianoRoll = function() end
+modules.timeline.fillTimeline = function() end
+local refreshNoteControls = modules.controls.refreshNoteControls
+modules.controls.refreshNoteControls = function() end
+local defaults = modules.settings.defaultPreferences
+defaults.gridStepSizeW, defaults.gridStepSizeH = 16, 15
+preferences.gridSpacing, preferences.gridHeight = {value = 4}, {value = 24}
+
+modules.session.openPhrase()
+assert(dialogs == 1 and title:find("Synth / Bass", 1, true))
+local target = assert(modules.host.noteTarget())
+assert(target.sequence == phraseA and target.lpb == 7 and target.numberOfLines == 23)
+require("pianoroll.pattern")(modules)
+refreshNoteControls()
+assert(views.trackcolor.width == modules.geometry.pianoKeyWidth + dialog.noteSlider.width)
+assert(not views.ins.active and views.playbutton.active)
+for _, tooltip in ipairs({
+    "Undo last performed Renoise action ...",
+    "Cut all or selected notes ...",
+    "Invert note selection ...",
+    "Transpose selected or all notes up one octave ...",
+    "Create an Arpeggio with the current note length for selected or all notes ...",
+}) do
+    assert(anonymousControls[tooltip].active, tooltip)
+end
+assert(views.arp_mode.active and views.arp_notelen.active and views.arp_notelen.tonumber("beat") == 7)
+assert(views.tool_panel_paste_current.text == "Paste with Cur. Sample" and not views.tool_panel_paste_current.active)
+undo.notifier()
+assert(undoCalls == 2)
+phraseA.instrument_column_visible = true
+phraseA.instrument_column_visible_observable:notify()
+assert(states.refreshControls)
+refreshNoteControls()
+assert(views.ins.active and views.ins.items[3] == "Snare [01]" and views.tool_panel_paste_current.active)
+views.ins.notifier(3)
+assert(modules.host.phraseContext.sample == 1)
+
+assert(views.note_len.active and views.note_len.tonumber("beat") == 7)
+local noteChanges = {}
+modules.selection.noteSelection = {{}}
+modules.editor.changePropertiesOfSelectedNotes = function(...)
+    noteChanges[#noteChanges + 1] = {...}
+end
+for _, control in ipairs({
+    {button = "notecolumn_vel", field = "note_vel", property = "volume_column_visible", argument = 1},
+    {button = "notecolumn_pan", field = "note_pan", property = "panning_column_visible", argument = 5},
+    {button = "notecolumn_delay", field = "note_dly", property = "delay_column_visible", argument = 3},
+}) do
+    assert(views[control.button].active and not views[control.field].active)
+    views[control.button].notifier()
+    assert(phraseA[control.property] and not song.selected_track[control.property])
+    phraseA[control.property .. "_observable"]:notify()
+    assert(states.refreshControls)
+    refreshNoteControls()
+    assert(views[control.field].active)
+    views[control.field].notifier(32)
+    assert(noteChanges[#noteChanges][control.argument] == 32)
+end
+assert(views.note_end_vel.active and views.note_end_dly.active)
+local histogramOpens = 0
+modules.histogram.showHistogram = function() histogramOpens = histogramOpens + 1 end
+anonymousControls["Histogram (Alt+H)"].notifier()
+assert(histogramOpens == 1)
+preferences.disableKeyHandler, preferences.swapCtrlAlt = {value = false}, {value = false}
+preferences.azertyMode = {value = false}
+assert(keyHandler(nil, {name = "h", modifiers = "alt", state = "pressed"}) == nil)
+assert(histogramOpens == 2)
+modules.selection.noteSelection = {}
+
+-- Wheel navigation uses the Phrase grid and scrollbars, including horizontal scroll and zoom.
+dialog.setScrollbarValue = function(value, slider) slider.value = value end
+dialog.stepSlider = {value = 0, min = 0, max = 64, pagestep = 16}
+dialog.noteSlider.value = 20
+preferences.scrollWheelSpeed = {value = 3}
+views.timelinemousecontrol = {width = 1024}
+views.canvas = {width = 1024}
+modules.mouse.handleMouse({type = "wheel", direction = "down", hover_views = {}})
+assert(dialog.noteSlider.value == 23)
+modules.mouse.handleScrollWheel({direction = "down", modifier_flags = {shift = true}, hover_views = {}})
+assert(dialog.stepSlider.value == 3)
+modules.mouse.handleScrollWheel({direction = "left", hover_views = {}})
+assert(dialog.stepSlider.value == 0)
+modules.mouse.handleScrollWheel({direction = "up", modifier_flags = {control = true},
+    hover_views = {{id = "canvas"}}, position = {x = 0}})
+assert(preferences.gridXZoom.value < 1 and states.refreshTimeline and states.updateGridCanvas)
+
+local fillTimeline = modules.timeline.fillTimeline
+require("pianoroll.ui.timeline")(modules)
+modules.timeline.fillTimeline = fillTimeline
+views.se.origin, views.sp.origin = {x = -999, y = 2}, {x = -999, y = 6}
+song.selected_phrase_line_index = 5
+modules.timeline.refreshEditPosIndicator()
+assert(views.se.visible and views.se.origin.x > 0)
+local oldX = views.se.origin.x
+song.selected_phrase_line_index = 8
+modules.timeline.refreshEditPosIndicator()
+assert(views.se.origin.x > oldX)
+assert(views.mode_audiopreview.active)
+views.mode_audiopreview.notifier()
+assert(modules.input.audioPreviewMode)
+
+local previewOn, previewOff = 0, 0
+function song:trigger_instrument_note_on(instrument, trackIndex, pitch)
+    assert(instrument == 1 and trackIndex == 1 and pitch == 48)
+    assert(firstInstrument.phrase_program == 1 and firstInstrument.phrase_playback_mode == 2)
+    previewOn = previewOn + 1
+end
+function song:trigger_instrument_note_off(instrument, trackIndex, pitch)
+    assert(instrument == 1 and trackIndex == 1 and pitch == 48)
+    previewOff = previewOff + 1
+end
+local savedClock = os.clock
+local now = 20
+os.clock = function() return now end
+song.transport.bpm = 120
+views.playbutton.notifier()
+assert(previewOn == 1 and firstInstrument.phrase_program == 127 and firstInstrument.phrase_playback_mode == 3)
+assert(modules.preview.phrasePlaybackLine(now) == 1)
+now = 20.25
+assert(modules.preview.phrasePlaybackLine(now) == 4)
+modules.timeline.refreshPlaybackPosIndicator()
+assert(views.sp.visible and views.sp.origin.x > 0)
+now = 23
+assert(modules.preview.phrasePlaybackLine(now) == nil)
+phraseA.looping, phraseA.loop_start, phraseA.loop_end = true, 2, 4
+assert(modules.preview.phrasePlaybackLine(20.3) == 2)
+anonymousControls["Stop playing"].notifier()
+assert(previewOff == 1)
+modules.timeline.refreshPlaybackPosIndicator()
+assert(not views.sp.visible)
+os.clock = savedClock
+local songMeta = {__eq = function() error("Song does not support equality") end}
+setmetatable(song, songMeta)
+local anotherSongHandle = setmetatable({}, songMeta)
+assert(modules.host.canEditNotes(anotherSongHandle))
+assert(modules.host.noteTarget(anotherSongHandle).sequence == phraseA)
+assert(phraseALines.count == 1 and phraseBLines.count == 0)
+song.selected_phrase, song.selected_phrase_index = phraseB, 2
+switchTrack(masterTrack)
+assert(modules.host.canEditNotes() and modules.host.noteTarget().sequence == phraseA)
+song.selected_phrase_line_index = 1
+modules.timeline.refreshEditPosIndicator()
+assert(modules.host.phraseContext.editLine == 8)
+
+states.refreshPianoRollNeeded = false
+lines:notify({pattern = 1, track = 1, line = 8})
+assert(not states.refreshPianoRollNeeded)
+phraseALines:notify({line = 4})
+assert(states.refreshPianoRollNeeded and modules.session.takePatternLineChanges()[4])
+
+phraseB.playback_mode = renoise.InstrumentPhrase.PLAY_SCRIPT
+modules.session.openPhrase()
+assert(dialogs == 2 and title:find("Synth / Lead", 1, true))
+assert(phraseALines.count == 0 and phraseBLines.count == 1)
+assert(not modules.host.canEditNotes() and modules.host.noteTarget() == nil)
+for row = 1, modules.geometry.gridHeight do views["k" .. row] = views["k" .. row] or {} end
+modules.grid.showLockedTrack(song.selected_track)
+assert(modules.grid.lockedTrackText == "PHRASE SCRIPT")
+refreshNoteControls()
+assert(not views.ins.active and not views.mode_pen.active and views.playbutton.active)
+assert(not views.note_vel.active and not views.note_pan.active and not views.note_dly.active)
+assert(not undo.active and not views.arp_mode.active and not views.arp_notelen.active)
+assert(not views.tool_panel_paste_current.active)
+undo.notifier()
+assert(undoCalls == 2)
+assert(not views.notecolumn_vel.active and not views.notecolumn_pan.active and not views.notecolumn_delay.active)
+views.notecolumn_pan.notifier()
+assert(not phraseB.panning_column_visible)
+phraseB.playback_mode = renoise.InstrumentPhrase.PLAY_PATTERN
+phraseB.playback_mode_observable:notify()
+assert(modules.host.canEditNotes() and modules.host.noteTarget().sequence == phraseB)
+-- Position changes should not retarget the editor or rely on phrase content equality.
+firstInstrument.phrases[1], firstInstrument.phrases[2] = phraseB, phraseA
+firstInstrument.phrases_observable:notify({type = "swap", index1 = 1, index2 = 2})
+assert(modules.host.noteTarget().sequence == phraseB)
+table.insert(firstInstrument.phrases, 1, phraseA)
+firstInstrument.phrases_observable:notify({type = "insert", index = 1})
+table.remove(firstInstrument.phrases, 1)
+firstInstrument.phrases_observable:notify({type = "remove", index = 1})
+assert(modules.host.canEditNotes())
+table.remove(firstInstrument.phrases, 1)
+firstInstrument.phrases_observable:notify({type = "remove", index = 1})
+assert(dialog.windowObj.visible and modules.host.isPhraseMode() and not modules.host.canEditNotes())
+assert(modules.host.noteTarget() == nil and phraseBLines.count == 0)
+modules.session.main_function()
+assert(dialogs == 3 and not modules.host.isPhraseMode())
+assert(modules.host.noteTarget().sequence == song.selected_pattern_track)
+
 renoise = savedRenoise

@@ -19,6 +19,33 @@ sequencer tracks.
   commands, a muted column, and overlapping notes. Scroll or zoom to force a
   full redraw, then drag selected notes to exercise the quick redraw. Check
   labels, clipping, segment positions, and selection highlighting.
+- Open a pattern phrase through **Edit Phrase with Simple Pianoroll …** in
+  Renoise's Phrase Editor or **Tools → Simple Pianoroll → Edit Selected
+  Phrase …**. Give the phrase a different LPB from the song,
+  then draw, move, resize and delete notes. Move a note with a sample
+  assignment and a sample effect across columns and check their values
+  in the Phrase Editor. Select another phrase and track in Renoise and
+  check that the original phrase is still the target. Edit it in Renoise
+  and exercise native Undo and Redo. Delete the pinned phrase, then open
+  another phrase explicitly and switch back through the Song Pattern entry.
+- In Phrase mode, verify that a long instrument/phrase name fits the
+  original track-header width. Toggle the sample column and check that
+  the sample picker follows it. Preview the pinned phrase with Play and
+  Stop and verify that the instrument's original phrase program is restored.
+  Open a Phrase Script and check that its grid is read-only.
+- Audition individual notes with the piano keys and F3, both with the
+  sample column hidden and with a sample assigned. Click the timeline
+  to move the edit cursor and check it follows the native Phrase Editor
+  while the pinned phrase is selected. Use Play and Stop and check the
+  play cursor on one-shot and looping phrases. Scroll over the piano keys
+  and grid, use Shift+wheel for horizontal scrolling, and zoom over the
+  timeline or with Control+wheel over the grid.
+- Use the Tool Panel in a pattern phrase. Select notes, transpose and
+  reverse them, cut and paste, and apply Quick Arp with a different LPB from
+  the song. Run Undo and Redo and check the pinned phrase. Enable the sample
+  column and use **Paste with Cur. Sample**. Try a paste beyond the last
+  line and check that the phrase and selection survive. Open a Phrase Script
+  and check that the Tool Panel is disabled.
 - With the Piano Roll open, edit and delete notes directly in the Renoise
   Pattern Editor. Undo and redo there and check that the raster reflects the
   live pattern. Move a selected note to another column in the same row and

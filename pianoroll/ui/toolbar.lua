@@ -22,16 +22,20 @@ return function(modules)
                 margin = 3,
                 spacing = -3,
                 style = "panel",
-                dialog.vb:button {
+                dialog.songControl("button", {
                     id = "playbutton",
                     bitmap = "Icons/Transport_Play.bmp",
                     width = 24,
                     tooltip = "Start playing song or pattern",
                     notifier = function()
-                        preview.playPatternFromLine(host.song)
+                        if host.isPhraseMode() then
+                            preview.playPhrase()
+                        else
+                            preview.playPatternFromLine(host.song)
+                        end
                     end
-                },
-                dialog.vb:button {
+                }, true),
+                dialog.songControl("button", {
                     id = "loopbutton",
                     bitmap = "Icons/Transport_LoopPattern.bmp",
                     width = 24,
@@ -49,12 +53,16 @@ return function(modules)
                             host.song.transport.loop_pattern = true
                         end
                     end
-                },
-                dialog.vb:button {
+                }),
+                dialog.songControl("button", {
                     bitmap = "Icons/Transport_Stop.bmp",
                     width = 24,
                     tooltip = "Stop playing",
                     notifier = function()
+                        if host.isPhraseMode() then
+                            preview.stopPhrase()
+                            return
+                        end
                         if host.song.transport.playing then
                             host.song.transport:stop()
                         else
@@ -65,7 +73,7 @@ return function(modules)
                         session.refreshStates.refreshChordDetection = true
                         session.refreshStates.refreshPianoRollNeeded = true
                     end
-                },
+                }, true),
             },
             dialog.vb:row {
                 margin = 3,
@@ -77,11 +85,9 @@ return function(modules)
                     tooltip = "Pen mode (F1)",
                     id = "mode_pen",
                     notifier = function()
-                        input.penMode = true
-                        input.audioPreviewMode = false
-                        session.refreshStates.refreshControls = true
+                        input.setNoteEditMode("pen")
                     end,
-                }),
+                }, true),
                 dialog.noteControl("button", {
                     text = "▾",
                     width = 4,
@@ -89,7 +95,7 @@ return function(modules)
                     notifier = function()
                         penDialog.showPenSettingsDialog()
                     end,
-                }),
+                }, true),
                 dialog.vb:space {
                     width = 10,
                 },
@@ -99,22 +105,18 @@ return function(modules)
                     tooltip = "Select mode (F2)",
                     id = "mode_select",
                     notifier = function()
-                        input.penMode = false
-                        input.audioPreviewMode = false
-                        session.refreshStates.refreshControls = true
+                        input.setNoteEditMode("select")
                     end,
-                }),
+                }, true),
                 dialog.noteControl("button", {
                     bitmap = "Icons/Browser_AudioFile.bmp",
                     width = 24,
                     tooltip = "Audio preview mode (F3)",
                     id = "mode_audiopreview",
                     notifier = function()
-                        input.audioPreviewMode = true
-                        input.penMode = false
-                        session.refreshStates.refreshControls = true
+                        input.setNoteEditMode("preview")
                     end,
-                }),
+                }, true),
             },
             dialog.vb:row {
                 margin = 3,
@@ -126,6 +128,16 @@ return function(modules)
                         id = "ins",
                         width = 126,
                         notifier = function(idx)
+                            local context = host.phraseContext
+                            if context then
+                                if dialog.vbw.ins.active and context.phrase.instrument_column_visible then
+                                    context.sample = idx == 1 and 255 or idx - 2
+                                    if #selection.noteSelection > 0 then
+                                        editor.changePropertiesOfSelectedNotes(nil, nil, nil, nil, nil, context.sample)
+                                    end
+                                end
+                                return
+                            end
                             local val = string.match(
                                 dialog.vbw.ins.items[idx],
                                 '%[([0-9A-Z-]+)%]$'
@@ -142,7 +154,7 @@ return function(modules)
                                 end
                             end
                         end
-                    }),
+                    }, true),
                     dialog.noteControl("button", {
                         tooltip = "Edit instrument / Open plugin editor ...\n(While holding ctrl, midi out target will be opened)",
                         bitmap = "Icons/Options.bmp",
@@ -183,6 +195,7 @@ return function(modules)
                     notifier = function(number)
                         if #selection.noteSelection > 0 and controls.currentNoteLength ~= number then
                             editor.changeSizeSelectedNotes(number)
+                            session.refreshStates.refreshPianoRollNeeded = true
                         end
                         controls.currentNoteLength = number
                         session.refreshStates.refreshControls = true
@@ -190,7 +203,7 @@ return function(modules)
                         dialog.restoreFocus()
                     end,
                     tonumber = function(string)
-                        local lpb = host.song.transport.lpb
+                        local lpb = host.noteTarget().lpb
                         if string == "bar" then
                             return lpb * 4
                         elseif string == "beat" then
@@ -201,7 +214,7 @@ return function(modules)
                     tostring = function(number)
                         return tostring(number)
                     end
-                }),
+                }, true),
                 dialog.vb:row {
                     spacing = -3,
                     dialog.noteControl("button", {
@@ -209,23 +222,28 @@ return function(modules)
                         tooltip = "Halve current note length number",
                         notifier = function()
                             if #selection.noteSelection > 0 then
-                                editor.scaleNoteSelection(0.5)
+                                actions.executeToolAction("shrink_selected_notes")
+                                return
                             end
                             controls.currentNoteLength = math.max(math.floor(controls.currentNoteLength / 2), 1)
                             session.refreshStates.refreshControls = true
                         end,
-                    }),
+                    }, true),
                     dialog.noteControl("button", {
                         text = "*2",
                         tooltip = "Double current note length number",
                         notifier = function()
                             if #selection.noteSelection > 0 then
+                                if host.isPhraseMode() then
+                                    actions.executeToolAction("scale_selected_notes")
+                                    return
+                                end
                                 editor.scaleNoteSelection(2)
                             end
                             controls.currentNoteLength = math.min(math.floor(controls.currentNoteLength * 2), 512)
                             session.refreshStates.refreshControls = true
                         end,
-                    }),
+                    }, true),
                 },
                 dialog.noteControl("button", {
                     id = "notecolumn_vel",
@@ -233,14 +251,11 @@ return function(modules)
                     width = 24,
                     tooltip = "Enable / disable note volume column",
                     notifier = function()
-                        if host.song.selected_track.volume_column_visible then
-                            host.song.selected_track.volume_column_visible = false
-                        else
-                            host.song.selected_track.volume_column_visible = true
-                        end
+                        local columns = host.noteTarget().columns
+                        columns.volume_column_visible = not columns.volume_column_visible
                         session.refreshStates.refreshPianoRollNeeded = true
                     end
-                }),
+                }, true),
                 dialog.noteControl("valuebox", {
                     id = "note_vel",
                     tooltip = "Note velocity",
@@ -273,7 +288,7 @@ return function(modules)
                         --fix for bad keyevents of key handler, bug
                         dialog.restoreFocus()
                     end,
-                }),
+                }, true),
                 dialog.noteControl("button", {
                     id = "note_vel_clear",
                     text = "C",
@@ -289,7 +304,7 @@ return function(modules)
                         end
                         session.refreshStates.refreshControls = true
                     end,
-                }),
+                }, true),
                 dialog.noteControl("valuebox", {
                     id = "note_end_vel",
                     tooltip = "End note velocity",
@@ -322,7 +337,7 @@ return function(modules)
                         --fix for bad keyevents of key handler, bug
                         dialog.restoreFocus()
                     end,
-                }),
+                }, true),
                 dialog.noteControl("button", {
                     id = "note_end_vel_clear",
                     text = "C",
@@ -334,21 +349,18 @@ return function(modules)
                         end
                         session.refreshStates.refreshControls = true
                     end,
-                }),
+                }, true),
                 dialog.noteControl("button", {
                     id = "notecolumn_pan",
                     bitmap = "Icons/Transport_ViewPanColumn.bmp",
                     width = 24,
                     tooltip = "Enable / disable note pan column",
                     notifier = function()
-                        if host.song.selected_track.panning_column_visible then
-                            host.song.selected_track.panning_column_visible = false
-                        else
-                            host.song.selected_track.panning_column_visible = true
-                        end
+                        local columns = host.noteTarget().columns
+                        columns.panning_column_visible = not columns.panning_column_visible
                         session.refreshStates.refreshPianoRollNeeded = true
                     end
-                }),
+                }, true),
                 dialog.noteControl("valuebox", {
                     id = "note_pan",
                     tooltip = "Note panning",
@@ -381,7 +393,7 @@ return function(modules)
                         --fix for bad keyevents of key handler, bug
                         dialog.restoreFocus()
                     end,
-                }),
+                }, true),
                 dialog.noteControl("button", {
                     id = "note_pan_clear",
                     text = "C",
@@ -392,21 +404,18 @@ return function(modules)
                         session.refreshStates.refreshControls = true
                         session.refreshStates.refreshPianoRollNeeded = true
                     end,
-                }),
+                }, true),
                 dialog.noteControl("button", {
                     id = "notecolumn_delay",
                     bitmap = "Icons/Transport_ViewDelayColumn.bmp",
                     width = 24,
                     tooltip = "Enable / disable note delay column",
                     notifier = function()
-                        if host.song.selected_track.delay_column_visible then
-                            host.song.selected_track.delay_column_visible = false
-                        else
-                            host.song.selected_track.delay_column_visible = true
-                        end
+                        local columns = host.noteTarget().columns
+                        columns.delay_column_visible = not columns.delay_column_visible
                         session.refreshStates.refreshPianoRollNeeded = true
                     end,
-                }),
+                }, true),
                 dialog.noteControl("valuebox", {
                     id = "note_dly",
                     tooltip = "Note delay",
@@ -435,7 +444,7 @@ return function(modules)
                         --fix for bad keyevents of key handler, bug
                         dialog.restoreFocus()
                     end,
-                }),
+                }, true),
                 dialog.noteControl("button", {
                     id = "note_dly_clear",
                     text = "C",
@@ -450,7 +459,7 @@ return function(modules)
                         session.refreshStates.refreshControls = true
                         session.refreshStates.refreshPianoRollNeeded = true
                     end,
-                }),
+                }, true),
                 dialog.noteControl("valuebox", {
                     id = "note_end_dly",
                     tooltip = "Note delay for note off",
@@ -479,7 +488,7 @@ return function(modules)
                         --fix for bad keyevents of key handler, bug
                         dialog.restoreFocus()
                     end,
-                }),
+                }, true),
                 dialog.noteControl("button", {
                     id = "note_end_dly_clear",
                     text = "C",
@@ -490,7 +499,7 @@ return function(modules)
                         session.refreshStates.refreshControls = true
                         session.refreshStates.refreshPianoRollNeeded = true
                     end,
-                }),
+                }, true),
                 dialog.noteControl("button", {
                     bitmap = "Icons/Instrument_Volume.bmp",
                     tooltip = "Histogram (Alt+H)",
@@ -498,7 +507,7 @@ return function(modules)
                     notifier = function()
                         actions.executeToolAction("histogram", true)
                     end,
-                }),
+                }, true),
             },
             dialog.vb:row {
                 margin = 3,

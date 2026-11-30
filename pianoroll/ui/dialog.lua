@@ -26,7 +26,9 @@ return function(modules)
         C = {{4,0, 1,0, 0,1, 0,5, 1,6, 4,6}},
         D = {{0,6, 0,0, 2.5,0, 4,1.5, 4,4.5, 2.5,6, 0,6}},
         E = {{4,0, 0,0, 0,6, 4,6}, {0,3, 3.5,3}},
+        H = {{0,0, 0,6}, {4,0, 4,6}, {0,3, 4,3}},
         G = {{4,0, 1,0, 0,1, 0,5, 1,6, 4,6, 4,3.5, 2.5,3.5}},
+        I = {{1,0, 3,0}, {2,0, 2,6}, {1,6, 3,6}},
         K = {{0,0, 0,6}, {4,0, 0,3.5, 4,6}},
         M = {{0,6, 0,0, 2,3, 4,0, 4,6}},
         N = {{0,6, 0,0, 4,6, 4,0}},
@@ -93,42 +95,53 @@ return function(modules)
 
     --create main piano roll dialog
     local noteControls = {}
-    local noteControlsDisabled = false
 
-    local function onNoteTrack(callback)
-        return function(...)
-            if host.canEditNotes() then
-                return callback(...)
-            end
-        end
+    local function isControlEnabled(mode, canEditNotes, phraseMode)
+        if mode == "song" then return not phraseMode end
+        if mode == "transport" then return not phraseMode or host.phraseContext.valid end
+        return canEditNotes and (not phraseMode or mode == "notes")
     end
 
-    function module.noteControl(kind, properties)
-        if properties.notifier then properties.notifier = onNoteTrack(properties.notifier) end
-        if properties.pressed then properties.pressed = onNoteTrack(properties.pressed) end
-        if properties.released then properties.released = onNoteTrack(properties.released) end
+    local function registerControl(kind, properties, mode)
+        for _, name in ipairs({"notifier", "pressed", "released"}) do
+            local callback = properties[name]
+            if callback then
+                properties[name] = function(...)
+                    if isControlEnabled(mode, host.canEditNotes(), host.isPhraseMode()) then
+                        return callback(...)
+                    end
+                end
+            end
+        end
         local view = module.vb[kind](module.vb, properties)
-        noteControls[#noteControls + 1] = {view = view}
+        noteControls[#noteControls + 1] = {view = view, mode = mode}
         return view
     end
 
+    function module.noteControl(kind, properties, supportsPhrase)
+        return registerControl(kind, properties, supportsPhrase and "notes" or "pattern")
+    end
+
+    function module.songControl(kind, properties, supportsPhrase)
+        return registerControl(kind, properties, supportsPhrase and "transport" or "song")
+    end
+
     function module.setNoteControlsEnabled(enabled)
-        local disabled = not enabled
-        if noteControlsDisabled == disabled then return end
-        noteControlsDisabled = disabled
+        local phraseMode = host.isPhraseMode()
         for _, entry in ipairs(noteControls) do
-            if enabled then
-                entry.view.active = entry.wasActive
-            else
+            local disabled = not isControlEnabled(entry.mode, enabled, phraseMode)
+            if disabled and not entry.disabled then
                 entry.wasActive = entry.view.active
                 entry.view.active = false
+            elseif not disabled and entry.disabled then
+                entry.view.active = entry.wasActive
             end
+            entry.disabled = disabled
         end
     end
 
     function module.createPianoRollDialog(gridWidth, gridHeight, gridStepSizeW, gridStepSizeH)
         noteControls = {}
-        noteControlsDisabled = false
         local playCursor = module.vb:stack {
             width = gridStepSizeW * gridWidth,
             height = gridStepSizeH,
@@ -152,7 +165,7 @@ return function(modules)
                 color = colors.colorStepOff,
                 active = false,
                 notifier = function() timelineModule.setPlaybackPos(x) end,
-            }))
+            }, true))
         end
         playCursor:add_child(module.vb:canvas {
             id = "sp",
@@ -191,8 +204,13 @@ return function(modules)
                         local gW = math.ceil(gridWidth * preferences.gridXZoom.value)
                         local w = context.size.width / gW
                         local h = context.size.height / gH
-                        local lpb = host.song.transport.lpb
-                        local steps = host.song.selected_pattern.number_of_lines
+                        local target = host.noteTarget()
+                        if not target then
+                            context.fill_color = colors.colorBaseGridColor
+                            context:fill_rect(0, 0, context.size.width, context.size.height)
+                            return
+                        end
+                        local lpb, steps = target.lpb, target.numberOfLines
                         local skipX = geometry.computeAlignedGridSkipX()
 
                         --fill color
@@ -459,7 +477,7 @@ return function(modules)
                     session.refreshStates.refreshTimeline = true
                 end
             end,
-        })
+        }, true)
 
         --vertical scrollbar
         module.noteSlider = module.noteControl("scrollbar", {
@@ -470,14 +488,14 @@ return function(modules)
             background = "plain",
             pagestep = gridHeight,
             notifier = function(number)
-                number = math.floor(number)
-                if number ~= geometry.noteOffset then
-                    geometry.noteOffset = defaultPreferences.noteValueMax - number - gridHeight
+                local noteOffset = defaultPreferences.noteValueMax - math.floor(number) - gridHeight
+                if noteOffset ~= geometry.noteOffset then
+                    geometry.noteOffset = noteOffset
                     session.refreshStates.refreshPianoRollNeeded = true
                 end
             end,
             value = 0
-        })
+        }, true)
 
         local whiteKeys = module.vb:stack {
             id = "pianoKeys",
@@ -503,7 +521,7 @@ return function(modules)
                         x = -1,
                         y = (gridStepSizeH * (gridHeight - y)) - 2
                     }
-                })
+                }, true)
             )
         end
 
@@ -523,9 +541,13 @@ return function(modules)
                 max = defaultPreferences.sliderResolution,
                 value = 1,
                 notifier = function(n)
-                    local transport = host.song.transport
                     local nScaled = math.ceil(n / defaultPreferences.sliderResolution * preferences.gridWidth.value *
                         preferences.gridXZoom.value)
+                    if host.isPhraseMode() then
+                        if host.canEditNotes() then editor.jumpToNoteInPattern(nScaled + geometry.stepOffset, true) end
+                        return
+                    end
+                    local transport = host.song.transport
                     local looppos = math.floor(nScaled + 0.4) + geometry.stepOffset
                     local newloopset = false
                     if input.modifier.keyControl and not input.modifier.keyShift then
@@ -690,7 +712,7 @@ return function(modules)
                                             preferences.notePreview.value = not preferences.notePreview.value
                                             session.refreshStates.refreshControls = true
                                         end
-                                    }),
+                                    }, true),
                                 },
                             },
                             module.vb:column {
@@ -717,7 +739,7 @@ return function(modules)
                                                 scaleDialog.showSetScaleDialog()
                                             end
                                         end
-                                    }),
+                                    }, true),
                                 }
                             }
                         },

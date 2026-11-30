@@ -10,6 +10,7 @@ return function(modules)
     local preview = modules.preview
     local scale = modules.scale
     local selection = modules.selection
+    local actions = modules.actions
     local module = modules.session
     local auxiliaryUi = modules.auxiliaryUi
     local colors = modules.colors
@@ -128,6 +129,7 @@ return function(modules)
 
     --will be called when something in the pattern will be changed
     local function lineNotifier(pos)
+        if host.isPhraseMode() then return end
         if pos.pattern == host.song.selected_pattern_index and pos.track == host.song.selected_track_index then
             dirtyPatternLines[pos.line] = true
         end
@@ -139,7 +141,7 @@ return function(modules)
 
     --number of lines refresh, fix missing note off, when pattern length get increased
     local function numberOfLinesNotifier()
-        if not host.canEditNotes() then return end
+        if host.isPhraseMode() or not host.canEditNotes() then return end
         --fix missing note off
         local lineValues = host.song.selected_pattern_track.lines
         for key in pairs(grid.noteData) do
@@ -169,6 +171,7 @@ return function(modules)
         mouse.cancelNoteInteraction()
         input.clearHeldNotes()
         preview.stopPreviewNotes(host.song)
+        preview.stopPhrase()
         timeline.notesPlaying = {}
         timeline.notesPlayingLine = {}
         timeline.notesOnStep = {}
@@ -183,9 +186,98 @@ return function(modules)
         end
     end
 
+    local function detachPhrase()
+        local context = host.phraseContext
+        if not context then return end
+        for _, detach in ipairs(context.detach) do
+            -- A removed Renoise object may already have invalidated its observables.
+            pcall(detach)
+        end
+        context.detach = {}
+    end
+
+    local function indexAfterListChange(index, change)
+        if change.type == "insert" then
+            return change.index <= index and index + 1 or index
+        elseif change.type == "remove" then
+            if change.index == index then return nil end
+            return change.index < index and index - 1 or index
+        elseif change.type == "swap" then
+            if change.index1 == index then return change.index2 end
+            if change.index2 == index then return change.index1 end
+        end
+        return index
+    end
+
+    local function observePhrase(context)
+        local phrase, instrument, song = context.phrase, context.instrument, context.song
+        local function observe(observable, callback)
+            observable:add_notifier(callback)
+            context.detach[#context.detach + 1] = function() observable:remove_notifier(callback) end
+        end
+        local function refreshPhrase()
+            if host.phraseContext ~= context or not context.valid then return end
+            module.refreshStates.refreshPianoRollNeeded = true
+            module.refreshStates.refreshTimeline = true
+            module.refreshStates.updateGridCanvas = true
+            module.refreshStates.refreshControls = true
+        end
+        local function invalidatePhrase()
+            if host.phraseContext ~= context or not context.valid then return end
+            context.valid = false
+            detachPhrase()
+            cancelNoteDrag()
+            suspendNoteEditing()
+            obsPianoRefresh()
+            module.refreshStates.refreshControls = true
+        end
+        local function followListIndex(field, change)
+            if host.phraseContext ~= context or not context.valid then return end
+            local index = indexAfterListChange(context[field], change)
+            if index then
+                context[field] = index
+            else
+                if field == "instrumentIndex" then preview.clearPhrasePlayback() end
+                invalidatePhrase()
+            end
+        end
+        local function phraseLineChanged(pos)
+            if host.phraseContext ~= context or not context.valid then return end
+            dirtyPatternLines[pos.line] = true
+            if not module.refreshStates.blockLineModifier then
+                module.refreshStates.refreshPianoRollNeeded = true
+            end
+        end
+        phrase:add_line_notifier(phraseLineChanged)
+        context.detach[#context.detach + 1] = function() phrase:remove_line_notifier(phraseLineChanged) end
+        observe(song.instruments_observable, function(change) followListIndex("instrumentIndex", change) end)
+        observe(instrument.phrases_observable, function(change) followListIndex("phraseIndex", change) end)
+        observe(phrase.playback_mode_observable, function()
+            context.isScript = phrase.playback_mode == renoise.InstrumentPhrase.PLAY_SCRIPT
+            cancelNoteDrag()
+            suspendNoteEditing()
+            obsPianoRefresh()
+            refreshPhrase()
+        end)
+        observe(phrase.number_of_lines_observable, refreshPhrase)
+        observe(phrase.lpb_observable, refreshPhrase)
+        observe(phrase.visible_note_columns_observable, refreshPhrase)
+        observe(phrase.volume_column_visible_observable, refreshPhrase)
+        observe(phrase.panning_column_visible_observable, refreshPhrase)
+        observe(phrase.delay_column_visible_observable, refreshPhrase)
+        observe(phrase.instrument_column_visible_observable, refreshPhrase)
+        observe(instrument.samples_observable, refreshPhrase)
+        for column = 1, renoise.InstrumentPhrase.MAX_NUMBER_OF_NOTE_COLUMNS do
+            observe(phrase:column_is_muted_observable(column), refreshPhrase)
+        end
+    end
+
     --on each new song, reset piano roll and setup locals
     local function appNewDoc()
         cancelNoteDrag()
+        detachPhrase()
+        if host.isPhraseMode() then preview.clearPhrasePlayback() end
+        host.phraseContext = nil
         --close window, when a new song was opened
         if dialog.windowObj and dialog.windowObj.visible then
             dialog.windowObj:close()
@@ -219,16 +311,19 @@ return function(modules)
             obsColumnRefresh()
         end)
         observeInstruments(host.song.instruments)
-        host.song.selected_pattern_track_observable:add_notifier(obsPianoRefresh)
+        host.song.selected_pattern_track_observable:add_notifier(function()
+            if not host.isPhraseMode() then obsPianoRefresh() end
+        end)
         host.song.selected_pattern_observable:add_notifier(function()
-            cancelNoteDrag()
-            obsPianoRefresh()
             if not host.song.selected_pattern:has_line_notifier(lineNotifier) then
                 host.song.selected_pattern:add_line_notifier(lineNotifier)
             end
             if not host.song.selected_pattern.number_of_lines_observable:has_notifier(numberOfLinesNotifier) then
                 host.song.selected_pattern.number_of_lines_observable:add_notifier(numberOfLinesNotifier)
             end
+            if host.isPhraseMode() then return end
+            cancelNoteDrag()
+            obsPianoRefresh()
             editor.pasteCursor = {}
             dialog.stepSlider.value = 0
             module.refreshStates.updateGridCanvas = true
@@ -240,13 +335,14 @@ return function(modules)
             host.song.selected_pattern.number_of_lines_observable:add_notifier(numberOfLinesNotifier)
         end
         host.song.selected_track_observable:add_notifier(function()
+            observeTrack(host.song.selected_track)
+            if host.isPhraseMode() then return end
             cancelNoteDrag()
             obsPianoRefresh()
             if not host.canEditNotes() then
                 suspendNoteEditing()
             end
             module.refreshStates.refreshTimeline = true
-            observeTrack(host.song.selected_track)
             editor.pasteCursor = {}
             controls.currentInstrument = nil
             grid.patternInstrument = nil
@@ -279,10 +375,63 @@ return function(modules)
         end
     end
 
+    local function refreshMidiInput()
+        if preferences.midiIn.value and not module.midiDevice and preferences.midiDevice.value ~= "" then
+            --check if the device is present
+            local temp = renoise.Midi.available_input_devices()
+            for i = 1, #temp do
+                if temp[i] == preferences.midiDevice.value then
+                    --init device
+                    module.midiDevice = renoise.Midi.create_input_device(preferences.midiDevice.value, input.midiInCallback)
+                    break
+                end
+            end
+            if not module.midiDevice then
+                controls.showStatus("Error: Cant initialize midi in device: " .. preferences.midiDevice.value)
+                --disable midi in
+                preferences.midiIn.value = false
+                module.midiDevice = nil
+            end
+        elseif not preferences.midiIn.value and module.midiDevice then
+            if module.midiDevice.is_open then
+                module.midiDevice:close()
+            end
+            module.midiDevice = nil
+        end
+    end
+
     --app idle
     local function appIdleEvent()
         --only process when window is created and visible
         if dialog.windowObj and dialog.windowObj.visible then
+            if host.isPhraseMode() then
+                if auxiliaryUi.dialogVars.preferencesWasShown and auxiliaryUi.dialogVars.preferencesObj
+                    and not auxiliaryUi.dialogVars.preferencesObj.visible then
+                    colors.initColors()
+                    auxiliaryUi.dialogVars.preferencesWasShown = false
+                    module.refreshStates.refreshPianoRollNeeded = true
+                    module.refreshStates.updateGridCanvas = true
+                    dialog.restoreFocus()
+                end
+                if module.refreshStates.refreshControls then controls.refreshNoteControls() end
+                if module.refreshStates.refreshPianoRollNeeded then grid.fillPianoRoll() end
+                if host.canEditNotes() then
+                    if module.refreshStates.refreshTimeline then timeline.fillTimeline() end
+                    timeline.refreshEditPosIndicator()
+                    timeline.refreshPlaybackPosIndicator()
+                    preview.expirePreviewNotes(host.song, os.clock())
+                    if module.refreshStates.refreshHistogram then
+                        module.refreshStates.refreshHistogram = false
+                        if histogram.histogramObj and histogram.histogramObj.visible then histogram.refreshHistogramWindow() end
+                    end
+                    if input.lastKeyInfoTime and input.lastKeyInfoTime + preferences.keyInfoTime.value < os.clock() then
+                        dialog.vbw.key_state.text = ""
+                        input.lastKeyInfoTime = nil
+                    end
+                    refreshMidiInput()
+                end
+                return
+            end
             if not host.canEditNotes() then
                 refreshLoopState()
                 if auxiliaryUi.dialogVars.preferencesWasShown and auxiliaryUi.dialogVars.preferencesObj
@@ -398,29 +547,7 @@ return function(modules)
                     module.refreshStates.refreshPianoRollNeeded = true
                 end
             end
-            --midi in init handling
-            if preferences.midiIn.value and not module.midiDevice and preferences.midiDevice.value ~= "" then
-                --check if the device is present
-                local temp = renoise.Midi.available_input_devices()
-                for i = 1, #temp do
-                    if temp[i] == preferences.midiDevice.value then
-                        --init device
-                        module.midiDevice = renoise.Midi.create_input_device(preferences.midiDevice.value, input.midiInCallback)
-                        break
-                    end
-                end
-                if not module.midiDevice then
-                    controls.showStatus("Error: Cant initialize midi in device: " .. preferences.midiDevice.value)
-                    --disable midi in
-                    preferences.midiIn.value = false
-                    module.midiDevice = nil
-                end
-            elseif not preferences.midiIn.value and module.midiDevice then
-                if module.midiDevice.is_open then
-                    module.midiDevice:close()
-                end
-                module.midiDevice = nil
-            end
+            refreshMidiInput()
             --
             preview.expirePreviewNotes(host.song, now)
             --refresh after prefernces changes
@@ -435,6 +562,10 @@ return function(modules)
             end
         else
             cancelNoteDrag()
+            if host.isPhraseMode() then
+                preview.stopPhraseNotePreviews()
+                preview.stopPhrase()
+            end
             --set follow player back
             if module.wasFollowPlayer ~= nil then
                 host.song.transport.follow_player = module.wasFollowPlayer
@@ -455,7 +586,7 @@ return function(modules)
     end
 
     --edit in pianoroll main function
-    function module.main_function(hidden)
+    local function initializeSession()
         --setup observers
         if not host.tool.app_new_document_observable:has_notifier(appNewDoc) then
             host.tool.app_new_document_observable:add_notifier(appNewDoc)
@@ -466,6 +597,9 @@ return function(modules)
             host.tool.app_idle_observable:add_notifier(appIdleEvent)
         end
 
+    end
+
+    local function openWindow(hidden)
         --only create pianoroll grid, when window is not created and not visible
         if not dialog.windowObj or not dialog.windowObj.visible then
             cancelNoteDrag()
@@ -495,7 +629,7 @@ return function(modules)
                 geometry.pianoKeyWidth = geometry.gridStepSizeW * 4
                 --reset zoom state
                 preferences.gridXZoom.value = geometry.clamp(
-                    math.max(host.song.selected_pattern.number_of_lines, preferences.gridWidth.value) /
+                    math.max(host.canEditNotes() and host.noteTarget().numberOfLines or host.song.selected_pattern.number_of_lines, preferences.gridWidth.value) /
                     preferences.gridWidth.value,
                     defaultPreferences.gridXZoomMin,
                     defaultPreferences.gridXZoomMax)
@@ -526,18 +660,27 @@ return function(modules)
             --reset rebuild flag
             module.refreshStates.rebuildWindowDialog = false
             --show dialog
-            dialog.windowObj = host.app:show_custom_dialog("Simple Pianoroll v" .. host.manifest:property("Version").value, dialog.windowContent,
+            local title = "Simple Pianoroll v" .. host.manifest:property("Version").value
+            if host.phraseContext then title = title .. " — " .. host.phraseContext.label end
+            dialog.windowObj = host.app:show_custom_dialog(title, dialog.windowContent,
                 function(_, key)
-                    local handled
                     if not host.canEditNotes() then return key end
-                    --always disable edit mode because of side effects
-                    host.song.transport.edit_mode = false
-                    --process key shortcuts
-                    handled = input.handleKeyEvent(key)
-                    --return key to host
-                    if not handled then
+                    if host.isPhraseMode() then
+                        if not preferences.disableKeyHandler.value and key.state == "pressed" then
+                            if key.modifiers == "" and (key.name == "del" or key.name == "back" or key.name == "delete" or key.name == "backspace") then
+                                editor.removeSelectedNotes()
+                                return
+                            end
+                            local histogramModifier = preferences.swapCtrlAlt.value and "control" or "alt"
+                            if key.name == "h" and key.modifiers == histogramModifier then
+                                actions.executeToolAction("histogram", true)
+                                return
+                            end
+                        end
                         return key
                     end
+                    host.song.transport.edit_mode = false
+                    if not input.handleKeyEvent(key) then return key end
                 end, {
                     send_key_repeat = true,
                     send_key_release = true,
@@ -553,5 +696,54 @@ return function(modules)
             module.refreshStates.refreshPianoRollNeeded = true
             dialog.restoreFocus()
         end
+    end
+
+    local function closeForTargetChange()
+        editor.pasteCursor = {}
+        cancelNoteDrag()
+        suspendNoteEditing()
+        if dialog.windowObj and dialog.windowObj.visible then dialog.windowObj:close() end
+        module.refreshStates.rebuildWindowDialog = true
+    end
+
+    function module.main_function(hidden)
+        initializeSession()
+        if host.isPhraseMode() then
+            closeForTargetChange()
+            detachPhrase()
+            host.phraseContext = nil
+            obsPianoRefresh()
+        end
+        openWindow(hidden)
+    end
+
+    function module.openPhrase()
+        local song = renoise.song()
+        local phrase = song and song.selected_phrase
+        if not phrase then
+            controls.showStatus("Select a phrase in the Phrase Editor first.")
+            return
+        end
+        initializeSession()
+        closeForTargetChange()
+        detachPhrase()
+        local instrument = song.selected_instrument
+        local context = {
+            song = song,
+            instrument = instrument,
+            phrase = phrase,
+            instrumentIndex = song.selected_instrument_index,
+            phraseIndex = song.selected_phrase_index,
+            label = instrument.name .. " / " .. phrase.name,
+            valid = true,
+            isScript = phrase.playback_mode == renoise.InstrumentPhrase.PLAY_SCRIPT,
+            sample = 255,
+            editLine = math.max(1, song.selected_phrase_line_index or 1),
+            detach = {},
+        }
+        host.phraseContext = context
+        observePhrase(context)
+        obsPianoRefresh()
+        openWindow()
     end
 end

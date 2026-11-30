@@ -1,4 +1,5 @@
 return function(modules)
+    local editor = modules.editor
     local geometry = modules.geometry
     local host = modules.host
     local input = modules.input
@@ -19,8 +20,36 @@ return function(modules)
 
     module.notesPlayingLine = {}
 
+    local function drawPhraseCursor(view, line, inset)
+        local width = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
+        local step = line and line - geometry.stepOffset
+        local visible = step ~= nil and step >= 1 and step <= width
+        if view.visible ~= visible then view.visible = visible end
+        if not visible then return end
+        local pixelsPerLine = geometry.gridStepSizeW * geometry.gridWidth / width
+        local skip = geometry.computeAlignedGridSkipX()
+        local cell = math.floor((line - 1) / skip) * skip - geometry.stepOffset
+        local x = cell * pixelsPerLine + inset
+        if view.origin.x ~= x then view.origin = {x = x, y = view.origin.y} end
+        local cursorWidth = math.max(skip * pixelsPerLine - 2 * inset, 6)
+        if view.width ~= cursorWidth then view.width = cursorWidth end
+    end
+
+    function module.getPhraseEditLine()
+        local context = host.phraseContext
+        if host.isPinnedPhraseSelected() and context.song.selected_phrase_line_index > 0 then
+            context.editLine = context.song.selected_phrase_line_index
+        end
+        context.editLine = geometry.clamp(context.editLine, 1, context.phrase.number_of_lines)
+        return context.editLine
+    end
+
     --refresh edit pos
     function module.refreshEditPosIndicator()
+        if host.isPhraseMode() then
+            drawPhraseCursor(dialog.vbw.se, module.getPhraseEditLine(), 0)
+            return
+        end
         local eP = host.song.transport.edit_pos.line
         local pattern_end = host.song.selected_pattern.number_of_lines + 1
         local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
@@ -55,8 +84,8 @@ return function(modules)
 
     --refresh timeline
     function module.fillTimeline()
-        local lpb = host.song.transport.lpb
-        local steps = host.song.selected_pattern.number_of_lines
+        local target = host.noteTarget()
+        local lpb, steps = target.lpb, target.numberOfLines
         local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
         local gridStepSizeWScaled = geometry.gridStepSizeW / (gW / geometry.gridWidth)
         local stepsCount = math.min(steps, gW)
@@ -149,6 +178,12 @@ return function(modules)
             dialog.vbw["timeline" .. timestep].visible = false
             timestep = timestep + 1
         end
+        if target.isPhrase then
+            dialog.vbw.blockloop.visible = false
+            dialog.vbw.blockloopspc.width = 1
+            session.refreshStates.refreshTimeline = false
+            return
+        end
         -- Set block loop indicator visibility
         local hide_block_loop = false
         -- Check if the block loop is disabled
@@ -232,6 +267,10 @@ return function(modules)
 
     --refresh playback pos indicator
     function module.refreshPlaybackPosIndicator()
+        if host.isPhraseMode() then
+            drawPhraseCursor(dialog.vbw.sp, preview.phrasePlaybackLine(os.clock()), 2)
+            return
+        end
         local line = host.song.transport.playback_pos.line
         local seq = host.song.sequencer:pattern(host.song.transport.playback_pos.sequence)
         local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
@@ -280,6 +319,7 @@ return function(modules)
 
     --set playback pos via playback pos indicator
     function module.setPlaybackPos(pos)
+        if not host.canEditNotes() then return end
         --select all note events which are on specific pos
         if input.modifier.keyControl then
             local newNotes = {}
@@ -291,6 +331,8 @@ return function(modules)
                 end
             end
             selection.updateNoteSelection(newNotes, not input.modifier.keyShift)
+        elseif host.isPhraseMode() then
+            editor.jumpToNoteInPattern(pos + geometry.stepOffset, true)
         else
             preview.playPatternFromLine(host.song, pos + geometry.stepOffset)
         end

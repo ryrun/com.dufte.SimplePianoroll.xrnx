@@ -38,11 +38,14 @@ local function checkStartup(enableExtras, buildInfo, autoReload)
     assert(tool.preferences.notePreview.value)
     assert(menus["Pattern Editor:Edit with Simple Pianoroll ..."])
     assert(menus["Pattern Editor:Edit with Histogram ..."])
+    assert(menus["Phrase Editor:Edit Phrase with Simple Pianoroll ..."])
+    assert(menus["Phrase Grid:Edit Phrase with Simple Pianoroll ..."])
+    assert(menus["Main Menu:Tools:Simple Pianoroll:Edit Selected Phrase ..."])
     assert(menus["Main Menu:Tools:Simple Pianoroll:Preferences ..."])
     local count = 0
     for _ in pairs(menus) do count = count + 1 end
     for _ in pairs(keys) do count = count + 1 end
-    assert(count == (enableExtras and 26 or 21))
+    assert(count == (enableExtras and 29 or 24))
 end
 
 checkStartup(false, "Dev", true)

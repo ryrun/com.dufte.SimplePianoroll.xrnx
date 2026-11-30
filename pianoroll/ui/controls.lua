@@ -47,26 +47,10 @@ return function(modules)
         return false
     end
 
-    --refresh all controls
-    function module.refreshNoteControls()
-        local track = host.song.selected_track
-
-        local canEditNotes = host.canEditNotes()
-        dialog.setNoteControlsEnabled(canEditNotes)
-        if not canEditNotes then
-            dialog.vbw.trackcolor.text = track.name
-            dialog.vbw.trackcolor.color = track.color
-            dialog.vbw.trackcolor.tooltip = track.name
-            dialog.vbw.chorddetection.visible = false
-            dialog.vbw.playbutton.color = host.song.transport.playing and colors.colorStepOn or colors.colorDefault
-            dialog.vbw.loopbutton.color = (host.song.transport.loop_pattern or timeline.loopingrange) and colors.colorStepOn or colors.colorDefault
-            session.refreshStates.refreshControls = false
-            return
-        end
-
+    local function refreshNoteParameters(columns)
         dialog.vbw.note_len.value = module.currentNoteLength
 
-        if host.song.selected_track.volume_column_visible then
+        if columns.volume_column_visible then
             -- velocity column visible
             dialog.vbw.notecolumn_vel.color = colors.colorVelocity
             dialog.vbw.note_vel.active = true
@@ -78,13 +62,13 @@ return function(modules)
             end
             if module.currentNoteVelocity > 0 and module.currentNoteVelocity < 128 then
                 preview.currentNoteVelocityPreview = module.currentNoteVelocity
-                if preferences.setComputerKeyboardVelocity.value then
+                if not host.isPhraseMode() and preferences.setComputerKeyboardVelocity.value then
                     host.song.transport.keyboard_velocity_enabled = true
                     host.song.transport.keyboard_velocity = preview.currentNoteVelocityPreview
                 end
             else
                 preview.currentNoteVelocityPreview = 127
-                if preferences.setComputerKeyboardVelocity.value then
+                if not host.isPhraseMode() and preferences.setComputerKeyboardVelocity.value then
                     host.song.transport.keyboard_velocity_enabled = false
                 end
             end
@@ -107,7 +91,7 @@ return function(modules)
             dialog.vbw.note_end_vel_clear.active = false
         end
 
-        if host.song.selected_track.panning_column_visible then
+        if columns.panning_column_visible then
             dialog.vbw.notecolumn_pan.color = colors.colorPan
             if module.currentNotePan == 255 then
                 dialog.vbw.note_pan.value = -1
@@ -123,7 +107,7 @@ return function(modules)
             dialog.vbw.note_pan_clear.active = false
         end
 
-        if host.song.selected_track.delay_column_visible then
+        if columns.delay_column_visible then
             dialog.vbw.notecolumn_delay.color = colors.colorDelay
             dialog.vbw.note_dly.value = module.currentNoteDelay
             dialog.vbw.note_dly.active = true
@@ -140,6 +124,70 @@ return function(modules)
             dialog.vbw.note_end_dly.active = false
             dialog.vbw.note_end_dly_clear.active = false
         end
+    end
+
+    --refresh all controls
+    function module.refreshNoteControls()
+        local track = host.song.selected_track
+
+        local canEditNotes = host.canEditNotes()
+        dialog.setNoteControlsEnabled(canEditNotes)
+        local context = host.phraseContext
+        if context then
+            local views = dialog.vbw
+            views.trackcolor.text = context.label
+            views.trackcolor.width = geometry.pianoKeyWidth + dialog.noteSlider.width
+            views.trackcolor.tooltip = context.label
+            views.ins.active = false
+            local sampleColumnVisible = canEditNotes and context.phrase.instrument_column_visible
+            views.tool_panel_paste_current.text = "Paste with Cur. Sample"
+            views.tool_panel_paste_current.tooltip = "Paste notes with the current phrase sample"
+            views.tool_panel_paste_current.active = sampleColumnVisible
+            if sampleColumnVisible then
+                local items = {"None [--]"}
+                for index, sample in ipairs(context.instrument.samples) do
+                    local name = sample.name ~= "" and sample.name or "Sample " .. index
+                    items[#items + 1] = name .. " [" .. pattern.toRenoiseHex(index - 1) .. "]"
+                end
+                if context.sample ~= 255 and context.sample >= #context.instrument.samples then
+                    context.sample = 255
+                end
+                views.ins.items = items
+                views.ins.value = context.sample == 255 and 1 or context.sample + 2
+                views.ins.tooltip = "Sample in the phrase note column"
+                views.ins.active = true
+            else
+                views.ins.items = {"None [--]"}
+                views.ins.value = 1
+                views.ins.tooltip = "Enable the sample column in Renoise's Phrase Editor"
+            end
+            dialog.vbw.chorddetection.visible = false
+            dialog.vbw.mode_pen.color = input.penMode and colors.colorStepOn or colors.colorDefault
+            dialog.vbw.mode_select.color = (input.penMode or input.audioPreviewMode) and colors.colorDefault or colors.colorStepOn
+            dialog.vbw.mode_audiopreview.color = input.audioPreviewMode and colors.colorStepOn or colors.colorDefault
+            if canEditNotes then
+                views.notepreview.color = preferences.notePreview.value and colors.colorStepOn or colors.colorDefault
+                refreshNoteParameters(context.phrase)
+                mouse.updateCursor()
+            end
+            session.refreshStates.refreshControls = false
+            return
+        end
+        if not canEditNotes then
+            dialog.vbw.trackcolor.text = track.name
+            dialog.vbw.trackcolor.color = track.color
+            dialog.vbw.trackcolor.tooltip = track.name
+            dialog.vbw.chorddetection.visible = false
+            dialog.vbw.playbutton.color = host.song.transport.playing and colors.colorStepOn or colors.colorDefault
+            dialog.vbw.loopbutton.color = (host.song.transport.loop_pattern or timeline.loopingrange) and colors.colorStepOn or colors.colorDefault
+            session.refreshStates.refreshControls = false
+            return
+        end
+
+        dialog.vbw.tool_panel_paste_current.text = "Paste with Cur. Inst."
+        dialog.vbw.tool_panel_paste_current.tooltip = "Paste notes from piano roll clipboard with current instrument ..."
+        dialog.vbw.tool_panel_paste_current.active = true
+        refreshNoteParameters(track)
 
         local ghostTracks = {}
         for i = 1, host.song.sequencer_track_count do
@@ -170,6 +218,7 @@ return function(modules)
             end
         end
         dialog.vbw.ins.items = instruments
+        dialog.vbw.ins.tooltip = "Instrument"
         if module.currentInstrument ~= nil then
             if module.currentInstrument == 255 then
                 dialog.vbw.ins.value = 1
@@ -258,10 +307,11 @@ return function(modules)
 
     --return true if delay column is enabled, check for auto enable
     function module.isDelayColumnActive(song, showHint)
+        local columns = host.noteTarget(song).columns
         --auto enable delay column
-        if not song.selected_track.delay_column_visible then
+        if not columns.delay_column_visible then
             if preferences.autoEnableDelayWhenNeeded.value then
-                song.selected_track.delay_column_visible = true
+                columns.delay_column_visible = true
                 return true
             else
                 --no microstep movement without delay column

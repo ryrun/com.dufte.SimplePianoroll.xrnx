@@ -128,5 +128,67 @@ editor.removeSelectedNotes()
 assert(phrase:line(4):note_column(moving.column).note_value == 121)
 assert(phrase:line(4):note_column(1).note_value == 67)
 assert(songData:line(4):note_column(1).note_value == 121)
+-- Exercise the same actions invoked by the Tool Panel, including the clipboard and Quick Arp.
+phrase = sequence(8)
+local context = {phrase = phrase, sample = 1}
+modules.host.phraseContext = context
+modules.host.canEditNotes = function() return true end
+modules.controls.showStatus = function() end
+modules.geometry.stepOffset = 0
+modules.actions, modules.sequencing = {}, {}
+require("pianoroll.sequencing")(modules)
+require("pianoroll.actions")(modules)
+local action = modules.actions.executeToolAction
+
+local source = note(1, 2, 60, 0)
+source.idx, source.dly, source.end_dly = 1, 0, 0
+assert(pattern.writeNote(song, source))
+modules.selection.noteSelection = {source}
+assert(action("octup_selected_notes"))
+assert(phrase:line(2):note_column(1).note_value == 72)
+assert(action("copy"))
+context.phrase.instrument_column_visible = false
+assert(not action("paste_with_current_instrument"))
+assert(phrase:line(4):note_column(1).note_value == 120)
+context.phrase.instrument_column_visible = true
+assert(action("paste_with_current_instrument"))
+assert(phrase:line(2):note_column(1).instrument_value == 0)
+assert(phrase:line(4):note_column(1).instrument_value == 1)
+assert(phrase:line(4):note_column(1).effect_number_value == 9)
+assert(editor.clipboard[1].line == 2 and editor.clipboard[1].ins == 0)
+assert(action("cut"))
+assert(phrase:line(4):note_column(1).note_value == 120)
+assert(action("paste"))
+assert(phrase:line(4):note_column(1).note_value == 72)
+assert(action("arpeggio", false, 1, 1))
+assert(phrase:line(5):note_column(1).note_value == 72)
+assert(phrase:line(5):note_column(1).instrument_value == 1)
+
+-- A multi-note paste writes one note before discovering that the second does not fit.
+local later = note(1, 5, 65, 0)
+later.dly, later.end_dly = 0, 0
+modules.selection.noteSelection = {source, later}
+editor.copyNoteSelectionToClipboard()
+editor.pasteCursor = {6, 72}
+assert(not action("paste"))
+assert(phrase:line(6):note_column(1).note_value == 120)
+assert(phrase:line(6):note_column(2).note_value == 121)
+assert(phrase:line(5):note_column(1).instrument_value == 1)
+assert(phrase.visible_note_columns == 1)
+assert(#modules.selection.noteSelection == 2)
+assert(songData:line(4):note_column(1).note_value == 121)
+
+-- Instrument and sample slot numbers belong to different sources.
+editor.clipboardIsPhrase = false
+editor.clipboard = {source}
+editor.pasteCursor = {7, 72}
+assert(action("paste"))
+assert(phrase:line(7):note_column(1).instrument_value == 255)
+assert(songData:line(7):note_column(1).note_value == 121)
+
+-- Quick Arp can finish on the last line even if its requested length is larger.
+assert(action("arpeggio", false, 1, 4))
+assert(phrase:line(7):note_column(1).note_value == 72)
+assert(modules.selection.noteSelection[1].len == 2)
 
 renoise = savedRenoise

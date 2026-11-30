@@ -88,8 +88,7 @@ return function(modules)
     end
 
     --will be called, when a note was clicked
-    local function noteClick(x, y, c, released, forceScaling)
-        local note_data = grid.findNoteAt(x, y, c)
+    local function noteClick(note_data, released, forceScaling)
 
         --mouse drag support, very very hacky
         if not released and not controls.checkMode("preview") then
@@ -98,10 +97,10 @@ return function(modules)
             module.xypadpos.selection_key = selection.noteInSelection(note_data)
             module.xypadpos.idx = note_data.idx
             module.xypadpos.lastx = -1
-            module.xypadpos.nx = x
-            module.xypadpos.ny = y
+            module.xypadpos.nx = note_data.step
+            module.xypadpos.ny = geometry.noteValue2GridRowOffset(note_data.note, true)
             module.xypadpos.nvel = note_data.vel
-            module.xypadpos.nc = c
+            module.xypadpos.nc = note_data.column
             module.xypadpos.nlen = note_data.len
             module.xypadpos.previewmode = false
             module.xypadpos.scaling = false
@@ -132,9 +131,12 @@ return function(modules)
                     --clear selection, when ctrl is not holded
                     if #selection.noteSelection > 0 and input.modifier.keyControl and not forceScaling then
                         selection.updateNoteSelection(note_data, note_data)
+                    elseif host.isPhraseMode() and input.modifier.keyShift and not forceScaling then
+                        selection.updateNoteSelection(note_data, false)
                     else
                         selection.updateNoteSelection(note_data, "note")
                     end
+                    module.xypadpos.selection_key = selection.noteInSelection(note_data)
                 end
             end
         end
@@ -146,7 +148,7 @@ return function(modules)
         local noteDrawn = {}
 
         --just allow selection, deselect notes, when pos is outside the grid
-        if x + geometry.stepOffset > host.song.selected_pattern.number_of_lines then
+        if x + geometry.stepOffset > host.noteTarget().numberOfLines then
             outside = true
         end
 
@@ -212,9 +214,10 @@ return function(modules)
         if released then
             --set paste cursor
             editor.pasteCursor = { x + geometry.stepOffset, geometry.gridOffset2NoteValue(y) }
+            if host.isPhraseMode() then editor.jumpToNoteInPattern(x + geometry.stepOffset) end
 
             if controls.checkMode("pen") then
-                local steps = host.song.selected_pattern.number_of_lines
+                local steps = host.noteTarget().numberOfLines
                 local last_note_value
                 local column
                 local note_value
@@ -229,7 +232,7 @@ return function(modules)
                     session.refreshStates.refreshControls = true
                 end
                 --disable edit mode because of side effects
-                host.song.transport.edit_mode = false
+                if not host.isPhraseMode() then host.song.transport.edit_mode = false end
                 --when currentNoteDelay or currentNoteEndDelay is used, recalculate them
                 if controls.currentNoteDelay > 0 and controls.currentNoteEndDelay == 0 then
                     controls.currentNoteEndDelay = 0x100 - controls.currentNoteDelay
@@ -249,9 +252,13 @@ return function(modules)
                     controls.currentNoteEndDelay = 0
                     controls.currentNoteDelay = 0
                 end
-                for cidx = 1, #chordStamping.chordPainter do
+                local phraseMode = host.isPhraseMode()
+                local context = host.phraseContext
+                local sample = context and context.phrase.instrument_column_visible and context.sample or 255
+                local chord = chordStamping.chordPainter
+                for cidx = 1, #chord do
                     notesOnLine = {}
-                    note_value = geometry.gridOffset2NoteValue(y + chordStamping.chordPainter[cidx])
+                    note_value = geometry.gridOffset2NoteValue(y + chord[cidx])
                     note_value = editor.modifyNoteValueChord(note_value, last_note_value)
                     if note_value >= 0 and note_value <= 120 and not noteDrawn[note_value] then
                         last_note_value = note_value
@@ -268,7 +275,7 @@ return function(modules)
                         --
                         editor.setUndoDescription("Draw a note ...")
                         --new note on first column, only when only 1 note will being drawn
-                        if preferences.sortNewNotesMode.value == 2 and #chordStamping.chordPainter == 1 then
+                        if not phraseMode and preferences.sortNewNotesMode.value == 2 and #chordStamping.chordPainter == 1 then
                             --save all notes on current line and remove them
                             for key in pairs(grid.noteData) do
                                 note_data = grid.noteData[key]
@@ -303,10 +310,10 @@ return function(modules)
                             pan = controls.currentNotePan,
                             len = controls.currentNoteLength,
                             column = column,
-                            ins = controls.currentInstrument
+                            ins = phraseMode and sample or controls.currentInstrument
                         }
                         new_note_data.noteoff = pattern.writeNote(host.song, new_note_data)
-                        if preferences.sortNewNotesMode.value == 3 then
+                        if not phraseMode and preferences.sortNewNotesMode.value == 3 then
                             --save all notes on current line and remove them
                             for key in pairs(grid.noteData) do
                                 note_data = grid.noteData[key]
@@ -336,7 +343,7 @@ return function(modules)
                             end
                             note_data.noteoff = pattern.writeNote(host.song, note_data)
                         end
-                        if preferences.sortNewNotesMode.value ~= 3 then
+                        if phraseMode or preferences.sortNewNotesMode.value ~= 3 then
                             notesOnLine[#notesOnLine + 1] = new_note_data
                         end
                         grid.reindexNotes(notesOnLine)
@@ -384,12 +391,15 @@ return function(modules)
     function module.handleTimelineMouse(event)
         if not host.canEditNotes() then return event end
         local transport = host.song.transport
-        local steps = host.song.selected_pattern.number_of_lines
+        local steps = host.noteTarget().numberOfLines
         local dynMaxZoom = math.min(math.max(geometry.gridWidth, steps) / geometry.gridWidth, defaultPreferences.gridXZoomMax)
         local amount = 0.05
         local oldgW = math.ceil(preferences.gridXZoom.value * geometry.gridWidth)
+        local previousZoom = preferences.gridXZoom.value
         if event.type == "double" then
-            if transport.loop_pattern == true then
+            if host.isPhraseMode() then
+                preferences.gridXZoom.value = previousZoom == 1 and dynMaxZoom or 1
+            elseif transport.loop_pattern == true then
                 transport.loop_pattern = false
             else
                 if not dialog.vbw.blockloop.visible then
@@ -417,8 +427,18 @@ return function(modules)
                 dynMaxZoom)
             session.refreshStates.refreshAfterPreferencesClose = true
         end
+        local phraseMode = host.isPhraseMode()
+        local zoomChanged = preferences.gridXZoom.value ~= previousZoom
+        if phraseMode then
+            session.refreshStates.refreshAfterPreferencesClose = false
+            if zoomChanged then
+                session.refreshStates.refreshPianoRollNeeded = true
+                session.refreshStates.updateGridCanvas = true
+                session.refreshStates.refreshTimeline = true
+            end
+        end
         --set new max for stepslider
-        if session.refreshStates.refreshAfterPreferencesClose then
+        if zoomChanged or (not phraseMode and session.refreshStates.refreshAfterPreferencesClose) then
             local gW = math.ceil(preferences.gridXZoom.value * geometry.gridWidth)
             local mouseRel = event.position.x / dialog.vbw.timelinemousecontrol.width
             local oldHoverDisplayIndex = math.floor(mouseRel * oldgW)
@@ -442,6 +462,20 @@ return function(modules)
                 end
             end
         end
+        if host.isPhraseMode() then
+            local direction = event.direction
+            local horizontal = direction == "left" or direction == "right"
+            local delta = (direction == "up" or direction == "left") and -1 or 1
+            local modifiers = event.modifier_flags or {}
+            local zoomModifier = preferences.swapCtrlAlt.value and modifiers.alt
+                or (not preferences.swapCtrlAlt.value and modifiers.control)
+            if zoomModifier and mouseXPosition and not horizontal then
+                return module.handleTimelineMouse({direction = delta, position = {x = mouseXPosition}})
+            end
+            local slider = (horizontal or modifiers.shift) and dialog.stepSlider or dialog.noteSlider
+            dialog.setScrollbarValue(slider.value + delta * preferences.scrollWheelSpeed.value, slider)
+            return
+        end
         if event.direction == "up" then
             input.handleKeyEvent({ name = "scrollup" }, mouseXPosition)
         elseif event.direction == "down" then
@@ -453,21 +487,37 @@ return function(modules)
         end
     end
 
+    local function drawSelectionRectangle(x, y, addToSelection)
+        local state = module.xypadpos
+        local canvas = dialog.vbw.canvas_selection
+        state.x, state.y = x, y
+        if not canvas.visible then canvas.origin = {x = 0, y = 0} end
+        canvas:update()
+        canvas.visible = true
+        selection.selectRectangle(x, y, state.nx, state.ny, addToSelection)
+        state.dragging = true
+    end
+
     --handle mouse events
     function module.handleMouse(event)
         if not host.canEditNotes() then return event end
+        local flags = event.modifier_flags or {}
+        local phraseMode = host.isPhraseMode()
+        if phraseMode then
+            if event.type == "wheel" then return module.handleScrollWheel(event) end
+        end
         local pianorollColumns = dialog.vbw["pianorollColumns"]
-        local x, y, c, type, forceScaling, val_x, val_y, quickRefresh, forceFullRefresh
+        local x, y, clickedNote, hitGrid, forceScaling, val_x, val_y, quickRefresh, forceFullRefresh
         local gridWidthScaled = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
         local minGridStep = geometry.computeAlignedGridSkipX()
 
         --filter out bad move events from modifier keys, bug 3.5.4
         if module.xypadpos.last_x
             and (event.type == "move" or event.type == "drag")
-            and event.modifier_flags.control == false
-            and event.modifier_flags.shift == false
-            and event.modifier_flags.super == false
-            and event.modifier_flags.alt == false
+            and not flags.control
+            and not flags.shift
+            and not (flags.meta or flags.super)
+            and not flags.alt
         then
             local dist = math.sqrt((module.xypadpos.last_x - event.position.x) ^ 2 + (module.xypadpos.last_y - event.position.y) ^ 2)
             if dist > 100 then
@@ -483,16 +533,21 @@ return function(modules)
         module.xypadpos.mouseCursor = nil
 
         --change macos specific mouse handling with control key
-        if input.modifier.keyControl and event.button == "right" then
+        local controlClick = input.modifier.keyControl
+        if controlClick and event.button == "right" then
             event.button = "left"
         end
-        if input.modifier.keyControl and not event.button_flags["left"] and event.button_flags["right"] then
+        if controlClick and not event.button_flags["left"] and event.button_flags["right"] then
             event.button_flags["left"] = true
             event.button_flags["right"] = false
         end
 
         local buttonReleased = event.type == "up" and (event.button == "left" or event.button == "right" or event.button == "middle")
         if buttonReleased then
+            if host.isPhraseMode() then
+                previewModule.stopPhraseNotePreviews()
+                module.xypadpos.leftClick = false
+            end
             grid.finishDragMeasurement()
             session.finishNoteDrag()
         end
@@ -542,12 +597,14 @@ return function(modules)
                 if event.button_flags["right"] and
                     not event.button_flags["left"] and
                     not event.button_flags["middle"] then
-                    if controls.checkMode("pen") and not module.xypadpos.removemode then
-                        module.xypadpos.removemode = true
-                        if module.xypadpos.mousepreview then
-                            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
+                    if controls.checkMode("pen") then
+                        if not module.xypadpos.removemode then
+                            module.xypadpos.removemode = true
+                            if module.xypadpos.mousepreview then
+                                previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
+                            end
+                            selection.updateNoteSelection(nil, true)
                         end
-                        selection.updateNoteSelection(nil, true)
                     else
                         module.xypadpos.previewmode = true
                     end
@@ -563,9 +620,15 @@ return function(modules)
                     for key in pairs(grid.noteData) do
                         local note_data = grid.noteData[key]
                         if selection.posInNoteRange(val_x + geometry.stepOffset, note_data) and #selection.noteSelection == 0
-                            and note_data.note == math.floor((val_y - 1.1) + geometry.noteOffset)
+                            and note_data.note == geometry.gridOffset2NoteValue(math.min(geometry.gridHeight, math.floor(val_y)))
                             and not selection.noteInSelection(note_data) then
-                            selection.updateNoteSelection(note_data, true, true)
+                            if host.isPhraseMode() then
+                                editor.setUndoDescription("Delete phrase note ...")
+                                editor.removeNoteInPattern(host.song, note_data.column, note_data.line, note_data.len)
+                                forceFullRefresh = true
+                            else
+                                selection.updateNoteSelection(note_data, true, true)
+                            end
                             break
                         elseif selection.noteInSelection(note_data) then
                             session.refreshStates.blockLineModifier = true
@@ -638,7 +701,7 @@ return function(modules)
                     end
 
                     --mouse dragging and scaling
-                    local max = math.min(host.song.selected_pattern.number_of_lines, gridWidthScaled) + 1
+                    local max = math.min(host.noteTarget().numberOfLines - geometry.stepOffset, gridWidthScaled) + 1
 
                     --prevent moving and scaling outside the grid
                     if val_x > max then
@@ -862,45 +925,34 @@ return function(modules)
                     end
                 else
                     if module.xypadpos.x ~= math.floor(val_x) or module.xypadpos.y ~= math.floor(val_y) then
-                        module.xypadpos.x = math.floor(val_x)
-                        module.xypadpos.y = math.floor(val_y)
-                        if not dialog.vbw["canvas_selection"].visible then
-                            dialog.vbw["canvas_selection"].origin = { x = 0, y = 0 }
-                        end
-                        dialog.vbw["canvas_selection"]:update()
-                        dialog.vbw["canvas_selection"].visible = true
-                        selection.selectRectangle(module.xypadpos.x, module.xypadpos.y, module.xypadpos.nx, module.xypadpos.ny, input.modifier.keyShift)
-                        module.xypadpos.dragging = true
+                        drawSelectionRectangle(math.floor(val_x), math.floor(val_y), input.modifier.keyShift)
                     end
                 end
             else
                 if event.direction then
                     return module.handleScrollWheel(event)
                 end
-                if #event.hover_views > 0 then
-                    local el = dialog.vbw[event.hover_views[1]['id']]
-                    if event.hover_views[1]['id'] == 'canvas' or
-                        event.hover_views[1]['id'] == 'canvas_ghosttrack' then
-                        type = "g"
-                        x = math.floor(val_x)
-                        y = math.floor(val_y)
-                    else
-                        local note_data, isRetrigger = grid.findNoteByButtonId(event.hover_views[1]['id'])
-                        if note_data then
-                            type = "b"
-                            x, y, c = note_data.step, geometry.noteValue2GridRowOffset(note_data.note, true), note_data.column
-                            module.xypadpos.mouseCursor = "move"
-                            forceScaling = false
-                            if not isRetrigger
-                                and note_data.step + note_data.len - 1 <= gridWidthScaled
-                                and event.position['x'] >= el.origin.x + el.width - preferences.clickAreaSizeForScalingPx.value
-                            then
-                                module.xypadpos.mouseCursor = "resize_horizontal"
-                                forceScaling = true
-                            end
-                        end
+                -- The selection canvas or grid can be listed before the note button.
+                for _, view in ipairs(event.hover_views) do
+                    local note, isRetrigger = grid.findNoteByButtonId(view.id)
+                    if note then
+                        clickedNote = note
+                        local button = dialog.vbw[view.id]
+                        module.xypadpos.mouseCursor = "move"
+                        forceScaling = not isRetrigger and note.step + note.len - 1 <= gridWidthScaled
+                            and event.position.x >= button.origin.x + button.width - preferences.clickAreaSizeForScalingPx.value
+                        if forceScaling then module.xypadpos.mouseCursor = "resize_horizontal" end
+                        break
+                    end
+                    if view.id == "canvas" or view.id == "canvas_ghosttrack" or view.id == "canvas_selection" then
+                        hitGrid = true
                     end
                 end
+                if host.isPhraseMode() and val_x >= 1 and val_x < gridWidthScaled + 1
+                    and val_y > 1 and val_y <= geometry.gridHeight + 1 then
+                    hitGrid = true
+                end
+                x, y = math.floor(val_x), math.min(geometry.gridHeight, math.floor(val_y))
 
                 if event.type == "down" and (
                         (controls.checkMode("pen") and event.button == "middle") or
@@ -910,22 +962,16 @@ return function(modules)
                     event.type = "drag"
                     return module.handleMouse(event)
                 else
-                    if type == "g" then
-                        if event.type == "down" and event.button == "left" then
-                            pianoGridClick(x, y, false)
-                            pianoGridClick(x, y, true)
-                        elseif controls.checkMode("pen") and event.type == "down" and event.button == "right" then
-                            event.type = "drag"
-                            return module.handleMouse(event)
-                        end
-                    elseif type == "b" then
-                        if controls.checkMode("pen") and event.type == "down" and event.button == "right" then
-                            event.type = "drag"
-                            return module.handleMouse(event)
-                        elseif event.type == "down" and event.button == "left" then
-                            noteClick(x, y, c, false, forceScaling)
-                            noteClick(x, y, c, true, forceScaling)
-                        end
+                    if clickedNote and event.type == "down" and event.button == "left" then
+                        noteClick(clickedNote, false, forceScaling)
+                        noteClick(clickedNote, true, forceScaling)
+                    elseif (clickedNote or hitGrid) and controls.checkMode("pen")
+                        and event.type == "down" and event.button == "right" then
+                        event.type = "drag"
+                        return module.handleMouse(event)
+                    elseif hitGrid and event.type == "down" and event.button == "left" then
+                        pianoGridClick(x, y, false)
+                        pianoGridClick(x, y, true)
                     end
                 end
             end

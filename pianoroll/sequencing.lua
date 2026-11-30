@@ -12,6 +12,7 @@ return function(modules)
 
     --simple arp function
     function module.quickArp(mode, len)
+        local target = host.noteTarget()
         local heldNotes = {}
         local finalArp = {}
         local noteLen = len
@@ -82,12 +83,12 @@ return function(modules)
             else
                 --fill arp table
                 if arpMode == 1 then
-                    table.insert(finalArp, heldNotes[(idx % #heldNotes) + 1].note)
+                    table.insert(finalArp, heldNotes[(idx % #heldNotes) + 1])
                 elseif arpMode == 2 then
                     table.insert(finalArp,
-                        heldNotes[((#heldNotes - idx - 1) % #heldNotes) + 1].note)
+                        heldNotes[((#heldNotes - idx - 1) % #heldNotes) + 1])
                 elseif arpMode == 6 then
-                    table.insert(finalArp, heldNotes[math.random(#heldNotes)].note)
+                    table.insert(finalArp, heldNotes[math.random(#heldNotes)])
                 end
                 --special up/down handling
                 if idx % #heldNotes >= #heldNotes - 1 and (mode == 3 or mode == 4) then
@@ -115,10 +116,11 @@ return function(modules)
             if note == -1 then
                 --no note data here, then there is a gap
             else
-                --search for valid column
+                -- The final step of a phrase can be shorter than the requested arp length.
+                local stepLength = target.isPhrase and math.min(noteLen, target.numberOfLines - from + 1) or noteLen
                 local column = pattern.returnColumnWhenEnoughSpaceForNote(
                     host.song, from,
-                    noteLen,
+                    stepLength,
                     0,
                     0
                 )
@@ -128,16 +130,18 @@ return function(modules)
                 end
                 local note_data = {
                     line = from,
-                    note = note,
-                    vel = lastVel,
+                    note = note.note,
+                    vel = target.isPhrase and note.vel or lastVel,
                     end_vel = 255,
                     dly = 0,
                     end_dly = 0,
-                    pan = lastPan,
-                    len = noteLen,
+                    pan = target.isPhrase and note.pan or lastPan,
+                    len = stepLength,
                     noteoff = false,
                     column = column,
-                    ins = lastIns
+                    ins = target.isPhrase and note.ins or lastIns,
+                    sampleEffect = note.sampleEffect,
+                    sampleEffectAmount = note.sampleEffectAmount,
                 }
                 note_data.noteoff = pattern.writeNote(host.song, note_data)
                 --add to selection
@@ -147,6 +151,7 @@ return function(modules)
         end
         --refresh piano roll
         session.refreshStates.refreshPianoRollNeeded = true
+        return true
     end
 
     --step sequencing like in other daws

@@ -11,10 +11,24 @@ return function(modules)
     local preferencesDialog = modules.preferencesDialog
 
     function module.registerCommands()
+        host.tool:add_menu_entry {
+            name = "Phrase Editor:Edit Phrase with Simple Pianoroll ...",
+            invoke = session.openPhrase,
+        }
+        host.tool:add_menu_entry {
+            name = "Phrase Grid:Edit Phrase with Simple Pianoroll ...",
+            invoke = session.openPhrase,
+        }
+        host.tool:add_menu_entry {
+            name = "Main Menu:Tools:Simple Pianoroll:Edit Selected Phrase ...",
+            invoke = session.openPhrase,
+        }
+
         --add histogram to context menu of pattern editor
         host.tool:add_menu_entry {
             name = "Pattern Editor:Edit with Histogram ...",
             invoke = function()
+                if host.isPhraseMode() then session.main_function(true) end
                 if not host.canEditNotes(renoise.song()) then return end
                 --init piano roll, refresh noteData if needed
                 session.main_function(true)
@@ -195,6 +209,7 @@ return function(modules)
         host.tool:add_keybinding {
             name = "Pattern Editor:Tools:Edit with Histogram ...",
             invoke = function()
+                if host.isPhraseMode() then session.main_function(true) end
                 if not host.canEditNotes(renoise.song()) then return end
                 if not dialog.vb then
                     session.main_function(true)
@@ -256,7 +271,7 @@ return function(modules)
         host.tool:add_menu_entry {
             name = "Main Menu:Tools:Simple Pianoroll:Open Simple Pianoroll ...",
             invoke = function()
-                if not dialog.windowObj or not dialog.windowObj.visible then
+                if host.isPhraseMode() or not dialog.windowObj or not dialog.windowObj.visible then
                     session.main_function()
                 end
             end
