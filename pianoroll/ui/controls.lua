@@ -175,10 +175,12 @@ return function(modules)
             session.refreshStates.refreshControls = false
             return
         end
+        local label = host.songEditingLabel()
         if not canEditNotes then
-            dialog.vbw.trackcolor.text = track.name
+            dialog.vbw.trackcolor.text = label
+            dialog.vbw.trackcolor.width = geometry.pianoKeyWidth + dialog.noteSlider.width
             dialog.vbw.trackcolor.color = track.color
-            dialog.vbw.trackcolor.tooltip = track.name
+            dialog.vbw.trackcolor.tooltip = label
             dialog.vbw.chorddetection.visible = false
             dialog.vbw.playbutton.color = host.song.transport.playing and colors.colorStepOn or colors.colorDefault
             dialog.vbw.loopbutton.color = (host.song.transport.loop_pattern or timeline.loopingrange) and colors.colorStepOn or colors.colorDefault
@@ -266,14 +268,14 @@ return function(modules)
         --set color indicator to current track color and name
         dialog.vbw.trackcolor.visible = false
         dialog.vbw.trackcolor.color = track.color
-        dialog.vbw.trackcolor.tooltip = track.name .. "\n(Switch to ghost track)"
-        dialog.vbw.trackcolor.text = track.name
+        dialog.vbw.trackcolor.tooltip = label .. "\n(Switch to ghost track)"
+        dialog.vbw.trackcolor.text = label
         dialog.vbw.trackcolor.width = geometry.pianoKeyWidth + dialog.noteSlider.width
         --set hint, when column is muted
         for c = 1, host.song.selected_track.visible_note_columns do
             if host.song.selected_track:column_is_muted(c) then
                 dialog.vbw.trackcolor.tooltip = dialog.vbw.trackcolor.tooltip .. "\nSome note columns are muted."
-                dialog.vbw.trackcolor.text = "*" .. track.name
+                dialog.vbw.trackcolor.text = "*" .. label
                 dialog.vbw.trackcolor.width = geometry.pianoKeyWidth + dialog.noteSlider.width
                 break
             end

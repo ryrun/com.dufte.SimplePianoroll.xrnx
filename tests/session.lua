@@ -27,6 +27,7 @@ local function track()
     local columns = {observable(), observable()}
     local value = {
         type = 1,
+        name = "Track",
         max_note_columns = #columns,
         column_is_muted_observable = function(_, index) return columns[index] end,
     }
@@ -62,6 +63,7 @@ local song = {
     instruments_observable = observable(),
     selected_pattern_track_observable = observable(),
     selected_pattern_observable = observable(),
+    selected_pattern_index_observable = observable(),
     selected_track_observable = observable(),
 }
 local tool = {app_new_document_observable = observable(), app_idle_observable = observable()}
@@ -179,6 +181,7 @@ local vb = setmetatable({}, {__index = function(_, kind)
         return properties
     end
 end})
+dialog.noteSlider = {max = 120, pagestep = 42, width = 8}
 dialog.vb, dialog.vbw = vb, views
 modules.toolbar.createToolbar()
 modules.toolPanel.createToolPanel()
@@ -240,18 +243,26 @@ assert(song.transport.loop_pattern == true)
 switchTrack(masterTrack)
 dialog.windowObj = nil
 dialog.windowContent = {}
-dialog.noteSlider = {max = 120, pagestep = 42, width = 8}
 dialog.setScrollbarValue = function() end
 modules.settings.preferences.forceSelectMode = {value = false}
 modules.session.refreshStates.rebuildWindowDialog = false
 modules.host.manifest.property = function() return {value = "test"} end
-local keyHandler
-modules.host.app.show_custom_dialog = function(_, _, _, handler)
-    keyHandler = handler
+local title, keyHandler
+modules.host.app.show_custom_dialog = function(_, name, _, handler)
+    title, keyHandler = name, handler
     return {visible = true}
 end
 modules.session.main_function()
 assert(dialog.windowObj.visible and modules.grid.lockedTrackText == "MASTER TRACK")
+assert(title == "Simple Pianoroll vtest - Pattern 00 - MASTER TRACK")
+assert(views.trackcolor.text == "Pattern 00 - MASTER TRACK")
+song.selected_pattern_index = 13
+song.selected_pattern_index_observable:notify()
+tool.app_idle_observable:notify()
+assert(views.trackcolor.text == "Pattern 12 - MASTER TRACK")
+song.selected_pattern_index = 1
+song.selected_pattern_index_observable:notify()
+
 assert(views.k1.text == "C-0" and views.k1.color == modules.colors.colorKeyWhite)
 assert(views.k2.text == "C#0" and views.k2.color == modules.colors.colorKeyBlack)
 assert(not views.k1.active and not views.k2.active)
@@ -320,7 +331,6 @@ song.selected_instrument, song.selected_phrase = firstInstrument, phraseA
 song.selected_instrument_index, song.selected_phrase_index = 1, 1
 
 local dialogs = 0
-local title, keyHandler
 modules.host.app.show_custom_dialog = function(_, name, _, handler)
     dialogs = dialogs + 1
     title, keyHandler = name, handler
@@ -339,7 +349,7 @@ defaults.gridStepSizeW, defaults.gridStepSizeH = 16, 15
 preferences.gridSpacing, preferences.gridHeight = {value = 4}, {value = 24}
 
 modules.session.openPhrase()
-assert(dialogs == 1 and title:find("Synth / Bass", 1, true))
+assert(dialogs == 1 and title == "Simple Pianoroll vtest - Synth - Bass")
 local target = assert(modules.host.noteTarget())
 assert(target.sequence == phraseA and target.lpb == 7 and target.numberOfLines == 23)
 require("pianoroll.pattern")(modules)
@@ -511,7 +521,7 @@ assert(states.refreshPianoRollNeeded and modules.session.takePatternLineChanges(
 
 phraseB.playback_mode = renoise.InstrumentPhrase.PLAY_SCRIPT
 modules.session.openPhrase()
-assert(dialogs == 2 and title:find("Synth / Lead", 1, true))
+assert(dialogs == 2 and title == "Simple Pianoroll vtest - Synth - Lead")
 assert(phraseALines.count == 0 and phraseBLines.count == 1)
 assert(not modules.host.canEditNotes() and modules.host.noteTarget() == nil)
 for row = 1, modules.geometry.gridHeight do views["k" .. row] = views["k" .. row] or {} end
@@ -545,6 +555,7 @@ assert(dialog.windowObj.visible and modules.host.isPhraseMode() and not modules.
 assert(modules.host.noteTarget() == nil and phraseBLines.count == 0)
 modules.session.main_function()
 assert(dialogs == 3 and not modules.host.isPhraseMode())
+assert(title == "Simple Pianoroll vtest - Pattern 00 - MASTER TRACK")
 assert(modules.host.noteTarget().sequence == song.selected_pattern_track)
 
 renoise = savedRenoise

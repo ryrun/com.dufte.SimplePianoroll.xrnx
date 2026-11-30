@@ -313,6 +313,9 @@ return function(modules)
         host.song.selected_pattern_track_observable:add_notifier(function()
             if not host.isPhraseMode() then obsPianoRefresh() end
         end)
+        host.song.selected_pattern_index_observable:add_notifier(function()
+            if not host.isPhraseMode() then module.refreshStates.refreshControls = true end
+        end)
         host.song.selected_pattern_observable:add_notifier(function()
             if not host.song.selected_pattern:has_line_notifier(lineNotifier) then
                 host.song.selected_pattern:add_line_notifier(lineNotifier)
@@ -664,8 +667,8 @@ return function(modules)
             --reset rebuild flag
             module.refreshStates.rebuildWindowDialog = false
             --show dialog
-            local title = "Simple Pianoroll v" .. host.manifest:property("Version").value
-            if host.phraseContext then title = title .. " — " .. host.phraseContext.label end
+            local label = host.phraseContext and host.phraseContext.label or host.songEditingLabel()
+            local title = "Simple Pianoroll v" .. host.manifest:property("Version").value .. " - " .. label
             dialog.windowObj = host.app:show_custom_dialog(title, dialog.windowContent,
                 function(_, key)
                     if not host.canEditNotes() then return key end
@@ -724,7 +727,7 @@ return function(modules)
             phrase = phrase,
             instrumentIndex = song.selected_instrument_index,
             phraseIndex = song.selected_phrase_index,
-            label = instrument.name .. " / " .. phrase.name,
+            label = instrument.name .. " - " .. phrase.name,
             valid = true,
             isScript = phrase.playback_mode == renoise.InstrumentPhrase.PLAY_SCRIPT,
             sample = 255,
