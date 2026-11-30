@@ -3,12 +3,16 @@ local notes = {
     {line = 2, step = 2, column = 1, note = 60, len = 1, dly = 0, end_dly = 0},
 }
 local writes = {}
+local rollbacks = 0
 local modules = {
     editor = {}, selection = {}, grid = {}, mouse = {xypadpos = {}}, session = {refreshStates = {}},
     settings = {preferences = {setEditPosToSelectedNote = {value = false}}},
     host = {isPhraseMode = function() return false end, canEditNotes = function() return true end, song = {transport = {}, describe_undo = function() end}},
     geometry = {noteValue2GridRowOffset = function(pitch) return pitch - 47 end},
     pattern = {
+        journalNoteWrites = function()
+            return function() end, function() rollbacks = rollbacks + 1 end
+        end,
         removeNoteInPattern = function() return true end,
         returnColumnWhenEnoughSpaceForNote = function(_, line)
             if line == 5 then return 2 end
@@ -25,11 +29,11 @@ require("pianoroll.ui.grid")(modules)
 modules.selection.noteSelection = notes
 
 assert(modules.editor.moveSelectedNotes(1) == false)
-assert(#notes == 2 and #writes == 2)
-assert(notes[1].line == 5 and notes[1].step == 5 and notes[1].column == 2)
+assert(#notes == 2 and #writes == 1 and rollbacks == 1)
+assert(notes[1].line == 4 and notes[1].step == 4 and notes[1].column == 1)
+assert(modules.editor.afterEditProcessTime == nil)
 assert(writes[1].line == 5 and writes[1].column == 2)
 assert(notes[2].line == 2 and notes[2].step == 2 and notes[2].column == 1)
-assert(writes[2].line == 2 and writes[2].column == 1)
 
 local grid = modules.grid
 local moved = {step = 2, note = 60, column = 2, idx = grid.noteKey(2, 13, 1)}

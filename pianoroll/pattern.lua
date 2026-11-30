@@ -42,8 +42,42 @@ return function(modules)
         return tonumber(tstart .. tend, 16)
     end
 
+    local noteColumnProperties = {
+        "note_value", "instrument_value", "volume_string", "panning_string", "delay_string",
+        "effect_number_value", "effect_amount_value",
+    }
+
+    function module.journalNoteWrites(song)
+        local target = host.noteTarget(song)
+        local visibleColumns = target.columns.visible_note_columns
+        local entries, seen = {}, {}
+
+        local function remember(line, column, cell)
+            local key = (line - 1) * target.maxNoteColumns + column
+            if seen[key] then return end
+            seen[key] = true
+            local values = {}
+            for i, property in ipairs(noteColumnProperties) do values[i] = cell[property] end
+            entries[#entries + 1] = {cell = cell, values = values}
+        end
+
+        local function rollback()
+            for _, entry in ipairs(entries) do
+                for i, property in ipairs(noteColumnProperties) do
+                    local value = entry.values[i]
+                    if entry.cell[property] ~= value then entry.cell[property] = value end
+                end
+            end
+            if target.columns.visible_note_columns ~= visibleColumns then
+                target.columns.visible_note_columns = visibleColumns
+            end
+        end
+
+        return remember, rollback
+    end
+
     -- Return true when a Note-Off was written after the note.
-    function module.writeNote(song, note, instrumentOverride)
+    function module.writeNote(song, note, instrumentOverride, remember)
         local target = host.noteTarget(song)
         if not target then return false end
         local column, line, len = note.column, note.line, note.len
@@ -53,33 +87,40 @@ return function(modules)
         local noteoff = false
         local lineValues = target.sequence.lines
 
-        lineValues[line]:note_column(column).note_value = pitch
-        lineValues[line]:note_column(column).volume_string = module.toRenoiseHex(vel)
-        lineValues[line]:note_column(column).panning_string = module.toRenoiseHex(pan)
-        lineValues[line]:note_column(column).delay_string = module.toRenoiseHex(dly)
-        lineValues[line]:note_column(column).instrument_value = ins
+        local cell = lineValues[line]:note_column(column)
+        if remember then remember(line, column, cell) end
+        cell.note_value = pitch
+        cell.volume_string = module.toRenoiseHex(vel)
+        cell.panning_string = module.toRenoiseHex(pan)
+        cell.delay_string = module.toRenoiseHex(dly)
+        cell.instrument_value = ins
         if target.isPhrase then
-            local cell = lineValues[line]:note_column(column)
             cell.effect_number_value = note.sampleEffect or 0
             cell.effect_amount_value = note.sampleEffectAmount or 0
         end
         if len > 1 then
-            lineValues[line + len - 1]:note_column(column).volume_string = module.toRenoiseHex(end_vel)
+            local endLine = line + len - 1
+            local endCell = lineValues[endLine]:note_column(column)
+            if remember then remember(endLine, column, endCell) end
+            endCell.volume_string = module.toRenoiseHex(end_vel)
         elseif end_vel > 0 and end_vel ~= 255 then
-            lineValues[line]:note_column(column).volume_string = module.toRenoiseHex(end_vel)
+            cell.volume_string = module.toRenoiseHex(end_vel)
         end
-        --set note off?
-        if line + len <= target.numberOfLines then
-            if lineValues[line + len]:note_column(column).note_value >= 120 then
+        local offLine = line + len
+        if offLine <= target.numberOfLines then
+            local offCell = lineValues[offLine]:note_column(column)
+            if offCell.note_value >= 120 then
+                if remember then remember(offLine, column, offCell) end
                 noteoff = true
-                lineValues[line + len]:note_column(column).note_value = 120
-                lineValues[line + len]:note_column(column).delay_string = module.toRenoiseHex(end_dly)
+                offCell.note_value = 120
+                offCell.delay_string = module.toRenoiseHex(end_dly)
             end
-        elseif line + len - 1 == target.numberOfLines then
-            --set note off to the beginning of a pattern for looping purpose
-            if lineValues[1]:note_column(column).note_value >= 120 then
-                --noteoff = true
-                lineValues[1]:note_column(column).note_value = 120
+        elseif offLine - 1 == target.numberOfLines then
+            -- Stop the note at the beginning of the next loop.
+            local offCell = lineValues[1]:note_column(column)
+            if offCell.note_value >= 120 then
+                if remember then remember(1, column, offCell) end
+                offCell.note_value = 120
             end
         end
         --show note column if hidden
@@ -187,13 +228,14 @@ return function(modules)
     end
 
     --remove note
-    function module.removeNoteInPattern(song, column, line, len)
+    function module.removeNoteInPattern(song, column, line, len, remember)
         local target = host.noteTarget(song)
         if not target then return false end
         local lineValues = target.sequence.lines
         local note_column = lineValues[line]:note_column(column)
         local steps = target.numberOfLines
         if note_column ~= nil then
+            if remember then remember(line, column, note_column) end
             note_column:clear()
             if line == 1 then
                 --check for note on before this note, set note off when needed
@@ -221,6 +263,7 @@ return function(modules)
             --remove end note vel
             if len > 1 then
                 note_column = lineValues[line + len - 1]:note_column(column)
+                if remember then remember(line + len - 1, column, note_column) end
                 if target.isPhrase then
                     note_column.volume_value = 255
                 else
@@ -231,6 +274,7 @@ return function(modules)
             if line + len <= target.numberOfLines then
                 note_column = lineValues[line + len]:note_column(column)
                 if note_column.note_value == 120 then
+                    if remember then remember(line + len, column, note_column) end
                     if target.isPhrase then
                         note_column.note_value = 121
                         note_column.delay_value = 0
@@ -243,6 +287,7 @@ return function(modules)
             if line + len - 1 == target.numberOfLines then
                 note_column = lineValues[1]:note_column(column)
                 if note_column.note_value == 120 then
+                    if remember then remember(1, column, note_column) end
                     if target.isPhrase then
                         note_column.note_value = 121
                         note_column.delay_value = 0

@@ -151,56 +151,68 @@ return function(modules)
         session.refreshStates.refreshPianoRollNeeded = true
     end
 
+    local function copyNote(note)
+        local result = {}
+        for key, value in pairs(note) do result[key] = value end
+        return result
+    end
+
+    local function moveWithRollback(move, ...)
+        local selected = selectionModule.noteSelection
+        if #selected == 0 then return false end
+
+        local order, savedNotes = {}, {}
+        for index, note in ipairs(selected) do
+            order[index] = note
+            savedNotes[index] = copyNote(note)
+        end
+        local anchor = modules.mouse.xypadpos.selection_key
+        local cleanupTime = module.afterEditProcessTime
+        local remember, rollback = patternModule.journalNoteWrites(host.song)
+        local ok, result = pcall(move, remember, ...)
+        if ok and result then return result end
+
+        rollback()
+        for index, note in ipairs(order) do
+            for key, value in pairs(savedNotes[index]) do note[key] = value end
+            note.noteoff = savedNotes[index].noteoff
+            selected[index] = note
+        end
+        module.afterEditProcessTime = cleanupTime
+        modules.mouse.xypadpos.selection_key = anchor
+        if not ok then error(result, 0) end
+        return false
+    end
+
     --move selected notes
-    function module.moveSelectedNotes(steps)
-        local column
-        local state = true
-        --when nothing is selected, then nothing is to do
-        if #selectionModule.noteSelection == 0 then
-            return false
-        end
-        --resort note selection table, so when one note in selection cant be moved, the whole move will be ignored
+    local function moveSelectedNotes(remember, steps)
         if #selectionModule.noteSelection > 1 then
-            if steps < 0 then
-                --left one notes first
-                selectionModule.sortNoteSelection(selectionModule.sortFunc.sortLeftOneFirst)
-            else
-                --right one notes first
-                selectionModule.sortNoteSelection(selectionModule.sortFunc.sortRightOneFirst)
-            end
+            local sort = selectionModule.sortFunc
+            selectionModule.sortNoteSelection(steps < 0 and sort.sortLeftOneFirst or sort.sortRightOneFirst)
         end
-        --disable edit mode and following to prevent side effects
         prepareNoteEdit()
-        --
         module.setUndoDescription("Move notes ...")
-        --go through selection
-        for key = 1, #selectionModule.noteSelection do
-            --remove note
-            module.removeNoteInPattern(host.song, selectionModule.noteSelection[key].column, selectionModule.noteSelection[key].line, selectionModule.noteSelection[key].len)
-            --search for valid column
-            column = patternModule.returnColumnWhenEnoughSpaceForNote(
-                host.song, selectionModule.noteSelection[key].line + steps,
-                selectionModule.noteSelection[key].len,
-                selectionModule.noteSelection[key].dly,
-                selectionModule.noteSelection[key].end_dly
+        for _, note in ipairs(selectionModule.noteSelection) do
+            module.removeNoteInPattern(host.song, note.column, note.line, note.len, remember)
+            local column = patternModule.returnColumnWhenEnoughSpaceForNote(
+                host.song, note.line + steps, note.len, note.dly, note.end_dly
             )
-            if column then
-                selectionModule.noteSelection[key].step = selectionModule.noteSelection[key].step + steps
-                selectionModule.noteSelection[key].line = selectionModule.noteSelection[key].line + steps
-                selectionModule.noteSelection[key].column = column
-            end
-            selectionModule.noteSelection[key].noteoff = patternModule.writeNote(host.song, selectionModule.noteSelection[key])
-            if not column then
-                state = false
-                break
-            end
+            if not column then return false end
+            note.step = note.step + steps
+            note.line = note.line + steps
+            note.column = column
+            note.noteoff = patternModule.writeNote(host.song, note, nil, remember)
         end
         module.jumpToNoteInPattern("sel")
-        return state
+        return true
+    end
+
+    function module.moveSelectedNotes(steps)
+        return moveWithRollback(moveSelectedNotes, steps)
     end
 
     --micro step movement selected notes using delay values
-    function module.moveSelectedNotesByMicroSteps(microsteps, snapSpecialGrid)
+    local function moveSelectedNotesByMicroSteps(remember, microsteps, snapSpecialGrid)
         local column
         local steps
         local len
@@ -273,14 +285,14 @@ return function(modules)
         --remove all notes before processing
         if removeAll then
             for key = 1, #selectionModule.noteSelection do
-                module.removeNoteInPattern(host.song, selectionModule.noteSelection[key].column, selectionModule.noteSelection[key].line, selectionModule.noteSelection[key].len)
+                module.removeNoteInPattern(host.song, selectionModule.noteSelection[key].column, selectionModule.noteSelection[key].line, selectionModule.noteSelection[key].len, remember)
             end
         end
         --go through selection
         for key = 1, #selectionModule.noteSelection do
             --remove note
             if not removeAll then
-                module.removeNoteInPattern(host.song, selectionModule.noteSelection[key].column, selectionModule.noteSelection[key].line, selectionModule.noteSelection[key].len)
+                module.removeNoteInPattern(host.song, selectionModule.noteSelection[key].column, selectionModule.noteSelection[key].line, selectionModule.noteSelection[key].len, remember)
             end
             if microsteps == "reverse" then
                 local s = geometry.getMicroStepValue(selectionModule.noteSelection[key].line, selectionModule.noteSelection[key].dly)
@@ -307,21 +319,22 @@ return function(modules)
                 (selectionModule.noteSelection[key].dly + delay) % 0x100,
                 (selectionModule.noteSelection[key].end_dly + delay) % 0x100
             )
-            if column then
-                selectionModule.noteSelection[key].step = selectionModule.noteSelection[key].step + steps
-                selectionModule.noteSelection[key].line = selectionModule.noteSelection[key].line + steps
-                selectionModule.noteSelection[key].len = selectionModule.noteSelection[key].len + len
-                selectionModule.noteSelection[key].dly = (selectionModule.noteSelection[key].dly + delay) % 0x100
-                selectionModule.noteSelection[key].end_dly = (selectionModule.noteSelection[key].end_dly + delay) % 0x100
-                selectionModule.noteSelection[key].column = column
-            end
-            selectionModule.noteSelection[key].noteoff = patternModule.writeNote(host.song, selectionModule.noteSelection[key])
-            if not column then
-                return false
-            end
+            if not column then return false end
+            local note = selectionModule.noteSelection[key]
+            note.step = note.step + steps
+            note.line = note.line + steps
+            note.len = note.len + len
+            note.dly = (note.dly + delay) % 0x100
+            note.end_dly = (note.end_dly + delay) % 0x100
+            note.column = column
+            note.noteoff = patternModule.writeNote(host.song, note, nil, remember)
         end
         module.jumpToNoteInPattern("sel")
         return delta
+    end
+
+    function module.moveSelectedNotesByMicroSteps(microsteps, snapSpecialGrid)
+        return moveWithRollback(moveSelectedNotesByMicroSteps, microsteps, snapSpecialGrid)
     end
 
     --transpose each selected notes
@@ -427,12 +440,6 @@ return function(modules)
         end
         module.jumpToNoteInPattern("sel")
         return ret
-    end
-
-    local function copyNote(note)
-        local result = {}
-        for key, value in pairs(note) do result[key] = value end
-        return result
     end
 
     -- Bulk tools can remove source notes before they know whether every replacement fits.
@@ -1145,8 +1152,8 @@ return function(modules)
         return note_value
     end
 
-    function module.removeNoteInPattern(song, column, line, len)
-        local removed = patternModule.removeNoteInPattern(song, column, line, len)
+    function module.removeNoteInPattern(song, column, line, len, remember)
+        local removed = patternModule.removeNoteInPattern(song, column, line, len, remember)
         if removed and not host.isPhraseMode() then
             module.afterEditProcessTime = os.clock()
         end

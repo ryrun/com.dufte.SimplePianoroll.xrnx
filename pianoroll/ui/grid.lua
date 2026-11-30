@@ -156,8 +156,6 @@ return function(modules)
         local delayWidth
         local addWidth
         local cutValue
-        local rTpl
-        local n
         local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
         local gridStepSizeWScaled = geometry.gridStepSizeW / (gW / geometry.gridWidth)
         local minButtonWidth = l_math_max(1, preferences.minSizeOfNoteButton.value)
@@ -380,7 +378,9 @@ return function(modules)
                             end
                         end
 
-                        if delayWidth > 0 and geometry.stepOffset < current_note_line then
+                        if geometry.stepOffset >= current_note_line then
+                            delayWidth = 0
+                        elseif delayWidth > 0 then
                             delayWidth = gridStepSizeWScaled / 0x100 * delayWidth
                             if not compactNotes then delayWidth = l_math_max(l_math_floor(delayWidth), 1) end
                             buttonWidth = buttonWidth - delayWidth
@@ -402,6 +402,8 @@ return function(modules)
 
                         -- The minimum width and frame can cover multiple lines when zoomed out.
                         local horizontalFrame = compactNotes and 0 or 2
+                        local startX = (current_note_step - 1) * gridStepSizeWScaled + delayWidth
+                        local endX = l_math_min(startX + buttonWidth, gW * gridStepSizeWScaled)
                         buttonWidth = l_math_max(buttonWidth, compactNotes and 1 or minButtonWidth)
 
                         --remove button text, when button width is smaller than 18
@@ -414,7 +416,7 @@ return function(modules)
                             viewsByNoteKey[current_note_index] = views
                         end
                         local origin = {
-                            x = delayWidth + ((current_note_step - 1) * gridStepSizeWScaled) - horizontalFrame / 2,
+                            x = startX - horizontalFrame / 2,
                             y = (geometry.gridHeight - current_note_rowIndex) * geometry.gridStepSizeH - 1,
                         }
                         local size = {width = buttonWidth + horizontalFrame, height = geometry.gridStepSizeH + 2}
@@ -432,29 +434,31 @@ return function(modules)
                         buttonShown = true
                         colors.setNoteColor(views.note, isPlaying, isInSelection)
 
-                        if retriggerWidth > 0 then
-                            rTpl = ticksPerLine - 1
-                            if cutValue and cutValue > 0 and cutValue < ticksPerLine and current_note_len == 1 then
-                                rTpl = rTpl + (cutValue - 0xf)
-                            end
-                            n = 1
-                            for spc = retriggerWidth, rTpl, retriggerWidth do
-                                local segmentOrigin = {x = origin.x + (spc * 1.33), y = origin.y}
-                                local retrigger = views.retriggers[n]
+                        if retriggerWidth > 0 and geometry.stepOffset < current_note_line then
+                            local tickWidth = gridStepSizeWScaled / ticksPerLine
+                            local markerWidth = l_math_max(1, l_math_min(3, retriggerWidth * tickWidth))
+                            local rightEdge = l_math_min(endX, current_note_step * gridStepSizeWScaled)
+                            for tick = retriggerWidth, ticksPerLine - 1, retriggerWidth do
+                                local x = startX + tick * tickWidth
+                                local width = l_math_min(markerWidth, rightEdge - x)
+                                if width < 1 then break end
+                                local index = segmentsShown + 1
+                                local segmentOrigin = {x = x, y = origin.y}
+                                local retrigger = views.retriggers[index]
                                 if retrigger then
                                     retrigger.origin = segmentOrigin
+                                    retrigger.width = width
                                     if not retrigger.visible then retrigger.visible = true end
                                 else
-                                    views.retriggers[n] = createNoteButton(views, {
+                                    views.retriggers[index] = createNoteButton(views, {
                                         origin = segmentOrigin,
                                         height = size.height,
-                                        width = 3,
+                                        width = width,
                                         active = false,
                                     }, true)
                                 end
-                                n = n + 1
+                                segmentsShown = index
                             end
-                            segmentsShown = n - 1
                         end
                     end
                 end
@@ -774,6 +778,8 @@ return function(modules)
         if newNotes_length > 0 then
             module.drawNotesToGrid(newNotes)
         end
+
+        if not target.isPhrase then session.markPatternNotesCurrent() end
 
         --nothing else to do in quick refresh
         if quickRefresh then

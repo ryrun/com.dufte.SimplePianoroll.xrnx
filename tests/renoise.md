@@ -25,6 +25,12 @@ sequencer tracks.
   to a 64-line pattern with the window open, then repeat with the window
   closed and reopen the Piano Roll. The 64-line pattern should fill the
   grid. Repeat at a closer zoom that already fits and check it is kept.
+- Select several notes in a song pattern and in a phrase. Move them
+  toward a blocked column, then try a shorter drag or a microstep. Check
+  that a failed step leaves the whole selection and nearby notes intact.
+  In a song, switch patterns, then change the old pattern's length through
+  the scripting console. Check that the open pattern is untouched and
+  still receives its own Note-offs when you extend it.
 - Open a pattern phrase through **Edit Phrase with Simple Pianoroll …** in
   Renoise's Phrase Editor or **Tools → Simple Pianoroll → Edit Selected
   Phrase …**. Give the phrase a different LPB from the song,

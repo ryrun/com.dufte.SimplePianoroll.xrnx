@@ -107,7 +107,7 @@ local function testRedraw()
 
     selected().vel = 434
     grid.redrawNotes(modules.selection.noteSelection)
-    assert(#rendered == allocated + 2)
+    assert(#rendered == allocated + 1)
     selected().vel = 64
     grid.redrawNotes(modules.selection.noteSelection)
     assert(not retrigger.visible and grid.findNoteByButtonId(retrigger.id) == nil)
@@ -121,13 +121,14 @@ local function testRedraw()
     note.step, note.line = 7, 8
     grid.redrawNotes(modules.selection.noteSelection)
     assert(button.visible and grid.findNoteByButtonId(button.id) == selected())
-    assert(#rendered == allocated + 2)
+    assert(#rendered == allocated + 1)
     assert(not modules.session.refreshStates.refreshPianoRollNeeded)
 
     modules.host.canEditNotes = function() return true end
     modules.host.song.selected_pattern = {number_of_lines = 13}
     modules.settings.preferences.setLastEditedTrackAsGhost = {value = false}
     modules.session.takePatternLineChanges = function() return {} end
+    modules.session.markPatternNotesCurrent = function() end
     modules.pattern.readPatternNotes = function() return notes, #notes, {}, 0 end
     modules.dialog.stepSlider = {min = 0, max = 1, pagestep = 1, value = 0}
     modules.geometry.noteOffset = 0
@@ -202,6 +203,35 @@ local function testRedraw()
     local delayedButton = assert(grid.getNoteButtons("5_13_1"))
     assert(shortButton.origin.x == 4 and shortButton.size.width == 4)
     assert(delayedButton.origin.x == 16.5 and delayedButton.size.width == 3.5)
+    local retriggered = {column = 2, line = 6, step = 6, rowIndex = 14, note = 61, len = 1,
+        noteString = "C#4", ins = 0, vel = 435, pan = 200, dly = 32}
+    grid.drawNotesToGrid({retriggered})
+    local cutButton = assert(grid.getNoteButtons("6_14_2"))
+    local marks = {}
+    for _, view in ipairs(rendered) do
+        local owner, isRetrigger = grid.findNoteByButtonId(view.id)
+        if views[view.id] == view and isRetrigger and owner.note == 61 then marks[#marks + 1] = view end
+    end
+    assert(#marks == 1 and marks[1].origin.x == 21.5 and marks[1].width == 1)
+    assert(marks[1].origin.x + marks[1].width <= cutButton.origin.x + cutButton.size.width)
+
+    local cutNote = assert(grid.findNoteAt(6, 14, 2))
+    cutNote.line, cutNote.step = 7, 7
+    grid.redrawNotes({cutNote})
+    assert(marks[1].visible and marks[1].origin.x == 25.5)
+    assert(grid.findNoteByButtonId(marks[1].id) == grid.findNoteAt(7, 14, 2))
+
+    local clipped = {column = 2, line = 5, step = 0, rowIndex = 14, note = 61, len = 3,
+        noteString = "C#4", ins = 0, vel = 435, dly = 32}
+    geometry.stepOffset = 5
+    grid.clearNoteButtons()
+    grid.drawNotesToGrid({clipped})
+    local clippedButton = assert(grid.getNoteButtons("0_14_2"))
+    assert(clippedButton.origin.x == 0 and clippedButton.size.width == 8)
+    for _, view in ipairs(grid.noteButtons) do
+        local _, isRetrigger = grid.findNoteByButtonId(view.id)
+        assert(not isRetrigger)
+    end
     print = originalPrint
     assert(#reports == 2)
 end

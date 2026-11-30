@@ -52,6 +52,7 @@ local song = {
         number_of_lines = 64,
         number_of_lines_observable = observable(),
         add_line_notifier = function(_, callback) lines:add_notifier(callback) end,
+        remove_line_notifier = function(_, callback) lines:remove_notifier(callback) end,
     },
     transport = {
         lpb_observable = observable(), playing_observable = observable(),
@@ -66,7 +67,8 @@ local song = {
     selected_pattern_index_observable = observable(),
     selected_track_observable = observable(),
 }
-local tool = {app_new_document_observable = observable(), app_idle_observable = observable()}
+local tool = {app_new_document_observable = observable(), app_idle_observable = observable(),
+    app_release_document_observable = observable()}
 local dialog = {restoreFocus = function() end}
 -- Skip drawing while still exercising the normal session entry point.
 dialog.windowObj = {visible = true, close = function() end}
@@ -577,5 +579,42 @@ dialog.windowObj:close()
 modules.session.main_function()
 assert(dialogs == 4 and preferences.gridXZoom.value == 1)
 assert(modules.geometry.stepOffset == 0 and dialog.stepSlider.value == 0)
+
+local previousPattern = song.selected_pattern
+local currentLines = observable()
+song.selected_pattern = {
+    number_of_lines = 64, number_of_lines_observable = observable(),
+    add_line_notifier = function(_, callback) currentLines:add_notifier(callback) end,
+    remove_line_notifier = function(_, callback) currentLines:remove_notifier(callback) end,
+}
+local offA, offB = {note_value = 121}, {note_value = 121}
+song.selected_pattern_track = {lines = {
+    [65] = {note_column = function() return offA end},
+    [67] = {note_column = function() return offB end},
+}}
+song.selected_pattern_observable:notify()
+assert(lines.count == 0 and previousPattern.number_of_lines_observable.count == 0)
+assert(currentLines.count == 1 and song.selected_pattern.number_of_lines_observable.count == 1)
+modules.grid.noteData = {{line = 63, len = 2, column = 1, noteoff = false}}
+previousPattern.number_of_lines = 128
+previousPattern.number_of_lines_observable:notify()
+assert(offA.note_value == 121)
+song.selected_pattern.number_of_lines = 66
+song.selected_pattern.number_of_lines_observable:notify()
+assert(offA.note_value == 121, "Old grid data must not be used before rendering the new pattern")
+
+modules.grid.noteData = {{line = 65, len = 2, column = 1, noteoff = false}}
+modules.session.markPatternNotesCurrent()
+song.selected_pattern.number_of_lines = 68
+song.selected_pattern.number_of_lines_observable:notify()
+assert(offB.note_value == 120)
+offB.note_value = 121
+modules.session.markPatternNotesCurrent()
+song.selected_pattern.number_of_lines = 67
+song.selected_pattern.number_of_lines_observable:notify()
+assert(offB.note_value == 121)
+
+tool.app_release_document_observable:notify()
+assert(currentLines.count == 0 and song.selected_pattern.number_of_lines_observable.count == 0)
 
 renoise = savedRenoise

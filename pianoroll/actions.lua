@@ -318,7 +318,6 @@ return function(modules)
         glue_selected_notes = true,
         chop_selected_notes = true,
         duplicate_selected_notes = true,
-        reverse_selected_notes = true,
         legato_selected_notes = true,
         scale_selected_notes = true,
         shrink_selected_notes = true,

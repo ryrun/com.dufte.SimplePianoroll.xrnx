@@ -75,6 +75,12 @@ return function(modules)
     end
 
     local dirtyPatternLines = {}
+    local patternNotesCurrent = false
+    local observedPattern
+
+    function module.markPatternNotesCurrent()
+        patternNotesCurrent = true
+    end
 
     function module.takePatternLineChanges()
         local changes = dirtyPatternLines
@@ -87,6 +93,7 @@ return function(modules)
         --clear note selection
         selection.noteSelection = {}
         selection.resetPatternSnapshot()
+        patternNotesCurrent = false
         dirtyPatternLines = {}
         --set refresh flags
         module.refreshStates.refreshPianoRollNeeded = true
@@ -138,27 +145,50 @@ return function(modules)
         end
     end
 
-    --number of lines refresh, fix missing note off, when pattern length get increased
-    local function numberOfLinesNotifier()
+    local function numberOfLinesChanged(binding)
+        local oldLength = binding.length
+        binding.length = binding.pattern.number_of_lines
         if host.isPhraseMode() or not host.canEditNotes() then return end
-        --fix missing note off
-        local lineValues = host.song.selected_pattern_track.lines
-        for key in pairs(grid.noteData) do
-            local note_data = grid.noteData[key]
-            if not note_data.noteoff then
-                local linVal = lineValues[note_data.line + note_data.len]
-                if linVal then
-                    local note_column = linVal:note_column(note_data.column)
-                    if note_column.note_value == 121 then
-                        note_column.note_value = 120
-                        note_data.noteoff = true
-                    end
+        if patternNotesCurrent and binding.length > oldLength then
+            local lines = host.song.selected_pattern_track.lines
+            for _, note in pairs(grid.noteData) do
+                local endLine = note.line + note.len
+                if not note.noteoff and endLine > oldLength and endLine <= binding.length then
+                    local column = lines[endLine]:note_column(note.column)
+                    if column.note_value == 121 then column.note_value = 120 end
                 end
             end
         end
         module.refreshStates.refreshTimeline = true
         module.refreshStates.updateGridCanvas = true
         obsPianoRefresh()
+    end
+
+    local function detachPattern()
+        local binding = observedPattern
+        observedPattern = nil
+        patternNotesCurrent = false
+        if binding then
+            -- A removed pattern can invalidate its observers before the selection changes.
+            pcall(function() binding.pattern:remove_line_notifier(binding.onLine) end)
+            pcall(function() binding.lengthObservable:remove_notifier(binding.onLength) end)
+        end
+    end
+
+    local function observeSelectedPattern()
+        detachPattern()
+        local pattern = host.song.selected_pattern
+        local binding = {pattern = pattern, length = pattern.number_of_lines,
+            lengthObservable = pattern.number_of_lines_observable}
+        binding.onLine = function(pos)
+            if observedPattern == binding then lineNotifier(pos) end
+        end
+        binding.onLength = function()
+            if observedPattern == binding then numberOfLinesChanged(binding) end
+        end
+        observedPattern = binding
+        pattern:add_line_notifier(binding.onLine)
+        binding.lengthObservable:add_notifier(binding.onLength)
     end
 
     local function suspendNoteEditing()
@@ -273,6 +303,7 @@ return function(modules)
 
     --on each new song, reset piano roll and setup locals
     local function appNewDoc()
+        detachPattern()
         cancelNoteDrag()
         detachPhrase()
         if host.isPhraseMode() then preview.clearPhrasePlayback() end
@@ -313,25 +344,17 @@ return function(modules)
             if not host.isPhraseMode() then module.refreshStates.refreshControls = true end
         end)
         host.song.selected_pattern_observable:add_notifier(function()
-            if not host.song.selected_pattern:has_line_notifier(lineNotifier) then
-                host.song.selected_pattern:add_line_notifier(lineNotifier)
-            end
-            if not host.song.selected_pattern.number_of_lines_observable:has_notifier(numberOfLinesNotifier) then
-                host.song.selected_pattern.number_of_lines_observable:add_notifier(numberOfLinesNotifier)
-            end
+            observeSelectedPattern()
             if host.isPhraseMode() then return end
             cancelNoteDrag()
             obsPianoRefresh()
             editor.pasteCursor = {}
-            dialog.stepSlider.value = 0
+            if dialog.stepSlider then dialog.stepSlider.value = 0 end
             module.refreshStates.updateGridCanvas = true
             module.refreshStates.refreshPianoRollNeeded = true
             module.refreshStates.refreshTimeline = true
         end)
-        host.song.selected_pattern:add_line_notifier(lineNotifier)
-        if not host.song.selected_pattern.number_of_lines_observable:has_notifier(numberOfLinesNotifier) then
-            host.song.selected_pattern.number_of_lines_observable:add_notifier(numberOfLinesNotifier)
-        end
+        observeSelectedPattern()
         host.song.selected_track_observable:add_notifier(function()
             observeTrack(host.song.selected_track)
             if host.isPhraseMode() then return end
@@ -593,6 +616,9 @@ return function(modules)
         --setup observers
         if not host.tool.app_new_document_observable:has_notifier(appNewDoc) then
             host.tool.app_new_document_observable:add_notifier(appNewDoc)
+            if host.tool.app_release_document_observable then
+                host.tool.app_release_document_observable:add_notifier(detachPattern)
+            end
             appNewDoc()
         end
 

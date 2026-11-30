@@ -82,6 +82,74 @@ local function note(column, line, pitch, sample)
     }
 end
 
+-- In both editors, a failed group move restores every cell before a shorter retry.
+local function testGroupMove(phraseMode, microsteps)
+    local data = sequence(8)
+    data.max_note_columns = 2
+    local getTarget, isPhraseMode = modules.host.noteTarget, modules.host.isPhraseMode
+    modules.host.noteTarget = function()
+        if phraseMode then return targets.forPhrase(song, instrument, data) end
+        return targets.forSong({selected_pattern = data, selected_pattern_track = data,
+            selected_track = data, transport = song.transport})
+    end
+    modules.host.isPhraseMode = function() return phraseMode end
+    local follow = song.transport.follow_player
+    song.transport.follow_player = false
+    modules.settings.preferences.setEditPosToSelectedNote = {value = false}
+
+    local function place(column, line, pitch, length)
+        local entry = note(column, line, pitch, 0)
+        entry.idx = tostring(column) .. ":" .. tostring(line)
+        entry.len, entry.dly, entry.end_dly = length or 1, 0, 0
+        entry.noteoff = pattern.writeNote(song, entry)
+        return entry
+    end
+
+    local left, right = place(1, 2, 60), place(1, 5, 64)
+    place(1, 4, 67)
+    place(2, 4, 69)
+    place(1, 6, 71, 2)
+    data.visible_note_columns = 1
+
+    local function serializeCells()
+        local fields = {}
+        for line = 1, data.number_of_lines do
+            for column = 1, data.max_note_columns do
+                local cell = data:line(line):note_column(column)
+                fields[#fields + 1] = table.concat({cell.note_value, cell.instrument_value, cell.volume_string,
+                    cell.panning_string, cell.delay_string, cell.effect_number_value, cell.effect_amount_value}, ":")
+            end
+        end
+        return table.concat(fields, "|")
+    end
+
+    local before = serializeCells()
+    modules.selection.noteSelection = {left, right}
+    modules.mouse.xypadpos.selection_key = 1
+    local move = microsteps and editor.moveSelectedNotesByMicroSteps or editor.moveSelectedNotes
+    local step = microsteps and 256 or 1
+    assert(not move(step * 2))
+    assert(serializeCells() == before and data.visible_note_columns == 1)
+    assert(left.line == 2 and right.line == 5 and modules.selection.noteSelection[1] == left)
+    assert(modules.mouse.xypadpos.selection_key == 1)
+
+    assert(move(step))
+    assert(left.line == 3 and right.line == 6 and right.column == 2)
+    assert(data:line(6):note_column(1).note_value == 71 and data:line(6):note_column(2).note_value == 64)
+    assert(data.visible_note_columns == 2)
+
+    modules.host.noteTarget, modules.host.isPhraseMode = getTarget, isPhraseMode
+    song.transport.follow_player = follow
+    song.transport.edit_mode = true
+    editor.afterEditProcessTime = nil
+    modules.selection.noteSelection = {}
+end
+
+testGroupMove(false, false)
+testGroupMove(false, true)
+testGroupMove(true, false)
+testGroupMove(true, true)
+
 local moving = note(1, 1, 60, 2)
 local blocker = note(1, 4, 67, 1)
 assert(pattern.writeNote(song, moving))
