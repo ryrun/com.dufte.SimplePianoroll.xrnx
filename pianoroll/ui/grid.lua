@@ -13,8 +13,20 @@ return function(modules)
     local module = modules.grid
     local timeline = modules.timeline
 
-    --table to save note indices per step for highlighting
     module.noteOnStep = {}
+    local playbackEntries = {}
+
+    local function removePlaybackEntry(key)
+        local entry = playbackEntries[key]
+        if entry then
+            for step = entry.firstStep, entry.lastStep do
+                local notes = module.noteOnStep[step]
+                notes[key] = nil
+                if next(notes) == nil then module.noteOnStep[step] = nil end
+            end
+            playbackEntries[key] = nil
+        end
+    end
 
     --table for save used notes
     module.noteButtons = {}
@@ -61,11 +73,38 @@ return function(modules)
         end
     end
 
+    local dragMeasurement
+
+    function module.startDragMeasurement()
+        if host.isDevelopmentBuild and not dragMeasurement then
+            dragMeasurement = {quick = 0, full = 0, buttons = 0, retriggers = 0}
+        end
+    end
+
+    function module.cancelDragMeasurement()
+        dragMeasurement = nil
+    end
+
+    function module.finishDragMeasurement()
+        local result = dragMeasurement
+        dragMeasurement = nil
+        if result then
+            print(string.format(
+                "Simple Pianoroll drag: %d quick redraws, %d full refreshes, %d new note buttons, %d new retrigger segments",
+                result.quick, result.full, result.buttons, result.retriggers
+            ))
+        end
+    end
+
     local function createNoteButton(views, properties, isRetrigger)
         nextViewId = nextViewId + 1
         local id = "note_" .. nextViewId
         properties.id = id
         local button = dialog.vb:button(properties)
+        if dragMeasurement then
+            local counter = isRetrigger and "retriggers" or "buttons"
+            dragMeasurement[counter] = dragMeasurement[counter] + 1
+        end
         notesByViewId[id] = {views = views, button = button, isRetrigger = isRetrigger}
         table.insert(module.noteButtons, button)
         dialog.vbw.pianorollColumns:add_child(button)
@@ -225,36 +264,34 @@ return function(modules)
                     end
                 end
 
-                --fill noteOnStep not just note start, also the full length
-                if noteOnStepIndex then
-                    n = current_note_len - 1
-                    --when cut value is set, then change note length to 1
+                -- Track the note across its full duration, except muted and cut notes.
+                if current_note_vel > 0 then
+                    local lastStep = noteOnStepIndex + current_note_len - 1
                     if (l_song_st.volume_column_visible and current_note_vel >= 192 and current_note_vel <= 207) or
-                        (l_song_st.panning_column_visible and current_note_pan >= 192 and current_note_pan <= 207)
-                    then
-                        n = 0
+                        (l_song_st.panning_column_visible and current_note_pan >= 192 and current_note_pan <= 207) then
+                        lastStep = noteOnStepIndex
                     end
-                    for i = 0, n do
-                        --only when velocity is not 0 (muted)
-                        if current_note_vel > 0 then
-                            if module.noteOnStep[noteOnStepIndex + i] == nil then
-                                module.noteOnStep[noteOnStepIndex + i] = {}
-                            end
-                            l_table_insert(module.noteOnStep[noteOnStepIndex + i], {
-                                index = current_note_index,
-                                data = module.noteData[current_note_index],
-                                step = current_note_step,
-                                row = current_note_rowIndex,
-                                note = current_note,
-                                len = current_note_len - i,
-                                vel = current_note_vel,
-                                ins = current_note_ins
-                            })
-                            if not isPlaying and timeline.lastStepOn == noteOnStepIndex + i then
-                                isPlaying = true
-                            end
+                    local entry = {
+                        index = current_note_index,
+                        data = module.noteData[current_note_index],
+                        firstStep = noteOnStepIndex,
+                        lastStep = lastStep,
+                        row = current_note_rowIndex,
+                        note = current_note,
+                        vel = current_note_vel,
+                        ins = current_note_ins,
+                    }
+                    playbackEntries[current_note_index] = entry
+                    for step = noteOnStepIndex, lastStep do
+                        local notes = module.noteOnStep[step]
+                        if not notes then
+                            notes = {}
+                            module.noteOnStep[step] = notes
                         end
+                        notes[current_note_index] = entry
                     end
+                    isPlaying = timeline.lastStepOn ~= nil and
+                        timeline.lastStepOn >= noteOnStepIndex and timeline.lastStepOn <= lastStep
                 end
 
                 --only process notes on steps and visibility, when there is a valid row
@@ -433,8 +470,9 @@ return function(modules)
         end
     end
 
-    -- Redraw moved notes immediately while a full refresh is pending.
+    -- Redraw moved notes in place during the gesture.
     function module.redrawNotes(notes)
+        if dragMeasurement then dragMeasurement.quick = dragMeasurement.quick + 1 end
         local views = dialog.vbw
         local lines = host.song.selected_pattern_track.lines
         local renderNotes, reusableViews = {}, {}
@@ -448,6 +486,7 @@ return function(modules)
                 noteViews = nil
             end
             if module.noteData[oldKey] == note then
+                removePlaybackEntry(oldKey)
                 module.noteData[oldKey] = nil
             end
 
@@ -475,7 +514,6 @@ return function(modules)
             module.drawNotesToGrid(renderNotes, reusableViews)
         end
         views.pianorollColumns.visible = true
-        session.refreshStates.refreshPianoRollNeeded = true
     end
 
     --switch to current selected ghost if possible
@@ -615,6 +653,7 @@ return function(modules)
         module.clearNoteButtons()
         module.noteData = {}
         module.noteOnStep = {}
+        playbackEntries = {}
         session.takePatternLineChanges()
         session.refreshStates.refreshPianoRollNeeded = false
     end
@@ -624,6 +663,7 @@ return function(modules)
             module.showLockedTrack(host.song.selected_track)
             return
         end
+        if dragMeasurement then dragMeasurement.full = dragMeasurement.full + 1 end
         if dialog.vbw.locked_track_label.visible then
             dialog.vbw.locked_track_label.visible = false
             dialog.vbw.se.visible = true
@@ -661,6 +701,7 @@ return function(modules)
 
         --reset vars
         module.noteOnStep = {}
+        playbackEntries = {}
         module.noteData = {}
 
         if not quickRefresh then

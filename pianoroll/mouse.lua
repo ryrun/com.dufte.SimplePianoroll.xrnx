@@ -491,13 +491,19 @@ return function(modules)
             event.button_flags["right"] = false
         end
 
+        local buttonReleased = event.type == "up" and (event.button == "left" or event.button == "right" or event.button == "middle")
+        if buttonReleased then
+            grid.finishDragMeasurement()
+            session.finishNoteDrag()
+        end
+
         --stop preview notes when mouse button is released in notemode
-        if module.xypadpos.notemode and event.type == "up" and (event.button == "left" or event.button == "right" or event.button == "middle") then
+        if module.xypadpos.notemode and buttonReleased then
             previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
         end
 
         --when in dragmode reset
-        if module.xypadpos.dragging and event.type == "up" and (event.button == "left" or event.button == "right" or event.button == "middle") then
+        if module.xypadpos.dragging and buttonReleased then
             module.xypadpos.dragging = false
             module.xypadpos.wasnewnote = false
             dialog.vbw["canvas_selection"].visible = false
@@ -690,9 +696,8 @@ return function(modules)
                                 end
                             end
                             if v ~= 0 then
-                                session.refreshStates.blockLineModifier = true
                                 quickRefresh = true
-                                if editor.changeSizeSelectedNotesByMicroSteps(v) then
+                                if session.editDraggedNotes(editor.changeSizeSelectedNotesByMicroSteps, v) then
                                     module.xypadpos.scaling = true
                                     module.xypadpos.resetscale = false
                                 end
@@ -730,9 +735,8 @@ return function(modules)
                         if input.modifier.keyAlt and controls.isDelayColumnActive(host.song, true) then
                             local v = math.floor((val_x - module.xypadpos.x) * 0x100)
                             if v ~= 0 then
-                                session.refreshStates.blockLineModifier = true
                                 quickRefresh = true
-                                v = editor.moveSelectedNotesByMicroSteps(v, input.modifier.keyShift)
+                                v = session.editDraggedNotes(editor.moveSelectedNotesByMicroSteps, v, input.modifier.keyShift)
                                 if v ~= false then
                                     module.xypadpos.x = module.xypadpos.x + (v / 0x100)
                                 end
@@ -754,9 +758,8 @@ return function(modules)
                                     module.xypadpos.duplicate = false
                                 end
                                 for d = geometry.snapDown(math.abs(module.xypadpos.x - math.floor(val_x)), minGridStep), 1, -1 do
-                                    session.refreshStates.blockLineModifier = true
                                     quickRefresh = true
-                                    if editor.moveSelectedNotes(-d) then
+                                    if session.editDraggedNotes(editor.moveSelectedNotes, -d) then
                                         module.xypadpos.x = module.xypadpos.x - d
                                         break
                                     end
@@ -776,9 +779,8 @@ return function(modules)
                                     module.xypadpos.duplicate = false
                                 end
                                 for d = geometry.snapDown(math.abs(module.xypadpos.x - math.floor(val_x)), minGridStep), 1, -1 do
-                                    session.refreshStates.blockLineModifier = true
                                     quickRefresh = true
-                                    if editor.moveSelectedNotes(d) then
+                                    if session.editDraggedNotes(editor.moveSelectedNotes, d) then
                                         module.xypadpos.x = module.xypadpos.x + d
                                         break
                                     end
@@ -801,9 +803,8 @@ return function(modules)
                             end
                             previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
                             for d = math.abs(math.floor(module.xypadpos.y) - math.floor(val_y + 0.1)), 1, -1 do
-                                session.refreshStates.blockLineModifier = true
                                 quickRefresh = true
-                                if editor.transposeSelectedNotes(-d, nil, true) then
+                                if session.editDraggedNotes(editor.transposeSelectedNotes, -d, nil, true) then
                                     module.xypadpos.y = math.floor(module.xypadpos.y) - d
                                     break
                                 end
@@ -824,9 +825,8 @@ return function(modules)
                             end
                             previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
                             for d = math.abs(math.floor(module.xypadpos.y) - math.floor(val_y - 0.1)), 1, -1 do
-                                session.refreshStates.blockLineModifier = true
                                 quickRefresh = true
-                                if editor.transposeSelectedNotes(d, nil, true) then
+                                if session.editDraggedNotes(editor.transposeSelectedNotes, d, nil, true) then
                                     module.xypadpos.y = math.floor(module.xypadpos.y) + d
                                     break
                                 end
@@ -931,6 +931,7 @@ return function(modules)
             end
         end
         module.updateCursor()
+        if quickRefresh and #selection.noteSelection > 0 then grid.startDragMeasurement() end
         if forceFullRefresh then
             session.refreshStates.blockLineModifier = false
             grid.fillPianoRoll()

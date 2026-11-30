@@ -40,6 +40,40 @@ return function(modules)
         end
     end
 
+    local dragRefreshPending = false
+
+    function module.editDraggedNotes(edit, ...)
+        local refreshPending = module.refreshStates.refreshPianoRollNeeded
+        local ok, result = pcall(edit, ...)
+        dragRefreshPending = true
+        if not ok then
+            module.finishNoteDrag()
+            error(result, 0)
+        end
+        -- Renoise notifies synchronously while the editor writes the pattern.
+        -- Keep refreshes already requested by work outside this drag event.
+        module.refreshStates.refreshPianoRollNeeded = refreshPending
+        return result
+    end
+
+    function module.finishNoteDrag()
+        if dragRefreshPending then
+            dragRefreshPending = false
+            module.refreshStates.refreshPianoRollNeeded = true
+            if editor.afterEditProcessTime ~= nil then
+                editor.afterEditProcessTime = -math.huge
+            end
+        end
+    end
+
+    local function cancelNoteDrag()
+        if dragRefreshPending then
+            dragRefreshPending = false
+            editor.afterEditProcessTime = nil
+        end
+        grid.cancelDragMeasurement()
+    end
+
     local dirtyPatternLines = {}
 
     function module.takePatternLineChanges()
@@ -151,6 +185,7 @@ return function(modules)
 
     --on each new song, reset piano roll and setup locals
     local function appNewDoc()
+        cancelNoteDrag()
         --close window, when a new song was opened
         if dialog.windowObj and dialog.windowObj.visible then
             dialog.windowObj:close()
@@ -186,6 +221,7 @@ return function(modules)
         observeInstruments(host.song.instruments)
         host.song.selected_pattern_track_observable:add_notifier(obsPianoRefresh)
         host.song.selected_pattern_observable:add_notifier(function()
+            cancelNoteDrag()
             obsPianoRefresh()
             if not host.song.selected_pattern:has_line_notifier(lineNotifier) then
                 host.song.selected_pattern:add_line_notifier(lineNotifier)
@@ -204,6 +240,7 @@ return function(modules)
             host.song.selected_pattern.number_of_lines_observable:add_notifier(numberOfLinesNotifier)
         end
         host.song.selected_track_observable:add_notifier(function()
+            cancelNoteDrag()
             obsPianoRefresh()
             if not host.canEditNotes() then
                 suspendNoteEditing()
@@ -316,7 +353,7 @@ return function(modules)
                 module.refreshStates.refreshPianoRollNeeded = true
             end
             --process after edit features
-            if editor.afterEditProcessTime ~= nil and editor.afterEditProcessTime < now - 0.1 then
+            if not dragRefreshPending and editor.afterEditProcessTime ~= nil and editor.afterEditProcessTime < now - 0.1 then
                 editor.afterEditProcess()
             end
             --refresh control, when needed
@@ -397,6 +434,7 @@ return function(modules)
                 auxiliaryUi.dialogVars.preferencesWasShown = false
             end
         else
+            cancelNoteDrag()
             --set follow player back
             if module.wasFollowPlayer ~= nil then
                 host.song.transport.follow_player = module.wasFollowPlayer
@@ -430,6 +468,7 @@ return function(modules)
 
         --only create pianoroll grid, when window is not created and not visible
         if not dialog.windowObj or not dialog.windowObj.visible then
+            cancelNoteDrag()
             timeline.lastStepOn = nil
             --reset lowest / highest note for center view
             grid.lowestNote = nil

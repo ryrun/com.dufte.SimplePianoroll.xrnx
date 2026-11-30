@@ -65,7 +65,7 @@ local dialog = {restoreFocus = function() end}
 dialog.windowObj = {visible = true, close = function() end}
 local modules = {
     session = {}, host = {}, dialog = dialog, editor = {}, controls = {},
-    grid = {}, preview = {}, timeline = {}, selection = {resetPatternSnapshot = function() end}, geometry = {},
+    grid = {cancelDragMeasurement = function() end}, preview = {}, timeline = {}, selection = {resetPatternSnapshot = function() end}, geometry = {},
     actions = {}, input = {}, mouse = {}, histogram = {}, toolbar = {}, toolPanel = {},
     auxiliaryUi = {dialogVars = {}}, colors = {colorDefault = {}, colorStepOn = {}},
     settings = {
@@ -257,4 +257,25 @@ dialog.setNoteControlsEnabled(true)
 assert(views.mode_pen.active and undo.active)
 undo.notifier()
 assert(undoCalls == 1)
+
+local states = modules.session.refreshStates
+states.refreshPianoRollNeeded = false
+assert(modules.session.editDraggedNotes(function()
+    lines:notify({pattern = 1, track = 1, line = 8})
+    states.refreshPianoRollNeeded = true
+    return "edited"
+end) == "edited")
+assert(not states.refreshPianoRollNeeded, "An in-place drag update defers the rebuild")
+assert(modules.session.takePatternLineChanges()[8])
+lines:notify({pattern = 1, track = 1, line = 9})
+assert(states.refreshPianoRollNeeded, "An external edit still schedules a rebuild during a drag")
+modules.session.editDraggedNotes(function() end)
+assert(states.refreshPianoRollNeeded, "Drag edits preserve a previously requested rebuild")
+states.refreshPianoRollNeeded = false
+modules.editor.afterEditProcessTime = 0
+modules.session.finishNoteDrag()
+assert(states.refreshPianoRollNeeded and modules.editor.afterEditProcessTime == -math.huge)
+states.refreshPianoRollNeeded = false
+modules.session.finishNoteDrag()
+assert(not states.refreshPianoRollNeeded, "Each release requests at most one final rebuild")
 renoise = savedRenoise

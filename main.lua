@@ -42,7 +42,8 @@ for _, entry in ipairs(initializers) do
 end
 
 local buildInfo = modules.host.manifest:property("BuildInfo").value
-_AUTO_RELOAD_DEBUG = (buildInfo == "Dev" or buildInfo:match("^Dev · ") ~= nil) or nil
+modules.host.isDevelopmentBuild = buildInfo == "Dev" or buildInfo:match("^Dev · ") ~= nil
+_AUTO_RELOAD_DEBUG = modules.host.isDevelopmentBuild or nil
 
 modules.commands.registerCommands()
 modules.extraTools.registerExtraTools()

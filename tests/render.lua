@@ -21,7 +21,7 @@ local function testRedraw()
         settings = {preferences={gridXZoom={value=1},minSizeOfNoteButton={value=6}}},
         colors = {setNoteColor = function() end},
         dialog={vb=viewBuilder,vbw=views}, timeline={lastStepOn=2}, session={refreshStates={}},
-        grid={}, selection={},
+        grid={}, selection={}, pattern={}, scale={}, controls={},
     }
     require("pianoroll.selection")(modules)
     require("pianoroll.ui.grid")(modules)
@@ -65,6 +65,11 @@ local function testRedraw()
     local allocated = #rendered
     local oldX = button.origin.x
     local oldWidth = button.size.width
+    local reports = {}
+    local originalPrint = print
+    print = function(report) reports[#reports + 1] = report end
+    modules.host.isDevelopmentBuild = true
+    grid.startDragMeasurement()
     for step = 4, 6 do
         note = selected()
         note.step, note.line, note.column = step, step + 1, 2
@@ -76,7 +81,17 @@ local function testRedraw()
         assert(grid.findNoteByButtonId(retrigger.id) == selected())
         assert(grid.getNoteButtons(selected().idx) == button)
         assert(#rendered == allocated)
+        local playback = assert(grid.noteOnStep[step + 3])
+        assert(playback[selected().idx].data == selected())
+        for _, entries in pairs(grid.noteOnStep) do
+            for key, entry in pairs(entries) do
+                assert(grid.noteData[key] == entry.data)
+            end
+        end
     end
+    grid.finishDragMeasurement()
+    grid.finishDragMeasurement()
+    assert(#reports == 1 and reports[1]:find("3 quick redraws, 0 full refreshes, 0 new note buttons, 0 new retrigger segments", 1, true))
     assert(grid.findNoteAt(1, 13, 1) == nil)
     assert(button.origin.x > oldX and button.size.width > oldWidth)
     assert(retrigger.origin.x > button.origin.x)
@@ -98,13 +113,32 @@ local function testRedraw()
     grid.redrawNotes(modules.selection.noteSelection)
     assert(button.visible and grid.findNoteByButtonId(button.id) == selected())
     assert(#rendered == allocated + 2)
-    assert(modules.session.refreshStates.refreshPianoRollNeeded)
+    assert(not modules.session.refreshStates.refreshPianoRollNeeded)
 
-    grid.clearNoteButtons()
-    assert(removed[button] and removed[retrigger] and next(removed))
-    assert(views[button.id] == nil and grid.findNoteByButtonId(button.id) == nil)
-    grid.drawNotesToGrid(notes)
+    modules.host.canEditNotes = function() return true end
+    modules.host.song.selected_pattern = {number_of_lines = 12}
+    modules.settings.preferences.setLastEditedTrackAsGhost = {value = false}
+    modules.session.takePatternLineChanges = function() return {} end
+    modules.pattern.readPatternNotes = function() return notes, #notes, {}, 0 end
+    modules.dialog.setScrollbarMax = function() end
+    modules.geometry.noteOffset = 0
+    views.locked_track_label, views.pianoKeys, views.canvas = {}, {}, {height = 540}
+    grid.startDragMeasurement()
+    grid.fillPianoRoll(true)
+    grid.finishDragMeasurement()
+    assert(#reports == 2 and reports[2]:find("0 quick redraws, 1 full refreshes, 5 new note buttons, 3 new retrigger segments", 1, true))
+    assert(removed[button] and removed[retrigger])
     assert(grid.getNoteButtons("1_13_1") ~= button)
+
+    grid.startDragMeasurement()
+    grid.cancelDragMeasurement()
+    grid.finishDragMeasurement()
+    modules.host.isDevelopmentBuild = false
+    grid.startDragMeasurement()
+    grid.fillPianoRoll(true)
+    grid.finishDragMeasurement()
+    print = originalPrint
+    assert(#reports == 2)
 end
 
 testRedraw()

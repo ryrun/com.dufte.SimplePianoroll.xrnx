@@ -199,7 +199,7 @@ return function(modules)
         module.notesOnStep = {}
         local notes = grid.noteOnStep[step]
         if notes then
-            for _, note in ipairs(notes) do
+            for _, note in pairs(notes) do
                 if grid.noteData[note.index] == note.data then
                     local button = grid.getNoteButtons(note.index)
                     n = n + 1
