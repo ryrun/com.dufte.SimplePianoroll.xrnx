@@ -7,8 +7,15 @@ endif
 
 install:
 	@echo "Installing Simple Pianoroll to $(TARGET_DIR)"
-	mkdir -p "$(patsubst ~/%,$(HOME)/%,$(TARGET_DIR))"
-	cp -R main.lua manifest.xml pianoroll "$(patsubst ~/%,$(HOME)/%,$(TARGET_DIR))"
+	@set -eu; \
+	target="$(patsubst ~/%,$(HOME)/%,$(TARGET_DIR))"; \
+	mkdir -p "$$target"; \
+	installed_at="$$(date -u '+%Y-%m-%d %H:%M:%S UTC')"; \
+	manifest="$$(mktemp "$$target/manifest.xml.XXXXXX")"; \
+	trap 'rm -f "$$manifest"' EXIT; \
+	sed "s|<BuildInfo>Dev</BuildInfo>|<BuildInfo>Dev · Installed: $$installed_at</BuildInfo>|" manifest.xml > "$$manifest"; \
+	cp -R main.lua pianoroll "$$target"; \
+	mv "$$manifest" "$$target/manifest.xml"
 
 package:
 	@set -eu; \
