@@ -579,8 +579,12 @@ return function(modules)
                     local keepScale = (module.modifier.keyControl or module.modifier.keyRControl)
                         and not (module.modifier.keyShift or module.modifier.keyRShift)
                     local folded = geometry.foldedRows()
+                    local foldMode
+                    if folded then
+                        foldMode = (math.abs(transpose) == 1 and not keepScale) and "rows" or "interval"
+                    end
                     local anchor = selection.noteSelection[mouse.xypadpos.selection_key] or selection.noteSelection[1]
-                    if editor.transposeSelectedNotes(transpose, keepScale, nil, folded) and folded then
+                    if editor.transposeSelectedNotes(transpose, keepScale, nil, foldMode) and folded then
                         grid.revealNotePitch(anchor.note)
                     end
                     keyInfoText = "Transpose selected notes"

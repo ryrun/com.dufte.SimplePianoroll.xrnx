@@ -338,13 +338,18 @@ return function(modules)
     end
 
     --transpose each selected notes
-    function module.transposeSelectedNotes(transpose, keepscale, nopreview, useFoldRows)
+    function module.transposeSelectedNotes(transpose, keepscale, nopreview, foldMode)
         local lineValues = host.noteTarget().sequence.lines
         local destinations
-        if useFoldRows then
+        if foldMode then
             destinations = {}
             for _, note in ipairs(selectionModule.noteSelection) do
-                local pitch = geometry.foldedTransposeTarget(note.note, transpose, keepscale and scale.noteInScale)
+                local pitch
+                if foldMode == "rows" then
+                    pitch = geometry.shiftFoldedPitch(note.note, transpose)
+                else
+                    pitch = geometry.foldedTransposeTarget(note.note, transpose, keepscale and scale.noteInScale)
+                end
                 if pitch == nil then return false end
                 destinations[note] = pitch
             end

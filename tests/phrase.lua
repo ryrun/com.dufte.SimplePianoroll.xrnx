@@ -486,7 +486,7 @@ assert(phrase:line(4):note_column(1).note_value == 61)
 assert(#modules.selection.noteSelection == 1)
 mouseEvent("up", 50, 64)
 
--- A folded drag moves the grabbed note to the target row and keeps the selected interval.
+-- A folded drag moves each selected note by the same number of folded rows.
 phrase = sequence(8)
 context.phrase = phrase
 assert(geometry.setFoldClasses({[0] = true, [4] = true}))
@@ -503,28 +503,30 @@ assert(key("f2"))
 mouseEvent("down", 19, 75, {{id = "first"}})
 mouseEvent("drag", 19, 75)
 mouseEvent("drag", 19, 65)
-mouseEvent("up", 19, 65)
-assert(phrase:line(2):note_column(1).note_value == 64 and phrase:line(5):note_column(1).note_value == 68)
-assert(geometry.setFoldClasses({[0] = true, [4] = true, [8] = true}))
+assert(phrase:line(2):note_column(1).note_value == 64 and phrase:line(5):note_column(1).note_value == 72)
+mouseEvent("drag", 19, 55)
+assert(phrase:line(2):note_column(1).note_value == 72 and phrase:line(5):note_column(1).note_value == 76)
+mouseEvent("drag", 19, 75)
+mouseEvent("up", 19, 75)
+assert(phrase:line(2):note_column(1).note_value == 60 and phrase:line(5):note_column(1).note_value == 64)
 local revealedPitch
 modules.grid.revealNotePitch = function(pitch) revealedPitch = pitch end
 assert(key("up"))
-assert(phrase:line(2):note_column(1).note_value == 68 and phrase:line(5):note_column(1).note_value == 72)
-assert(revealedPitch == 68)
+assert(phrase:line(2):note_column(1).note_value == 64 and phrase:line(5):note_column(1).note_value == 72)
+assert(revealedPitch == 64)
 assert(key("down"))
-assert(phrase:line(2):note_column(1).note_value == 64 and phrase:line(5):note_column(1).note_value == 68)
+assert(phrase:line(2):note_column(1).note_value == 60 and phrase:line(5):note_column(1).note_value == 64)
 assert(key("up", "shift") and key("up", "shift", "released"))
-assert(phrase:line(2):note_column(1).note_value == 76 and phrase:line(5):note_column(1).note_value == 80)
+assert(phrase:line(2):note_column(1).note_value == 72 and phrase:line(5):note_column(1).note_value == 76)
 
-foldedE.note = 116
+foldedE.note = 112
 phrase:line(5):note_column(1).note_value = foldedE.note
 revealedPitch = nil
 assert(key("up"))
-assert(phrase:line(2):note_column(1).note_value == 76 and phrase:line(5):note_column(1).note_value == 116)
+assert(phrase:line(2):note_column(1).note_value == 72 and phrase:line(5):note_column(1).note_value == 112)
 assert(revealedPitch == nil)
 
 -- A short folded keyboard starts at the top and the blank rows cannot receive notes.
-assert(geometry.setFoldClasses({[0] = true, [4] = true}))
 geometry.gridHeight, geometry.noteOffset = 24, 0
 views.pianorollColumns.height = 240
 assert(key("f1"))

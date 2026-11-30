@@ -12,6 +12,11 @@ return function(modules)
         return foldedPitches ~= nil
     end
 
+    function module.shiftFoldedPitch(pitch, rows)
+        local index = foldedIndices[pitch]
+        if index then return foldedPitches[index + rows + 1] end
+    end
+
     function module.foldedTransposeTarget(pitch, semitones, acceptsPitch)
         local direction = semitones > 0 and 1 or -1
         local limit = semitones > 0 and pitchCount - 1 or 0

@@ -515,21 +515,8 @@ return function(modules)
     end
 
     local function transposeDraggedNotes(rowDelta)
-        if not geometry.foldedRows() then
-            return session.editDraggedNotes(editor.transposeSelectedNotes, rowDelta, nil, true)
-        end
-        local state = module.xypadpos
-        local anchor = grid.noteData[state.idx] or selection.noteSelection[state.selection_key] or selection.noteSelection[1]
-        if not anchor then return false end
-        local anchorRow = geometry.noteValue2GridRowOffset(anchor.note, true)
-        if not anchorRow then return false end
-        local pitch = geometry.gridOffset2NoteValue(anchorRow + rowDelta)
-        if pitch == nil then return false end
-        local semitones = pitch - anchor.note
-        for _, note in ipairs(selection.noteSelection) do
-            if note.note + semitones < 0 or note.note + semitones >= 120 then return false end
-        end
-        return session.editDraggedNotes(editor.transposeSelectedNotes, semitones, nil, true)
+        local foldMode = geometry.foldedRows() and "rows" or nil
+        return session.editDraggedNotes(editor.transposeSelectedNotes, rowDelta, nil, true, foldMode)
     end
 
     local function duplicateForDrag()
