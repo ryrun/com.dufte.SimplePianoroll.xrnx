@@ -482,14 +482,25 @@ Can also be used to enable anti aliasing in all samples.
 
 ## Renoise Lua API wishlist
 
-- **Phrase preview position and state.** Expose the active instrument and phrase,
-  the current playback line, and whether the preview is playing. This would let
-  tools draw a cursor that follows Renoise through loops, shuffle, and tempo changes.
+- **Start, stop, and track preview for a specific phrase.** Let tools preview a
+  phrase by instrument and phrase index without changing the instrument's
+  playback mode or program. Expose which phrase is playing and its current line
+  so the cursor can follow loops, shuffle, and tempo changes.
 - **Preview an instrument note with phrase playback bypassed for that trigger.**
   Add a per-call option to `trigger_instrument_note_on`.
   To audition a single note in Phrase mode today, the tool briefly sets the
   instrument's phrase playback to Off and then restores its original settings.
   [Renoise Song API](https://renoise.github.io/xrnx/API/renoise/renoise.Song.html#trigger_instrument_note_on)
+- **Read the Instrument Box multi-selection.** Expose the selected instrument
+  indices. The global pitch tool currently infers a range from neighboring
+  occupied slots and could transpose instruments outside the selection.
+  [Renoise Song API](https://renoise.github.io/xrnx/API/renoise/renoise.Song.html#selected_instrument_index)
+- **Update a custom dialog title.** Let tools change the title of an open dialog
+  so it can reflect the current pattern and track.
+  [Renoise Dialog API](https://renoise.github.io/xrnx/API/renoise/renoise.Dialog.html)
+- **Draw and measure text on a Canvas.** Support font size, color, and text
+  measurement so tools can center labels such as `MASTER TRACK`,
+  `SEND TRACK`, and `PHRASE SCRIPT` without drawing their own glyphs.
 
 ## Developer guide
 

@@ -133,6 +133,7 @@ return function(modules)
         local canEditNotes = host.canEditNotes()
         dialog.setNoteControlsEnabled(canEditNotes)
         local context = host.phraseContext
+        dialog.vbw.trackcolor.active = context ~= nil or canEditNotes
         if context then
             local views = dialog.vbw
             views.trackcolor.text = context.label

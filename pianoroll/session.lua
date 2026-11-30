@@ -685,8 +685,7 @@ return function(modules)
             --reset rebuild flag
             module.refreshStates.rebuildWindowDialog = false
             --show dialog
-            local label = host.phraseContext and host.phraseContext.label or host.songEditingLabel()
-            local title = "Simple Pianoroll v" .. host.manifest:property("Version").value .. " - " .. label
+            local title = "Simple Pianoroll v" .. host.manifest:property("Version").value
             dialog.windowObj = host.app:show_custom_dialog(title, dialog.windowContent,
                 function(_, key)
                     if not host.canEditNotes() then return key end

@@ -257,8 +257,8 @@ modules.host.app.show_custom_dialog = function(_, name, _, handler)
 end
 modules.session.main_function()
 assert(dialog.windowObj.visible and modules.grid.lockedTrackText == "MASTER TRACK")
-assert(title == "Simple Pianoroll vtest - Pattern 00 - MASTER TRACK")
-assert(views.trackcolor.text == "Pattern 00 - MASTER TRACK")
+assert(title == "Simple Pianoroll vtest")
+assert(views.trackcolor.text == "Pattern 00 - MASTER TRACK" and not views.trackcolor.active)
 song.selected_pattern_index = 13
 song.selected_pattern_index_observable:notify()
 tool.app_idle_observable:notify()
@@ -353,11 +353,12 @@ defaults.gridStepSizeW, defaults.gridStepSizeH = 16, 15
 preferences.gridSpacing, preferences.gridHeight = {value = 4}, {value = 24}
 
 modules.session.openPhrase()
-assert(dialogs == 1 and title == "Simple Pianoroll vtest - Synth - Bass")
+assert(dialogs == 1 and title == "Simple Pianoroll vtest")
 local target = assert(modules.host.noteTarget())
 assert(target.sequence == phraseA and target.lpb == 7 and target.numberOfLines == 23)
 require("pianoroll.pattern")(modules)
 refreshNoteControls()
+assert(views.trackcolor.text == "Synth - Bass" and views.trackcolor.active)
 assert(views.trackcolor.width == modules.geometry.pianoKeyWidth + dialog.noteSlider.width)
 assert(not views.ins.active and views.playbutton.active)
 for _, tooltip in ipairs({
@@ -521,13 +522,14 @@ assert(states.refreshPianoRollNeeded and modules.session.takePatternLineChanges(
 
 phraseB.playback_mode = renoise.InstrumentPhrase.PLAY_SCRIPT
 modules.session.openPhrase()
-assert(dialogs == 2 and title == "Simple Pianoroll vtest - Synth - Lead")
+assert(dialogs == 2 and title == "Simple Pianoroll vtest")
 assert(phraseALines.count == 0 and phraseBLines.count == 1)
 assert(not modules.host.canEditNotes() and modules.host.noteTarget() == nil)
 for row = 1, modules.geometry.gridHeight do views["k" .. row] = views["k" .. row] or {} end
 modules.grid.showLockedTrack(song.selected_track)
 assert(modules.grid.lockedTrackText == "PHRASE SCRIPT")
 refreshNoteControls()
+assert(views.trackcolor.active)
 assert(not views.ins.active and not views.mode_pen.active and views.playbutton.active)
 assert(not views.note_vel.active and not views.note_pan.active and not views.note_dly.active)
 assert(not undo.active and not views.arp_mode.active and not views.arp_notelen.active)
@@ -555,7 +557,7 @@ assert(dialog.windowObj.visible and modules.host.isPhraseMode() and not modules.
 assert(modules.host.noteTarget() == nil and phraseBLines.count == 0)
 modules.session.main_function()
 assert(dialogs == 3 and not modules.host.isPhraseMode())
-assert(title == "Simple Pianoroll vtest - Pattern 00 - MASTER TRACK")
+assert(title == "Simple Pianoroll vtest")
 assert(modules.host.noteTarget().sequence == song.selected_pattern_track)
 
 -- Reopening with cached views fits the new pattern before laying out the timeline.

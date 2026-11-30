@@ -703,16 +703,18 @@ return function(modules)
                                 spacing = -1,
                                 module.vb:row {
                                     margin = -1,
-                                    module.noteControl("button", {
+                                    module.vb:button {
                                         id = "trackcolor",
                                         height = (gridStepSizeH * 2) + 3,
                                         color = { 44, 77, 66 },
                                         active = true,
                                         width = geometry.pianoKeyWidth + module.noteSlider.width,
                                         notifier = function()
-                                            grid.switchGhostTrack()
+                                            if not host.isPhraseMode() and host.canEditNotes() then
+                                                grid.switchGhostTrack()
+                                            end
                                         end
-                                    })
+                                    }
                                 },
                                 module.vb:row {
                                     spacing = -1,
