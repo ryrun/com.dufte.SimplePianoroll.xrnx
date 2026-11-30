@@ -40,10 +40,20 @@ return function(modules)
         end
     end
 
+    local dirtyPatternLines = {}
+
+    function module.takePatternLineChanges()
+        local changes = dirtyPatternLines
+        dirtyPatternLines = {}
+        return changes
+    end
+
     --refresh notifier for observers
     local function obsPianoRefresh()
         --clear note selection
         selection.noteSelection = {}
+        selection.resetPatternSnapshot()
+        dirtyPatternLines = {}
         --set refresh flags
         module.refreshStates.refreshPianoRollNeeded = true
     end
@@ -83,7 +93,10 @@ return function(modules)
     end
 
     --will be called when something in the pattern will be changed
-    local function lineNotifier()
+    local function lineNotifier(pos)
+        if pos.pattern == host.song.selected_pattern_index and pos.track == host.song.selected_track_index then
+            dirtyPatternLines[pos.line] = true
+        end
         --when global flag is set, then piano roll refresh on specific events will be blocked
         if not module.refreshStates.blockLineModifier then
             module.refreshStates.refreshPianoRollNeeded = true
@@ -149,6 +162,7 @@ return function(modules)
         observeInstruments(host.song.instruments)
         host.song.selected_pattern_track_observable:add_notifier(obsPianoRefresh)
         host.song.selected_pattern_observable:add_notifier(function()
+            obsPianoRefresh()
             if not host.song.selected_pattern:has_line_notifier(lineNotifier) then
                 host.song.selected_pattern:add_line_notifier(lineNotifier)
             end
@@ -166,6 +180,7 @@ return function(modules)
             host.song.selected_pattern.number_of_lines_observable:add_notifier(numberOfLinesNotifier)
         end
         host.song.selected_track_observable:add_notifier(function()
+            obsPianoRefresh()
             if host.song.selected_track.type ~= renoise.Track.TRACK_TYPE_SEQUENCER and dialog.windowObj and dialog.windowObj.visible then
                 controls.badTrackError()
             end

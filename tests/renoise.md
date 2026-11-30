@@ -16,7 +16,10 @@ sequencer tracks.
   labels, clipping, segment positions, and selection highlighting.
 - With the Piano Roll open, edit and delete notes directly in the Renoise
   Pattern Editor. Undo and redo there and check that the raster reflects the
-  live pattern. Check the Piano Roll’s own Undo and Redo buttons separately.
+  live pattern. Move a selected note to another column in the same row and
+  verify that an unambiguous match stays selected. Check that deleting or
+  replacing a note drops only that note from the selection. Check the Piano
+  Roll’s own Undo and Redo buttons separately.
 - Open the histogram from both entry points. For volume, pan, delay, and
   pitch, check preview, Chaos, Reset, Apply, and Undo. Preview and Reset
   leave the underlying pattern alone. Apply writes the displayed changes.

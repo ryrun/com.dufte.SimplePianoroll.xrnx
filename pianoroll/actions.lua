@@ -42,16 +42,10 @@ return function(modules)
             return grid.fillPianoRoll()
         elseif action == "undo" then
             host.song:undo()
-            --after undo selection could be messed up, so deselect all
-            if #selection.noteSelection > 0 then
-                selection.updateNoteSelection(nil, true)
-            end
+            session.refreshStates.refreshPianoRollNeeded = true
         elseif action == "redo" then
             host.song:redo()
-            --after redo selection could be messed up, so deselect all
-            if #selection.noteSelection > 0 then
-                selection.updateNoteSelection(nil, true)
-            end
+            session.refreshStates.refreshPianoRollNeeded = true
         elseif action == "delete" then
             if #selection.noteSelection > 0 then
                 controls.showStatus(#selection.noteSelection .. " notes deleted.")

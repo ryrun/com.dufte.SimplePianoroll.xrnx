@@ -38,3 +38,58 @@ grid.noteData[moved.idx] = moved
 grid.reindexNotes({inserted, moved})
 assert(grid.findNoteAt(2, 13, 1) == inserted)
 assert(grid.findNoteAt(2, 13, 2) == moved)
+
+local selection = modules.selection
+local function patternNote(line, column, pitch, velocity)
+    return {
+        line = line, column = column, note = pitch, len = 2,
+        ins = 0, vel = velocity, end_vel = 255, dly = 0, end_dly = 0, noteoff = true,
+    }
+end
+
+local same = patternNote(1, 1, 48, 64)
+local switched = patternNote(2, 1, 60, 64)
+local deleted = patternNote(3, 1, 62, 64)
+local replaced = patternNote(4, 1, 63, 64)
+local ambiguousBefore = patternNote(5, 1, 64, 64)
+local ambiguousAfter = patternNote(6, 1, 65, 64)
+local shiftedLine = patternNote(7, 1, 66, 64)
+local ownEdit = patternNote(9, 1, 67, 64)
+selection.noteSelection = {same, switched, deleted, replaced, ambiguousBefore, ambiguousAfter, shiftedLine, ownEdit}
+selection.syncPatternNotes({
+    same, switched, deleted, replaced, ambiguousBefore, patternNote(5, 2, 64, 64),
+    ambiguousAfter, shiftedLine, ownEdit,
+}, false)
+modules.mouse.xypadpos.selection_key = 8
+
+-- The snapshot remains independent when an editor operation mutates its note in-place.
+ownEdit.column = 2
+selection.syncPatternNotes({
+    patternNote(1, 1, 48, 64), patternNote(2, 2, 60, 64), patternNote(2, 1, 61, 64),
+    patternNote(4, 1, 63, 80), patternNote(5, 3, 64, 64), patternNote(6, 2, 65, 64),
+    patternNote(6, 3, 65, 64), patternNote(8, 1, 66, 64), patternNote(9, 2, 67, 64),
+}, true)
+assert(#selection.noteSelection == 3)
+assert(selection.noteSelection[1] == same)
+assert(selection.noteSelection[2] == switched and switched.column == 2)
+assert(selection.noteSelection[3] == ownEdit and ownEdit.column == 2)
+assert(modules.mouse.xypadpos.selection_key == 3)
+
+-- A matching newly occupied slot cannot also receive a second selection entry.
+selection.noteSelection = {switched, patternNote(2, 2, 60, 64)}
+selection.syncPatternNotes({patternNote(2, 2, 60, 64)}, true)
+assert(#selection.noteSelection == 1 and selection.noteSelection[1] == switched)
+
+-- Renoise's own undo/redo notifications use the same pending refresh as the tool buttons.
+modules.actions = {}
+local undoCalls, redoCalls = 0, 0
+modules.host.song.undo = function() undoCalls = undoCalls + 1 end
+modules.host.song.redo = function() redoCalls = redoCalls + 1 end
+require("pianoroll.actions")(modules)
+local states = modules.session.refreshStates
+for _, action in ipairs({"undo", "redo"}) do
+    states.refreshPianoRollNeeded = false
+    modules.actions.executeToolAction(action)
+    assert(states.refreshPianoRollNeeded and selection.noteSelection[1] == switched)
+end
+assert(undoCalls == 1 and redoCalls == 1)

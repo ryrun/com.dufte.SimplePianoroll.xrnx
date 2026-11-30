@@ -665,6 +665,9 @@ return function(modules)
             end
         end
 
+        local changedLines = session.takePatternLineChanges()
+        selection.syncPatternNotes(newNotes, next(changedLines) ~= nil)
+
         --add note buttons
         if newNotes_length > 0 then
             module.drawNotesToGrid(newNotes)

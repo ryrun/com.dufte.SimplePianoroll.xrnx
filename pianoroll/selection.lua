@@ -16,6 +16,88 @@ return function(modules)
 
     module.noteSelection = {}
 
+    local previousPatternNotes = {}
+
+    local function noteSignature(note)
+        return table.concat({
+            note.note, note.ins or 255, note.len, note.vel or 255, note.end_vel or 255,
+            note.pan or 255, note.dly or 0, note.end_dly or 0, note.noteoff and 1 or 0,
+        }, ":")
+    end
+
+    function module.resetPatternSnapshot()
+        previousPatternNotes = {}
+    end
+
+    function module.syncPatternNotes(notes, reconcile)
+        local current = {}
+        for _, note in ipairs(notes) do
+            local row = current[note.line]
+            if not row then
+                row = {}
+                current[note.line] = row
+            end
+            row[note.column] = {pitch = note.note, signature = noteSignature(note)}
+        end
+
+        if reconcile and #module.noteSelection > 0 then
+            local matches, pending, used = {}, {}, {}
+            local oldAnchor = mouse.xypadpos.selection_key
+            for index, note in ipairs(module.noteSelection) do
+                local oldRow = previousPatternNotes[note.line] or {}
+                local newRow = current[note.line] or {}
+                local signature = noteSignature(note)
+                local column = note.column
+                if not used[note.line] then
+                    used[note.line] = {}
+                end
+                -- An editor operation can already have updated the live selection's location or values.
+                local previous = oldRow[column]
+                local candidate = newRow[column]
+                local editorUpdated = not previous or previous.signature ~= signature
+                if candidate and not used[note.line][column] and
+                    (candidate.signature == signature or (editorUpdated and candidate.pitch == note.note)) then
+                    matches[index] = column
+                    used[note.line][column] = true
+                elseif not editorUpdated then
+                    pending[index] = signature
+                end
+            end
+
+            local kept = {}
+            local anchor
+            for index, note in ipairs(module.noteSelection) do
+                local column = matches[index]
+                local signature = pending[index]
+                if signature then
+                    local oldCount, newCount = 0, 0
+                    for _, value in pairs(previousPatternNotes[note.line]) do
+                        if value.signature == signature then oldCount = oldCount + 1 end
+                    end
+                    for candidate, value in pairs(current[note.line] or {}) do
+                        if value.signature == signature then
+                            newCount = newCount + 1
+                            column = candidate
+                        end
+                    end
+                    if oldCount ~= 1 or newCount ~= 1 or used[note.line][column] then
+                        column = nil
+                    else
+                        used[note.line][column] = true
+                    end
+                end
+                if column then
+                    note.column = column
+                    kept[#kept + 1] = note
+                    if index == oldAnchor then anchor = #kept end
+                end
+            end
+            module.noteSelection = kept
+            mouse.xypadpos.selection_key = anchor
+        end
+        previousPatternNotes = current
+    end
+
     --default sort functions
     module.sortFunc = {
         sortNoteLeftOneFirst = function(a, b)

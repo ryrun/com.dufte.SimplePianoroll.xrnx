@@ -40,6 +40,8 @@ local firstInstrument = instrument()
 local lines = observable()
 local song = {
     selected_track = trackA,
+    selected_pattern_index = 1,
+    selected_track_index = 1,
     selected_pattern = {
         number_of_lines = 64,
         number_of_lines_observable = observable(),
@@ -58,7 +60,7 @@ local dialog = {restoreFocus = function() end}
 dialog.windowObj = {visible = true, close = function() end}
 local modules = {
     session = {}, host = {tool = tool}, dialog = dialog, editor = {}, controls = {},
-    grid = {}, preview = {}, timeline = {}, selection = {}, geometry = {},
+    grid = {}, preview = {}, timeline = {}, selection = {resetPatternSnapshot = function() end}, geometry = {},
     settings = {
         preferences = {gridXZoom = {value = 1}, gridWidth = {value = 64}},
         defaultPreferences = {gridXZoomMin = 0.05, gridXZoomMax = 4},
@@ -108,4 +110,8 @@ refresh.refreshPianoRollNeeded = false
 assert(lines.count == 1)
 lines:notify({pattern = 1, track = 1, line = 8})
 assert(refresh.refreshPianoRollNeeded, "Line changes must request a piano roll refresh")
+assert(modules.session.takePatternLineChanges()[8])
+assert(next(modules.session.takePatternLineChanges()) == nil)
+lines:notify({pattern = 2, track = 1, line = 8})
+assert(next(modules.session.takePatternLineChanges()) == nil)
 renoise = savedRenoise
