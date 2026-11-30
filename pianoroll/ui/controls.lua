@@ -176,7 +176,7 @@ return function(modules)
             session.refreshStates.refreshControls = false
             return
         end
-        local label = host.songEditingLabel()
+        local label = track.name
         if not canEditNotes then
             dialog.vbw.trackcolor.text = label
             dialog.vbw.trackcolor.width = geometry.pianoKeyWidth + dialog.noteSlider.width

@@ -258,11 +258,11 @@ end
 modules.session.main_function()
 assert(dialog.windowObj.visible and modules.grid.lockedTrackText == "MASTER TRACK")
 assert(title == "Simple Pianoroll vtest")
-assert(views.trackcolor.text == "Pattern 00 - MASTER TRACK" and not views.trackcolor.active)
+assert(views.trackcolor.text == "MASTER TRACK" and not views.trackcolor.active)
 song.selected_pattern_index = 13
 song.selected_pattern_index_observable:notify()
 tool.app_idle_observable:notify()
-assert(views.trackcolor.text == "Pattern 12 - MASTER TRACK")
+assert(views.trackcolor.text == "MASTER TRACK")
 song.selected_pattern_index = 1
 song.selected_pattern_index_observable:notify()
 

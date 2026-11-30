@@ -31,11 +31,6 @@ return function(modules)
         return targets.forSong(song)
     end
 
-    function module.songEditingLabel()
-        local song = module.song
-        return string.format("Pattern %02d - %s", song.selected_pattern_index - 1, song.selected_track.name)
-    end
-
     function module.isPinnedPhraseSelected()
         local context = module.phraseContext
         return context and context.valid and context.song.selected_instrument_index == context.instrumentIndex

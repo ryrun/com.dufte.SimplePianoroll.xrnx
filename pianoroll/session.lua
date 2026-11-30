@@ -340,9 +340,6 @@ return function(modules)
         host.song.selected_pattern_track_observable:add_notifier(function()
             if not host.isPhraseMode() then obsPianoRefresh() end
         end)
-        host.song.selected_pattern_index_observable:add_notifier(function()
-            if not host.isPhraseMode() then module.refreshStates.refreshControls = true end
-        end)
         host.song.selected_pattern_observable:add_notifier(function()
             observeSelectedPattern()
             if host.isPhraseMode() then return end
