@@ -11,11 +11,6 @@ return function(modules)
     --colors
     module.colorDefault = { 0, 0, 0 }
 
-    --calculated colors
-    module.colorWhiteKey = {}
-
-    module.colorBlackKey = {}
-
     --temp table to backup colors
     module.defaultColor = {}
 
@@ -180,33 +175,6 @@ return function(modules)
         module.colorDelay = convertStringToColorValue(preferences.colorDelay.value, defaultPreferences.colorDelay)
         module.colorLoopSelection = convertStringToColorValue(preferences.colorLoopSelection.value,
             defaultPreferences.colorLoopSelection)
-        --prepare shading colors
-        module.colorWhiteKey = {
-            module.colorBaseGridColor,
-            module.shadeColor(module.colorBaseGridColor, preferences.oddBeatShadingAmount.value),
-            module.colorBaseGridColor,
-            module.shadeColor(module.colorBaseGridColor, preferences.oddBeatShadingAmount.value),
-            module.shadeColor(module.colorBaseGridColor, preferences.oddBarsShadingAmount.value),
-            module.shadeColor(module.shadeColor(module.colorBaseGridColor, preferences.oddBarsShadingAmount.value),
-                preferences.oddBeatShadingAmount.value),
-            module.shadeColor(module.colorBaseGridColor, preferences.oddBarsShadingAmount.value),
-            module.shadeColor(module.shadeColor(module.colorBaseGridColor, preferences.oddBarsShadingAmount.value),
-                preferences.oddBeatShadingAmount.value),
-        }
-        module.colorBlackKey = {
-            module.shadeColor(module.colorWhiteKey[1], preferences.outOfNoteScaleShadingAmount.value),
-            module.shadeColor(module.shadeColor(module.colorWhiteKey[1], preferences.outOfNoteScaleShadingAmount.value),
-                preferences.oddBeatShadingAmount.value),
-            module.shadeColor(module.colorWhiteKey[1], preferences.outOfNoteScaleShadingAmount.value),
-            module.shadeColor(module.shadeColor(module.colorWhiteKey[1], preferences.outOfNoteScaleShadingAmount.value),
-                preferences.oddBeatShadingAmount.value),
-            module.shadeColor(module.colorWhiteKey[5], preferences.outOfNoteScaleShadingAmount.value),
-            module.shadeColor(module.shadeColor(module.colorWhiteKey[5], preferences.outOfNoteScaleShadingAmount.value),
-                preferences.oddBeatShadingAmount.value),
-            module.shadeColor(module.colorWhiteKey[5], preferences.outOfNoteScaleShadingAmount.value),
-            module.shadeColor(module.shadeColor(module.colorWhiteKey[5], preferences.outOfNoteScaleShadingAmount.value),
-                preferences.oddBeatShadingAmount.value),
-        }
     end
 
     --function set set note button colors

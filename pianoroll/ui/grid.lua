@@ -633,15 +633,10 @@ return function(modules)
         local l_song = host.song
         local track = l_song.selected_track
         local steps = l_song.selected_pattern.number_of_lines
-        local lpb = l_song.transport.lpb
 
         local columns = track.visible_note_columns
         local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
-        local stepsCount = math.min(steps, gW)
-        local noffset = geometry.noteOffset - 1
-        local blackKey
         local temp
-        local noteIndexCache = {}
 
         --hide all elements, so renoise doesn't render it instant
         l_vbw["pianoKeys"].visible = false
@@ -693,36 +688,9 @@ return function(modules)
         end
 
         if not quickRefresh and columns > 0 then
-            for line = geometry.stepOffset + 1, math.min(steps, geometry.stepOffset + gW) do
-                local s = line - geometry.stepOffset
-                local stepString = tostring(s)
-                local bar = geometry.calculateBarBeat(s + geometry.stepOffset, false, lpb)
-                local beat = geometry.calculateBarBeat(s + geometry.stepOffset, true, lpb)
-                local bb = (bar - 1) * 4 + (beat - 1)
-
-                for y = 1, geometry.gridHeight do
-                    local ystring = tostring(y)
-                    local index = stepString .. "_" .. ystring
-                    --local ps = l_vbw["ps" .. index]
-                    local color = colors.colorWhiteKey[bb % 8 + 1]
-                    local yPLusOffMod12 = (y + noffset) % 12
-
-                    if noteIndexCache[yPLusOffMod12] == nil then
-                        noteIndexCache[yPLusOffMod12] = scale.noteInScale(yPLusOffMod12)
-                    end
-                    blackKey = not noteIndexCache[yPLusOffMod12]
-                    --color black notes
-                    if blackKey then
-                        color = colors.colorBlackKey[bb % 8 + 1]
-                    end
-                    if s <= stepsCount then
-                        colors.defaultColor["p" .. index] = color
-                        --refresh step indicator
-                        if y == 1 then
-                            l_vbw["s" .. stepString].active = true
-                        end
-                    end
-                end
+            local visibleSteps = math.min(gW, steps - geometry.stepOffset)
+            for step = 1, visibleSteps do
+                l_vbw["s" .. step].active = true
             end
         end
 
