@@ -265,13 +265,13 @@ return function(modules)
                             for key in pairs(grid.noteData) do
                                 note_data = grid.noteData[key]
                                 if note_data.line == x then
-                                    table.insert(notesOnLine, key)
+                                    table.insert(notesOnLine, note_data)
                                     editor.removeNoteInPattern(host.song, note_data.column, note_data.line, note_data.len)
                                 end
                             end
                             --sort notes by column
                             table.sort(notesOnLine, function(a, b)
-                                return grid.noteData[a].column < grid.noteData[b].column
+                                return a.column < b.column
                             end)
                         end
                         --add new note, so its the first one on line, better for legato porta
@@ -284,7 +284,7 @@ return function(modules)
                         --
                         --create note data table
                         new_note_data = {
-                            idx = grid.noteKey(x - geometry.stepOffset, y, column),
+                            idx = grid.noteKey(x - geometry.stepOffset, geometry.noteValue2GridRowOffset(note_value, true), column),
                             line = x,
                             step = x - geometry.stepOffset,
                             note = note_value,
@@ -298,30 +298,25 @@ return function(modules)
                             ins = controls.currentInstrument
                         }
                         new_note_data.noteoff = pattern.writeNote(host.song, new_note_data)
-                        grid.noteData[new_note_data.idx] = new_note_data
                         if preferences.sortNewNotesMode.value == 3 then
                             --save all notes on current line and remove them
                             for key in pairs(grid.noteData) do
                                 note_data = grid.noteData[key]
                                 if note_data.line == x then
-                                    table.insert(notesOnLine, key)
+                                    table.insert(notesOnLine, note_data)
                                     editor.removeNoteInPattern(host.song, note_data.column, note_data.line, note_data.len)
                                 end
                             end
+                            table.insert(notesOnLine, new_note_data)
+                            editor.removeNoteInPattern(host.song, new_note_data.column, new_note_data.line, new_note_data.len)
                             --sort notes by pitch
                             table.sort(notesOnLine, function(a, b)
-                                return grid.noteData[a].note < grid.noteData[b].note
+                                return a.note < b.note
                             end)
-                        end
-                        --clear selection and add new note as new selection
-                        if cidx > 1 then
-                            selection.updateNoteSelection(new_note_data, false)
-                        else
-                            selection.updateNoteSelection(new_note_data, true)
                         end
                         --add other notes on this line back
                         for i = 1, #notesOnLine do
-                            note_data = grid.noteData[notesOnLine[i]]
+                            note_data = notesOnLine[i]
                             column = pattern.returnColumnWhenEnoughSpaceForNote(
                                 host.song, note_data.line,
                                 note_data.len,
@@ -332,7 +327,16 @@ return function(modules)
                                 note_data.column = column
                             end
                             note_data.noteoff = pattern.writeNote(host.song, note_data)
-                            grid.noteData[notesOnLine[i]] = note_data
+                        end
+                        if preferences.sortNewNotesMode.value ~= 3 then
+                            notesOnLine[#notesOnLine + 1] = new_note_data
+                        end
+                        grid.reindexNotes(notesOnLine)
+                        --clear selection and add new note as new selection
+                        if cidx > 1 then
+                            selection.updateNoteSelection(new_note_data, false)
+                        else
+                            selection.updateNoteSelection(new_note_data, true)
                         end
                     else
                         controls.showStatus(

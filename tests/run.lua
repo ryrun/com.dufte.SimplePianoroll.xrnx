@@ -1,4 +1,4 @@
-local suites = {"startup", "pattern", "render", "histogram", "preview", "session"}
+local suites = {"startup", "pattern", "render", "histogram", "preview", "session", "selection"}
 for _, suite in ipairs(suites) do
     io.write("Testing " .. suite .. " ... ")
     io.flush()

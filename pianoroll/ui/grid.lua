@@ -29,6 +29,20 @@ return function(modules)
         return module.noteData[module.noteKey(step, row, column)]
     end
 
+    function module.reindexNotes(notes)
+        -- Clear old keys before moving any note into a reused slot.
+        for _, note in ipairs(notes) do
+            if module.noteData[note.idx] == note then
+                module.noteData[note.idx] = nil
+            end
+        end
+        for _, note in ipairs(notes) do
+            local row = geometry.noteValue2GridRowOffset(note.note, true)
+            note.idx = module.noteKey(note.step, row, note.column)
+            module.noteData[note.idx] = note
+        end
+    end
+
     function module.noteButtonPosition(id)
         return string.match(id, '^([br]+)([-0-9]+)_([0-9]+)_([0-9]+)[_]?[0-9]?[0-9]?$')
     end
