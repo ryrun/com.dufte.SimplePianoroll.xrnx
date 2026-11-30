@@ -1,5 +1,6 @@
 TARGET_DIR=~/Library/Preferences/Renoise/V3.5.4/Scripts/Tools/com.duftetools.SimplePianoroll.xrnx/
 PACKAGE_FILES=main.lua pianoroll thumbnail.png cover.png LICENSE
+LUAJIT ?= luajit
 ifeq ($(shell uname -s),Darwin)
 FSWATCH_FLAGS ?= -m kqueue_monitor
 endif
@@ -27,6 +28,10 @@ watch:
 	@echo "Watching Lua files and manifest.xml..."
 	fswatch -ro $(FSWATCH_FLAGS) ./main.lua ./manifest.xml ./pianoroll | xargs -I{} make install
 
+test:
+	$(LUAJIT) tests/run.lua
+	sh tests/package.sh
+
 .DEFAULT_GOAL := install
 
-.PHONY: install package watch
+.PHONY: install package watch test

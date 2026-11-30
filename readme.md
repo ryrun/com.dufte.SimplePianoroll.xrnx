@@ -496,3 +496,15 @@ show which other modules it uses.
 Use `make install` to copy the source to the configured Renoise tools folder,
 `make watch` to copy changes as you edit, or `make package` to create a single
 installable XRNX. Set `TARGET_DIR` to install into a different tools folder.
+
+### Testing
+
+Run `make test` from the repository root with LuaJIT, `zip`, and `unzip`
+installed. Use `make test LUAJIT=/path/to/luajit` for a custom LuaJIT executable.
+The suite checks tool registration, pattern decoding, note redraws, histogram
+calculations, and preview events against Lua stand-ins for the Renoise API.
+It also tests installation and packing in a temporary directory. GitHub
+Actions runs the same command on pushes and pull requests.
+
+Use the [Renoise test checklist](tests/renoise.md) for integration checks in
+the host application.
