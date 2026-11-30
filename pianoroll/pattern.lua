@@ -246,6 +246,27 @@ return function(modules)
             local current_note_rowIndex
             local column_is_muted = track:column_is_muted(c)
 
+            local function finishNote(noteoff)
+                usedInstruments[current_note_ins] = (usedInstruments[current_note_ins] or 0) + 1
+                newNotes_length = newNotes_length + 1
+                newNotes[newNotes_length] = {
+                    column = c,
+                    line = current_note_line,
+                    step = current_note_step,
+                    rowIndex = current_note_rowIndex,
+                    note = current_note,
+                    len = current_note_len,
+                    noteString = current_note_string,
+                    vel = current_note_vel,
+                    end_vel = current_note_end_vel,
+                    pan = current_note_pan,
+                    dly = current_note_dly,
+                    end_dly = current_note_end_dly,
+                    ins = current_note_ins,
+                    noteoff = noteoff,
+                }
+            end
+
             for line = 1, steps do
                 local s = line - stepOffset
                 --skip muted columns
@@ -264,27 +285,7 @@ return function(modules)
                             currentInstrument = note_column.instrument_value
                         end
                         if current_note ~= nil then
-                            if usedInstruments[current_note_ins] then
-                                usedInstruments[current_note_ins] = usedInstruments[current_note_ins] + 1
-                            else
-                                usedInstruments[current_note_ins] = 1
-                            end
-                            newNotes_length = newNotes_length + 1
-                            newNotes[newNotes_length] = { c,
-                                current_note_line,
-                                current_note_step,
-                                current_note_rowIndex,
-                                current_note,
-                                current_note_len,
-                                current_note_string,
-                                current_note_vel,
-                                current_note_end_vel,
-                                current_note_pan,
-                                current_note_dly,
-                                current_note_end_dly,
-                                current_note_ins,
-                                false --note off
-                            }
+                            finishNote(false)
                         end
                         current_note = note
                         current_note_string = note_string
@@ -306,27 +307,7 @@ return function(modules)
                         if not current_note_step and s then
                             current_note_step = current_note_line - stepOffset
                         end
-                        if usedInstruments[current_note_ins] then
-                            usedInstruments[current_note_ins] = usedInstruments[current_note_ins] + 1
-                        else
-                            usedInstruments[current_note_ins] = 1
-                        end
-                        newNotes_length = newNotes_length + 1
-                        newNotes[newNotes_length] = { c,
-                            current_note_line,
-                            current_note_step,
-                            current_note_rowIndex,
-                            current_note,
-                            current_note_len,
-                            current_note_string,
-                            current_note_vel,
-                            current_note_end_vel,
-                            current_note_pan,
-                            current_note_dly,
-                            current_note_end_dly,
-                            current_note_ins,
-                            true --note off
-                        }
+                        finishNote(true)
                         current_note = nil
                         current_note_len = 0
                         current_note_rowIndex = nil
@@ -343,27 +324,7 @@ return function(modules)
 
             --pattern end, no note off, enable last note
             if current_note ~= nil then
-                if usedInstruments[current_note_ins] then
-                    usedInstruments[current_note_ins] = usedInstruments[current_note_ins] + 1
-                else
-                    usedInstruments[current_note_ins] = 1
-                end
-                newNotes_length = newNotes_length + 1
-                newNotes[newNotes_length] = { c,
-                    current_note_line,
-                    current_note_step,
-                    current_note_rowIndex,
-                    current_note,
-                    current_note_len,
-                    current_note_string,
-                    current_note_vel,
-                    current_note_end_vel,
-                    current_note_pan,
-                    current_note_dly,
-                    current_note_end_dly,
-                    current_note_ins,
-                    false --note off
-                }
+                finishNote(false)
             end
         end
         return newNotes, newNotes_length, usedInstruments, currentInstrument

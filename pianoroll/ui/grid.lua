@@ -62,44 +62,45 @@ return function(modules)
         --resort, left ones first, higest column
         if allNotes_length > 1 then
             table.sort(allNotes, function(a, b)
-                local v1 = a[2]
-                local v2 = b[2]
-                if a[11] then
-                    v1 = v1 + a[11] / 0x100
+                local v1 = a.line
+                local v2 = b.line
+                if a.dly then
+                    v1 = v1 + a.dly / 0x100
                 end
-                if b[11] then
-                    v2 = v2 + b[11] / 0x100
-                end
-                if v1 == v2 then
-                    v2 = a[6]
-                    v1 = b[6]
+                if b.dly then
+                    v2 = v2 + b.dly / 0x100
                 end
                 if v1 == v2 then
-                    v1 = a[1]
-                    v2 = b[1]
+                    v2 = a.len
+                    v1 = b.len
+                end
+                if v1 == v2 then
+                    v1 = a.column
+                    v2 = b.column
                 end
                 return v1 < v2
             end)
         end
 
         for j = 1, allNotes_length do
+            local noteData = allNotes[j]
             isInSelection = false
             isPlaying = false
 
-            column = allNotes[j][1]
-            current_note_line = allNotes[j][2]
-            current_note_step = allNotes[j][3]
-            current_note_rowIndex = allNotes[j][4]
-            current_note = allNotes[j][5]
-            current_note_len = allNotes[j][6]
-            current_note_string = allNotes[j][7]
-            current_note_vel = allNotes[j][8]
-            current_note_end_vel = allNotes[j][9]
-            current_note_pan = allNotes[j][10]
-            current_note_dly = allNotes[j][11]
-            current_note_end_dly = allNotes[j][12]
-            current_note_ins = allNotes[j][13]
-            noteoff = allNotes[j][14]
+            column = noteData.column
+            current_note_line = noteData.line
+            current_note_step = noteData.step
+            current_note_rowIndex = noteData.rowIndex
+            current_note = noteData.note
+            current_note_len = noteData.len
+            current_note_string = noteData.noteString
+            current_note_vel = noteData.vel
+            current_note_end_vel = noteData.end_vel
+            current_note_pan = noteData.pan
+            current_note_dly = noteData.dly
+            current_note_end_dly = noteData.end_dly
+            current_note_ins = noteData.ins
+            noteoff = noteData.noteoff
 
             --save highest and lowest note
             if module.lowestNote == nil then

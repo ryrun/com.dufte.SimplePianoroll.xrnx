@@ -576,20 +576,20 @@ return function(modules)
             noteString = lineValues[module.noteSelection[key].line]:note_column(module.noteSelection[key].column).note_string
             newNotes_length = newNotes_length + 1
             newNotes[newNotes_length] = {
-                module.noteSelection[key].column,
-                module.noteSelection[key].line,
-                module.noteSelection[key].step,
-                rowIndex,
-                module.noteSelection[key].note,
-                module.noteSelection[key].len,
-                noteString,
-                module.noteSelection[key].vel,
-                module.noteSelection[key].end_vel,
-                module.noteSelection[key].pan,
-                module.noteSelection[key].dly,
-                module.noteSelection[key].end_dly,
-                module.noteSelection[key].ins,
-                module.noteSelection[key].noteoff
+                column = module.noteSelection[key].column,
+                line = module.noteSelection[key].line,
+                step = module.noteSelection[key].step,
+                rowIndex = rowIndex,
+                note = module.noteSelection[key].note,
+                len = module.noteSelection[key].len,
+                noteString = noteString,
+                vel = module.noteSelection[key].vel,
+                end_vel = module.noteSelection[key].end_vel,
+                pan = module.noteSelection[key].pan,
+                dly = module.noteSelection[key].dly,
+                end_dly = module.noteSelection[key].end_dly,
+                ins = module.noteSelection[key].ins,
+                noteoff = module.noteSelection[key].noteoff,
             }
         end
         if newNotes_length > 0 then
