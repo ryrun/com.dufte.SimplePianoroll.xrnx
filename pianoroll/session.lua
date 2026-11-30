@@ -55,6 +55,33 @@ return function(modules)
         module.refreshStates.refreshChordDetection = true
     end
 
+    local function observeColumnRefresh(observable)
+        if not observable:has_notifier(obsColumnRefresh) then
+            observable:add_notifier(obsColumnRefresh)
+        end
+    end
+
+    local function observeTrack(track)
+        observeColumnRefresh(track.volume_column_visible_observable)
+        observeColumnRefresh(track.panning_column_visible_observable)
+        observeColumnRefresh(track.delay_column_visible_observable)
+        observeColumnRefresh(track.name_observable)
+        observeColumnRefresh(track.color_observable)
+        observeColumnRefresh(track.mute_state_observable)
+        observeColumnRefresh(track.solo_state_observable)
+        for column = 1, track.max_note_columns do
+            observeColumnRefresh(track:column_is_muted_observable(column))
+        end
+    end
+
+    local function observeInstruments(instruments)
+        for index = 1, #instruments do
+            local instrument = instruments[index]
+            observeColumnRefresh(instrument.name_observable)
+            observeColumnRefresh(instrument.plugin_properties.plugin_device_observable)
+        end
+    end
+
     --will be called when something in the pattern will be changed
     local function lineNotifier()
         --when global flag is set, then piano roll refresh on specific events will be blocked
@@ -116,26 +143,10 @@ return function(modules)
             module.refreshStates.refreshTimeline = true
         end)
         host.song.instruments_observable:add_notifier(function()
-            --set observers for instrument names and plugin device for new instruments
-            for i = 1, #host.song.instruments do
-                if not host.song.instruments[i].name_observable:has_notifier(obsColumnRefresh) then
-                    host.song.instruments[i].name_observable:add_notifier(obsColumnRefresh)
-                end
-                if not host.song.instruments[i].plugin_properties.plugin_device_observable:has_notifier(obsColumnRefresh) then
-                    host.song.instruments[i].plugin_properties.plugin_device_observable:add_notifier(obsColumnRefresh)
-                end
-            end
+            observeInstruments(host.song.instruments)
             obsColumnRefresh()
         end)
-        --set observers for current instruments
-        for i = 1, #host.song.instruments do
-            if not host.song.instruments[i].name_observable:has_notifier(obsColumnRefresh) then
-                host.song.instruments[i].name_observable:add_notifier(obsColumnRefresh)
-            end
-            if not host.song.instruments[i].plugin_properties.plugin_device_observable:has_notifier(obsColumnRefresh) then
-                host.song.instruments[i].plugin_properties.plugin_device_observable:add_notifier(obsColumnRefresh)
-            end
-        end
+        observeInstruments(host.song.instruments)
         host.song.selected_pattern_track_observable:add_notifier(obsPianoRefresh)
         host.song.selected_pattern_observable:add_notifier(function()
             if not host.song.selected_pattern:has_line_notifier(lineNotifier) then
@@ -158,49 +169,13 @@ return function(modules)
             if host.song.selected_track.type ~= renoise.Track.TRACK_TYPE_SEQUENCER and dialog.windowObj and dialog.windowObj.visible then
                 controls.badTrackError()
             end
-            if not host.song.selected_track.volume_column_visible_observable:has_notifier(obsColumnRefresh) then
-                host.song.selected_track.volume_column_visible_observable:add_notifier(obsColumnRefresh)
-            end
-            if not host.song.selected_track.panning_column_visible_observable:has_notifier(obsColumnRefresh) then
-                host.song.selected_track.panning_column_visible_observable:add_notifier(obsColumnRefresh)
-            end
-            if not host.song.selected_track.delay_column_visible_observable:has_notifier(obsColumnRefresh) then
-                host.song.selected_track.delay_column_visible_observable:add_notifier(obsColumnRefresh)
-            end
-            if not host.song.selected_track.name_observable:has_notifier(obsColumnRefresh) then
-                host.song.selected_track.name_observable:add_notifier(obsColumnRefresh)
-            end
-            if not host.song.selected_track.color_observable:has_notifier(obsColumnRefresh) then
-                host.song.selected_track.color_observable:add_notifier(obsColumnRefresh)
-            end
-            if not host.song.selected_track.mute_state_observable:has_notifier(obsColumnRefresh) then
-                host.song.selected_track.mute_state_observable:add_notifier(obsColumnRefresh)
-            end
-            if not host.song.selected_track.solo_state_observable:has_notifier(obsColumnRefresh) then
-                host.song.selected_track.solo_state_observable:add_notifier(obsColumnRefresh)
-            end
-            for column = 1, host.song.selected_track.max_note_columns do
-                if not host.song.selected_track:column_is_muted_observable(column):has_notifier(obsColumnRefresh) then
-                    host.song.selected_track:column_is_muted_observable(column):add_notifier(obsColumnRefresh)
-                end
-            end
+            observeTrack(host.song.selected_track)
             editor.pasteCursor = {}
             controls.currentInstrument = nil
             grid.patternInstrument = nil
             module.refreshStates.refreshControls = true
         end)
-        host.song.selected_track.volume_column_visible_observable:add_notifier(obsColumnRefresh)
-        host.song.selected_track.panning_column_visible_observable:add_notifier(obsColumnRefresh)
-        host.song.selected_track.delay_column_visible_observable:add_notifier(obsColumnRefresh)
-        host.song.selected_track.name_observable:add_notifier(obsColumnRefresh)
-        host.song.selected_track.color_observable:add_notifier(obsColumnRefresh)
-        host.song.selected_track.mute_state_observable:add_notifier(obsColumnRefresh)
-        host.song.selected_track.solo_state_observable:add_notifier(obsColumnRefresh)
-        for column = 1, host.song.selected_track.max_note_columns do
-            if not host.song.selected_track:column_is_muted_observable(column):has_notifier(obsColumnRefresh) then
-                host.song.selected_track:column_is_muted_observable(column):add_notifier(obsColumnRefresh)
-            end
-        end
+        observeTrack(host.song.selected_track)
         --transport observable
         host.song.transport.playing_observable:add_notifier(obsColumnRefresh)
         --clear selection and refresh piano roll
