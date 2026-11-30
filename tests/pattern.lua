@@ -55,7 +55,11 @@ assert(pattern.returnColumnWhenEnoughSpaceForNote(song, 1, 1, 0, 0) == nil)
 
 -- An edit can expand the visible columns and write a delayed Note-Off.
 song.selected_track.visible_note_columns = 2
-assert(pattern.addNoteToPattern(song, 3, 2, 2, 67, 64, 196, 32, 16, 48, 1))
+local writtenNote = {
+    column = 3, line = 2, len = 2, note = 67,
+    vel = 64, end_vel = 196, pan = 32, dly = 16, end_dly = 48, ins = 1,
+}
+assert(pattern.writeNote(song, writtenNote))
 assert(song.selected_track.visible_note_columns == 3)
 assert(lines[2]:note_column(3).note_value == 67)
 assert(lines[2]:note_column(3).delay_string == "10")
@@ -63,3 +67,22 @@ assert(lines[3]:note_column(3).volume_string == "C4")
 assert(lines[4]:note_column(3).note_value == 120 and lines[4]:note_column(3).delay_string == "30")
 assert(pattern.removeNoteInPattern(song, 3, 2, 2))
 assert(lines[3]:note_column(3).note_value == 121 and lines[4]:note_column(3).note_value == 121)
+
+-- Pasting can override the instrument without modifying the clipboard record.
+assert(pattern.writeNote(song, writtenNote, 0))
+assert(lines[2]:note_column(3).instrument_value == 0 and writtenNote.ins == 1)
+
+-- Writing through the end of the pattern wraps the Note-Off to line 1.
+local lastNote = {
+    column = 3, line = 4, len = 1, note = 69,
+    vel = 64, end_vel = 255, pan = 32, dly = 0, end_dly = 0, ins = 1,
+}
+lines[1]:note_column(3):clear()
+assert(pattern.writeNote(song, lastNote) == false)
+assert(lines[1]:note_column(3).note_value == 120)
+
+-- A following note keeps its pitch and delay.
+local following = lines[4]:note_column(3)
+following.delay_string = "15"
+assert(pattern.writeNote(song, writtenNote) == false)
+assert(following.note_value == 69 and following.delay_string == "15")

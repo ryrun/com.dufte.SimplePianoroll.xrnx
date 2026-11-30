@@ -41,12 +41,16 @@ return function(modules)
         return tonumber(tstart .. tend, 16)
     end
 
-    --return true, when a note off was set
-    function module.addNoteToPattern(song, column, line, len, note, vel, end_vel, pan, dly, end_dly, ins)
+    -- Return true when a Note-Off was written after the note.
+    function module.writeNote(song, note, instrumentOverride)
+        local column, line, len = note.column, note.line, note.len
+        local pitch, vel, end_vel = note.note, note.vel, note.end_vel
+        local pan, dly, end_dly = note.pan, note.dly, note.end_dly
+        local ins = instrumentOverride or note.ins
         local noteoff = false
         local lineValues = song.selected_pattern_track.lines
 
-        lineValues[line]:note_column(column).note_value = note
+        lineValues[line]:note_column(column).note_value = pitch
         lineValues[line]:note_column(column).volume_string = module.toRenoiseHex(vel)
         lineValues[line]:note_column(column).panning_string = module.toRenoiseHex(pan)
         lineValues[line]:note_column(column).delay_string = module.toRenoiseHex(dly)

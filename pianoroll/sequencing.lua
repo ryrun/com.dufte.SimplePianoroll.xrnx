@@ -139,18 +139,7 @@ return function(modules)
                     column = column,
                     ins = lastIns
                 }
-                note_data.noteoff = pattern.addNoteToPattern(
-                    host.song, note_data.column,
-                    note_data.line,
-                    note_data.len,
-                    note_data.note,
-                    note_data.vel,
-                    note_data.end_vel,
-                    note_data.pan,
-                    note_data.dly,
-                    note_data.end_dly,
-                    note_data.ins
-                )
+                note_data.noteoff = pattern.writeNote(host.song, note_data)
                 --add to selection
                 table.insert(selection.noteSelection, note_data)
             end
@@ -198,18 +187,7 @@ return function(modules)
                 column = pattern.returnColumnWhenEnoughSpaceForNote(host.song, notedata.line, notedata.len, notedata.dly, notedata.end_dly)
                 if column then
                     notedata.column = column
-                    notedata.noteoff = pattern.addNoteToPattern(
-                        host.song, notedata.column,
-                        notedata.line,
-                        notedata.len,
-                        notedata.note,
-                        notedata.vel,
-                        notedata.end_vel,
-                        notedata.pan,
-                        notedata.dly,
-                        notedata.end_dly,
-                        notedata.ins
-                    )
+                    notedata.noteoff = pattern.writeNote(host.song, notedata)
                     timeline.notesPlayingLine[note] = notedata.line
                     refresh = true
                 end
@@ -226,18 +204,7 @@ return function(modules)
                                 notedata.len = newLen
                                 notedata.column = column
                             end
-                            notedata.noteoff = pattern.addNoteToPattern(
-                                host.song, notedata.column,
-                                notedata.line,
-                                notedata.len,
-                                notedata.note,
-                                notedata.vel,
-                                notedata.end_vel,
-                                notedata.pan,
-                                notedata.dly,
-                                notedata.end_dly,
-                                notedata.ins
-                            )
+                            notedata.noteoff = pattern.writeNote(host.song, notedata)
                         else
                             timeline.notesPlayingLine[note] = nil
                         end

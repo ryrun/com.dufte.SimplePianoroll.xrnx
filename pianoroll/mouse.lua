@@ -211,7 +211,6 @@ return function(modules)
                 local last_note_value
                 local column
                 local note_value
-                local noteoff
                 local notesOnLine
                 local note_data
                 local new_note_data
@@ -284,18 +283,6 @@ return function(modules)
                             module.xypadpos.nc = column
                         end
                         --
-                        noteoff = pattern.addNoteToPattern(
-                            host.song, column,
-                            x,
-                            controls.currentNoteLength,
-                            note_value,
-                            controls.currentNoteVelocity,
-                            controls.currentNoteEndVelocity,
-                            controls.currentNotePan,
-                            controls.currentNoteDelay,
-                            controls.currentNoteEndDelay,
-                            controls.currentInstrument
-                        )
                         --create note data table
                         new_note_data = {
                             idx = tostring(x - geometry.stepOffset) .. "_" .. tostring(y) .. "_" .. tostring(column),
@@ -308,10 +295,10 @@ return function(modules)
                             end_dly = controls.currentNoteEndDelay,
                             pan = controls.currentNotePan,
                             len = controls.currentNoteLength,
-                            noteoff = noteoff,
                             column = column,
                             ins = controls.currentInstrument
                         }
+                        new_note_data.noteoff = pattern.writeNote(host.song, new_note_data)
                         grid.noteData[new_note_data.idx] = new_note_data
                         if preferences.sortNewNotesMode.value == 3 then
                             --save all notes on current line and remove them
@@ -345,18 +332,7 @@ return function(modules)
                             if column then
                                 note_data.column = column
                             end
-                            note_data.noteoff = pattern.addNoteToPattern(
-                                host.song, note_data.column,
-                                note_data.line,
-                                note_data.len,
-                                note_data.note,
-                                note_data.vel,
-                                note_data.end_vel,
-                                note_data.pan,
-                                note_data.dly,
-                                note_data.end_dly,
-                                note_data.ins
-                            )
+                            note_data.noteoff = pattern.writeNote(host.song, note_data)
                             grid.noteData[notesOnLine[i]] = note_data
                         end
                     else

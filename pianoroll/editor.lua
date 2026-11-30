@@ -115,18 +115,7 @@ return function(modules)
             if column then
                 note_data.column = column
             end
-            note_data.noteoff = patternModule.addNoteToPattern(
-                host.song, note_data.column,
-                note_data.line,
-                note_data.len,
-                note_data.note,
-                note_data.vel,
-                note_data.end_vel,
-                note_data.pan,
-                note_data.dly,
-                note_data.end_dly,
-                note_data.ins
-            )
+            note_data.noteoff = patternModule.writeNote(host.song, note_data)
             grid.noteData[notesOnLine[i]] = note_data
         end
         session.refreshStates.refreshPianoRollNeeded = true
@@ -173,18 +162,7 @@ return function(modules)
                 selectionModule.noteSelection[key].line = selectionModule.noteSelection[key].line + steps
                 selectionModule.noteSelection[key].column = column
             end
-            selectionModule.noteSelection[key].noteoff = patternModule.addNoteToPattern(
-                host.song, selectionModule.noteSelection[key].column,
-                selectionModule.noteSelection[key].line,
-                selectionModule.noteSelection[key].len,
-                selectionModule.noteSelection[key].note,
-                selectionModule.noteSelection[key].vel,
-                selectionModule.noteSelection[key].end_vel,
-                selectionModule.noteSelection[key].pan,
-                selectionModule.noteSelection[key].dly,
-                selectionModule.noteSelection[key].end_dly,
-                selectionModule.noteSelection[key].ins
-            )
+            selectionModule.noteSelection[key].noteoff = patternModule.writeNote(host.song, selectionModule.noteSelection[key])
             if not column then
                 state = false
                 break
@@ -313,18 +291,7 @@ return function(modules)
                 selectionModule.noteSelection[key].end_dly = (selectionModule.noteSelection[key].end_dly + delay) % 0x100
                 selectionModule.noteSelection[key].column = column
             end
-            selectionModule.noteSelection[key].noteoff = patternModule.addNoteToPattern(
-                host.song, selectionModule.noteSelection[key].column,
-                selectionModule.noteSelection[key].line,
-                selectionModule.noteSelection[key].len,
-                selectionModule.noteSelection[key].note,
-                selectionModule.noteSelection[key].vel,
-                selectionModule.noteSelection[key].end_vel,
-                selectionModule.noteSelection[key].pan,
-                selectionModule.noteSelection[key].dly,
-                selectionModule.noteSelection[key].end_dly,
-                selectionModule.noteSelection[key].ins
-            )
+            selectionModule.noteSelection[key].noteoff = patternModule.writeNote(host.song, selectionModule.noteSelection[key])
             if not column then
                 return false
             end
@@ -499,18 +466,7 @@ return function(modules)
                 session.refreshStates.refreshPianoRollNeeded = true
                 return false
             end
-            module.clipboard[key].noteoff = patternModule.addNoteToPattern(
-                host.song, module.clipboard[key].column,
-                module.clipboard[key].line,
-                module.clipboard[key].len,
-                module.clipboard[key].note,
-                module.clipboard[key].vel,
-                module.clipboard[key].end_vel,
-                module.clipboard[key].pan,
-                module.clipboard[key].dly,
-                module.clipboard[key].end_dly,
-                instrument
-            )
+            module.clipboard[key].noteoff = patternModule.writeNote(host.song, module.clipboard[key], instrument)
             --add pasted note to selection
             table.insert(selectionModule.noteSelection, module.clipboard[key])
         end
@@ -556,18 +512,7 @@ return function(modules)
                 selectionModule.noteSelection[key].line = line
                 selectionModule.noteSelection[key].len = len
             end
-            selectionModule.noteSelection[key].noteoff = patternModule.addNoteToPattern(
-                host.song, selectionModule.noteSelection[key].column,
-                selectionModule.noteSelection[key].line,
-                selectionModule.noteSelection[key].len,
-                selectionModule.noteSelection[key].note,
-                selectionModule.noteSelection[key].vel,
-                selectionModule.noteSelection[key].end_vel,
-                selectionModule.noteSelection[key].pan,
-                selectionModule.noteSelection[key].dly,
-                selectionModule.noteSelection[key].end_dly,
-                selectionModule.noteSelection[key].ins
-            )
+            selectionModule.noteSelection[key].noteoff = patternModule.writeNote(host.song, selectionModule.noteSelection[key])
             if not column then
                 controls.showStatus("Not enough space to scale selection.")
                 return false
@@ -669,18 +614,7 @@ return function(modules)
                     }
 
                     -- add glued note
-                    glued.noteoff = patternModule.addNoteToPattern(
-                        host.song, glued.column,
-                        glued.line,
-                        glued.len,
-                        glued.note,
-                        glued.vel,
-                        glued.end_vel,
-                        glued.pan,
-                        glued.dly,
-                        glued.end_dly,
-                        glued.ins
-                    )
+                    glued.noteoff = patternModule.writeNote(host.song, glued)
 
                     table.insert(newSelection, glued)
                     used[i] = true
@@ -742,18 +676,7 @@ return function(modules)
                         column = column,
                         ins = selectionModule.noteSelection[key].ins
                     }
-                    note_data.noteoff = patternModule.addNoteToPattern(
-                        host.song, note_data.column,
-                        note_data.line,
-                        note_data.len,
-                        note_data.note,
-                        note_data.vel,
-                        note_data.end_vel,
-                        note_data.pan,
-                        note_data.dly,
-                        note_data.end_dly,
-                        note_data.ins
-                    )
+                    note_data.noteoff = patternModule.writeNote(host.song, note_data)
                     table.insert(newSelection, note_data)
                 end
             else
@@ -808,18 +731,7 @@ return function(modules)
                 controls.showStatus("Not enough space to duplicate notes here.")
                 return false
             end
-            selectionModule.noteSelection[key].noteoff = patternModule.addNoteToPattern(
-                host.song, selectionModule.noteSelection[key].column,
-                selectionModule.noteSelection[key].line,
-                selectionModule.noteSelection[key].len,
-                selectionModule.noteSelection[key].note,
-                selectionModule.noteSelection[key].vel,
-                selectionModule.noteSelection[key].end_vel,
-                selectionModule.noteSelection[key].pan,
-                selectionModule.noteSelection[key].dly,
-                selectionModule.noteSelection[key].end_dly,
-                selectionModule.noteSelection[key].ins
-            )
+            selectionModule.noteSelection[key].noteoff = patternModule.writeNote(host.song, selectionModule.noteSelection[key])
         end
         session.refreshStates.refreshPianoRollNeeded = true
         return true
@@ -906,18 +818,7 @@ return function(modules)
                 selectionModule.noteSelection[key].end_dly = delay
                 selectionModule.noteSelection[key].column = column
             end
-            selectionModule.noteSelection[key].noteoff = patternModule.addNoteToPattern(
-                host.song, selectionModule.noteSelection[key].column,
-                selectionModule.noteSelection[key].line,
-                selectionModule.noteSelection[key].len,
-                selectionModule.noteSelection[key].note,
-                selectionModule.noteSelection[key].vel,
-                selectionModule.noteSelection[key].end_vel,
-                selectionModule.noteSelection[key].pan,
-                selectionModule.noteSelection[key].dly,
-                selectionModule.noteSelection[key].end_dly,
-                selectionModule.noteSelection[key].ins
-            )
+            selectionModule.noteSelection[key].noteoff = patternModule.writeNote(host.song, selectionModule.noteSelection[key])
             if not column then
                 state = false
                 break
@@ -972,18 +873,7 @@ return function(modules)
             else
                 ret = false
             end
-            selectionModule.noteSelection[key].noteoff = patternModule.addNoteToPattern(
-                host.song, selectionModule.noteSelection[key].column,
-                selectionModule.noteSelection[key].line,
-                selectionModule.noteSelection[key].len,
-                selectionModule.noteSelection[key].note,
-                selectionModule.noteSelection[key].vel,
-                selectionModule.noteSelection[key].end_vel,
-                selectionModule.noteSelection[key].pan,
-                selectionModule.noteSelection[key].dly,
-                selectionModule.noteSelection[key].end_dly,
-                selectionModule.noteSelection[key].ins
-            )
+            selectionModule.noteSelection[key].noteoff = patternModule.writeNote(host.song, selectionModule.noteSelection[key])
         end
         --set current scale length as new current length
         if #selectionModule.noteSelection == 1 and preferences.setVelPanDlyLenFromLastNote.value then
@@ -1136,18 +1026,7 @@ return function(modules)
                                 selection.line = selection.line
                                 selection.column = column
                             end
-                            selection.noteoff = patternModule.addNoteToPattern(
-                                host.song, selection.column,
-                                selection.line,
-                                selection.len,
-                                selection.note,
-                                selection.vel,
-                                selection.end_vel,
-                                selection.pan,
-                                selection.dly,
-                                selection.end_dly,
-                                selection.ins
-                            )
+                            selection.noteoff = patternModule.writeNote(host.song, selection)
                             --refresh note var
                             note = lineValues[selection.line]:note_column(selection.column)
                         end
@@ -1167,18 +1046,7 @@ return function(modules)
                         selection.line = selection.line
                         selection.column = column
                     end
-                    selection.noteoff = patternModule.addNoteToPattern(
-                        host.song, selection.column,
-                        selection.line,
-                        selection.len,
-                        selection.note,
-                        selection.vel,
-                        selection.end_vel,
-                        selection.pan,
-                        selection.dly,
-                        selection.end_dly,
-                        selection.ins
-                    )
+                    selection.noteoff = patternModule.writeNote(host.song, selection)
                     --refresh note var
                     note = lineValues[selection.line]:note_column(selection.column)
                     if selection.noteoff then
