@@ -281,9 +281,18 @@ local function testRedraw()
     assert(geometry.noteRowAtY(21 * geometry.gridStepSizeH) == 0)
     assert(geometry.gridOffset2NoteValue(21) == nil)
 
+    local eNote = table.remove(patternNotes)
+    grid.fillPianoRoll()
+    assert(geometry.noteRowCount() == 20 and views.k6.text == "E-2")
+    local cNote = table.remove(patternNotes)
+    grid.fillPianoRoll()
+    assert(geometry.noteRowCount() == 20 and views.k20.text == "E-9")
+    assert(next(grid.noteData) == nil and views.foldnotes.color == modules.colors.colorStepOn)
+
     -- A new pitch remains in the note model during a gesture and becomes visible on release.
     gestureActive = true
-    patternNotes[2].note = 43
+    eNote.note = 43
+    patternNotes[1], patternNotes[2] = cNote, eNote
     grid.fillPianoRoll()
     assert(geometry.noteValue2GridRowOffset(43, true) == nil)
     assert(grid.findNoteAt(48, grid.noteRowForIndex(43), 1).note == 43)
@@ -291,7 +300,9 @@ local function testRedraw()
     grid.finishFoldGesture()
     assert(states.refreshPianoRollNeeded)
     grid.fillPianoRoll()
-    assert(geometry.noteValue2GridRowOffset(43) == 8 and geometry.noteValue2GridRowOffset(40) == nil)
+    assert(geometry.noteRowCount() == 30)
+    assert(geometry.noteValue2GridRowOffset(43, true) and geometry.noteValue2GridRowOffset(40, true))
+    local firstPatternNotes = patternNotes
 
     -- A new, empty target stays open to all pitches until the next toggle.
     song.selected_pattern_index = 2
@@ -305,6 +316,15 @@ local function testRedraw()
     grid.fillPianoRoll()
     assert(views.k6.text == "" and views.k24.origin.y == -2)
     grid.toggleFold()
+    grid.fillPianoRoll()
+    assert(geometry.noteRowCount() == 10)
+
+    -- Returning to a pattern uses its current notes instead of remembered classes.
+    local secondPatternNotes = patternNotes
+    song.selected_pattern_index, patternNotes = 1, firstPatternNotes
+    grid.fillPianoRoll()
+    assert(geometry.noteRowCount() == 20 and geometry.noteValue2GridRowOffset(40, true) == nil)
+    song.selected_pattern_index, patternNotes = 2, secondPatternNotes
     grid.fillPianoRoll()
     assert(geometry.noteRowCount() == 10)
 
@@ -327,6 +347,14 @@ local function testRedraw()
     grid.revealNotePitch(110)
     grid.fillPianoRoll()
     assert(geometry.noteOffset == 6 and modules.dialog.noteSlider.value == 0)
+    patternNotes = {}
+    grid.fillPianoRoll()
+    assert(geometry.noteRowCount() == 30 and geometry.noteOffset == 6)
+    grid.toggleFold()
+    grid.fillPianoRoll()
+    grid.toggleFold()
+    grid.fillPianoRoll()
+    assert(geometry.noteRowCount() == 120 and views.foldnotes.color == modules.colors.colorStepOn)
 end
 
 testRedraw()

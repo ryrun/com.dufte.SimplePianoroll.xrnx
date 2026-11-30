@@ -33,6 +33,7 @@ return function(modules)
 
     module.noteData = {}
     local foldEnabled, foldWaiting, foldRefreshPending = false, false, false
+    local foldClasses
     local foldSong, foldPhrase, foldPatternIndex, foldTrackIndex
     local pitchToReveal
 
@@ -44,6 +45,7 @@ return function(modules)
     function module.toggleFold()
         foldEnabled = not foldEnabled
         foldWaiting = false
+        foldClasses = nil
         session.refreshStates.refreshPianoRollNeeded = true
     end
 
@@ -60,6 +62,7 @@ return function(modules)
         if targetChanged then
             foldSong, foldPhrase, foldPatternIndex, foldTrackIndex = song, phrase, patternIndex, trackIndex
             foldWaiting = false
+            foldClasses = nil
             pitchToReveal = nil
         end
         local button = dialog.vbw.foldnotes
@@ -71,10 +74,11 @@ return function(modules)
         foldRefreshPending = false
         local classes
         if foldEnabled and target and not foldWaiting then
-            if #notes == 0 then
+            if not foldClasses and #notes == 0 then
                 foldWaiting = true
             else
-                classes = {}
+                foldClasses = foldClasses or {}
+                classes = foldClasses
                 for _, note in ipairs(notes) do classes[note.note % 12] = true end
             end
         end
