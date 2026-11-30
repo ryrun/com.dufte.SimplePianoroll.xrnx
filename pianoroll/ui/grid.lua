@@ -34,6 +34,12 @@ return function(modules)
     module.noteData = {}
     local foldEnabled, foldWaiting, foldRefreshPending = false, false, false
     local foldSong, foldPhrase, foldPatternIndex, foldTrackIndex
+    local pitchToReveal
+
+    function module.revealNotePitch(pitch)
+        pitchToReveal = pitch
+        session.refreshStates.refreshPianoRollNeeded = true
+    end
 
     function module.toggleFold()
         foldEnabled = not foldEnabled
@@ -54,6 +60,7 @@ return function(modules)
         if targetChanged then
             foldSong, foldPhrase, foldPatternIndex, foldTrackIndex = song, phrase, patternIndex, trackIndex
             foldWaiting = false
+            pitchToReveal = nil
         end
         local button = dialog.vbw.foldnotes
         if button then button.color = foldEnabled and colors.colorStepOn or colors.colorDefault end
@@ -72,6 +79,17 @@ return function(modules)
             end
         end
         local changed = geometry.setFoldClasses(classes)
+        if foldEnabled and target and pitchToReveal then
+            local row = geometry.noteValue2GridRowOffset(pitchToReveal, true)
+            if row then
+                local offset = geometry.noteOffset + row - geometry.clamp(row, 1, geometry.visibleNoteRows())
+                if offset ~= geometry.noteOffset then
+                    geometry.noteOffset = offset
+                    changed = true
+                end
+            end
+        end
+        pitchToReveal = nil
         if changed then
             session.refreshStates.updateGridCanvas = true
             if target then

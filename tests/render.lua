@@ -318,6 +318,15 @@ local function testRedraw()
     geometry.noteOffset = 6
     modules.dialog.syncNoteScrollbar()
     assert(geometry.gridOffset2NoteValue(24) == 110 and modules.dialog.noteSlider.value == 0)
+    grid.revealNotePitch(49)
+    grid.fillPianoRoll()
+    assert(geometry.noteOffset == 6)
+    grid.revealNotePitch(0)
+    grid.fillPianoRoll()
+    assert(geometry.noteOffset == 0 and modules.dialog.noteSlider.value == 6)
+    grid.revealNotePitch(110)
+    grid.fillPianoRoll()
+    assert(geometry.noteOffset == 6 and modules.dialog.noteSlider.value == 0)
 end
 
 testRedraw()

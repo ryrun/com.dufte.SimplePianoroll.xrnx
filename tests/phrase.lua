@@ -454,8 +454,11 @@ mouseEvent("drag", 19, 65)
 mouseEvent("up", 19, 65)
 assert(phrase:line(2):note_column(1).note_value == 64 and phrase:line(5):note_column(1).note_value == 68)
 assert(geometry.setFoldClasses({[0] = true, [4] = true, [8] = true}))
+local revealedPitch
+modules.grid.revealNotePitch = function(pitch) revealedPitch = pitch end
 assert(key("up"))
 assert(phrase:line(2):note_column(1).note_value == 68 and phrase:line(5):note_column(1).note_value == 72)
+assert(revealedPitch == 68)
 assert(key("down"))
 assert(phrase:line(2):note_column(1).note_value == 64 and phrase:line(5):note_column(1).note_value == 68)
 assert(key("up", "shift") and key("up", "shift", "released"))
@@ -463,8 +466,10 @@ assert(phrase:line(2):note_column(1).note_value == 76 and phrase:line(5):note_co
 
 foldedE.note = 116
 phrase:line(5):note_column(1).note_value = foldedE.note
+revealedPitch = nil
 assert(key("up"))
 assert(phrase:line(2):note_column(1).note_value == 76 and phrase:line(5):note_column(1).note_value == 116)
+assert(revealedPitch == nil)
 
 -- A short folded keyboard starts at the top and the blank rows cannot receive notes.
 assert(geometry.setFoldClasses({[0] = true, [4] = true}))
