@@ -1,6 +1,7 @@
 {
   "runtime.version": "LuaJIT",
   "diagnostics.globals": [
-    "renoise"
+    "renoise",
+    "_AUTO_RELOAD_DEBUG"
   ]
 }

@@ -1,4 +1,4 @@
-local function checkStartup(enableExtras)
+local function checkStartup(enableExtras, buildInfo, autoReload)
     local menus, keys = {}, {}
     local tool = {}
     function tool:add_menu_entry(entry)
@@ -23,13 +23,18 @@ local function checkStartup(enableExtras)
                 if name == "ScriptingToolPreferences" then
                     properties.enableAdditionalSampleToolsContextMenu.value = enableExtras
                 end
-                properties.load_from = function(_, path) assert(path == "manifest.xml") end
+                properties.load_from = function(_, path)
+                    assert(path == "manifest.xml")
+                    properties.BuildInfo.value = buildInfo
+                end
+                properties.property = function(_, key) return properties[key] end
                 return properties
             end
         end},
     }
 
     dofile("main.lua")
+    assert(_AUTO_RELOAD_DEBUG == autoReload, buildInfo)
     assert(tool.preferences.notePreview.value)
     assert(menus["Pattern Editor:Edit with Simple Pianoroll ..."])
     assert(menus["Pattern Editor:Edit with Histogram ..."])
@@ -40,5 +45,8 @@ local function checkStartup(enableExtras)
     assert(count == (enableExtras and 26 or 21))
 end
 
-checkStartup(false)
-checkStartup(true)
+checkStartup(false, "Dev", true)
+checkStartup(true, "Dev · Installed: 2026-11-30 18:42:13 UTC", true)
+checkStartup(false, "Dev · Build date: 2026-11-30 18:42 UTC, Commit: a123456", true)
+checkStartup(false, "Stable", nil)
+checkStartup(false, "", nil)

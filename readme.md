@@ -497,6 +497,11 @@ Use `make install` to copy the source to the configured Renoise tools folder,
 `make watch` to copy changes as you edit, or `make package` to create a single
 installable XRNX. Set `TARGET_DIR` to install into a different tools folder.
 
+Development builds enable Renoise's Auto Reload. With `make watch` running,
+save a Lua change and return focus to Renoise to reload the tool. A running
+installation may need **Tools → Reload All Tools** once to pick up the new
+setting. Stable XRNX packages leave Auto Reload disabled.
+
 ### Testing
 
 Run `make test` from the repository root with LuaJIT, `zip`, and `unzip`

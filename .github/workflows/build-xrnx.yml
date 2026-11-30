@@ -5,6 +5,7 @@ on:
     branches:
       - main
     paths:
+      - .github/workflows/build-xrnx.yml
       - manifest.xml
       - main.lua
       - "pianoroll/**"
@@ -38,7 +39,7 @@ jobs:
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
           BUILD_DATE_UTC="$(date -u +"%Y-%m-%d %H:%M UTC")"
-          BUILD_INFO="Build date: ${BUILD_DATE_UTC}, Commit: ${SHORT_SHA}"
+          BUILD_INFO="Dev · Build date: ${BUILD_DATE_UTC}, Commit: ${SHORT_SHA}"
 
           sed -i "s|<BuildInfo>Dev</BuildInfo>|<BuildInfo>${BUILD_INFO}</BuildInfo>|" manifest.xml
 
