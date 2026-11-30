@@ -1,7 +1,7 @@
 local modules = {host={isPhraseMode=function() return false end, canEditNotes=function(song) return song.selected_track_index == 2 end}, preview={}, settings={preferences={}}, grid={}, timeline={notesPlaying={},notesPlayingLine={}},
     selection={noteSelection={}}, controls={}, mouse={xypadpos={}}, session={refreshStates={}}}
 local prefs = modules.settings.preferences
-for key, value in pairs({notePreview=true,noNotePreviewDuringSongPlayback=false,previewPolyphony=2,
+for key, value in pairs({notePreview=true,phraseNotePreview=true,previewPolyphony=2,
     limitPreviewBySelectionSize=false,triggerTime=250}) do
     prefs[key]={value=value}
 end
@@ -37,10 +37,30 @@ preview.stopPreviewNotes(song)
 assert(#events == 10 and events[9].type == "on" and events[10].type == "off")
 assert(events[10].note == 70)
 
+song.selected_track_index = 2
+song.transport.playing = true
+preview.triggerNoteOfCurrentInstrument(song, 72, true)
+preview.triggerNoteOfCurrentInstrument(song, 72, false)
+preview.triggerNoteOfCurrentInstrument(song, 73, nil, nil, true)
+assert(#events == 10)
+song.transport.playing = false
+
+local timer
+modules.host.tool = {
+    has_timer = function(_, callback) return timer == callback end,
+    add_timer = function(_, callback, interval)
+        assert(timer == nil and interval == 75)
+        timer = callback
+    end,
+    remove_timer = function(_, callback)
+        assert(timer == callback)
+        timer = nil
+    end,
+}
 local savedRenoise = renoise
 renoise = {Track = {TRACK_TYPE_SEQUENCER = 1}, Instrument = {PHRASES_OFF = 1}}
 local context = {song = song, instrumentIndex = 1, sample = 0,
-    instrument = {phrase_playback_mode = 3, samples = {{}}},
+    instrument = {phrase_playback_mode = 3, phrase_program = 127, samples = {{}}},
     phrase = {instrument_column_visible = false}}
 modules.host.phraseContext = context
 modules.host.isPhraseMode = function() return true end
@@ -48,7 +68,7 @@ song.selected_track_index = 2
 song.selected_track = {type = 1}
 song.transport.edit_mode = true
 function song:trigger_instrument_note_on(ins, track, note, velocity)
-    assert(ins == 1 and track == 2 and context.instrument.phrase_playback_mode == 1)
+    assert(ins == 1 and track == 2 and context.instrument.phrase_playback_mode == 1 and context.instrument.phrase_program == 0)
     events[#events + 1] = {type = "on", note = note, velocity = velocity}
 end
 function song:trigger_sample_note_on(ins, sample, track, note, velocity)
@@ -60,12 +80,38 @@ function song:trigger_sample_note_off(ins, sample, track, note)
     events[#events + 1] = {type = "sample_off", note = note}
 end
 preview.triggerNoteOfCurrentInstrument(song, 60, true, 90)
-assert(events[11].type == "on" and context.instrument.phrase_playback_mode == 3 and song.transport.edit_mode)
+assert(events[11].type == "on" and context.instrument.phrase_playback_mode == 1 and song.transport.edit_mode)
 preview.triggerNoteOfCurrentInstrument(song, 60, false)
-assert(events[12].type == "off")
+assert(events[12].type == "off" and context.instrument.phrase_program == 0)
+assert(timer)
+timer()
+assert(timer == nil and context.instrument.phrase_playback_mode == 3 and context.instrument.phrase_program == 127)
 context.phrase.instrument_column_visible = true
 preview.triggerNoteOfCurrentInstrument(song, 61, nil, 64, true, 0)
 assert(events[13].type == "sample_on" and events[13].velocity == 64/127)
 preview.expirePreviewNotes(song, os.clock() + 1)
-assert(events[14].type == "sample_off")
+assert(events[14].type == "sample_off" and timer == nil)
+
+context.phrase.instrument_column_visible = false
+preview.triggerNoteOfCurrentInstrument(song, 62, true)
+preview.triggerNoteOfCurrentInstrument(song, 65, true)
+assert(timer and context.instrument.phrase_program == 0)
+timer()
+assert(context.instrument.phrase_playback_mode == 3 and context.instrument.phrase_program == 127)
+
+preview.triggerNoteOfCurrentInstrument(song, 66, true)
+context.instrument.phrase_program, context.instrument.phrase_playback_mode = 2, 2
+timer()
+assert(context.instrument.phrase_program == 2 and context.instrument.phrase_playback_mode == 2)
+local eventCount = #events
+prefs.phraseNotePreview.value = false
+preview.triggerNoteOfCurrentInstrument(song, 67, true)
+context.phrase.instrument_column_visible = true
+preview.triggerNoteOfCurrentInstrument(song, 67, nil, 64, true, 0)
+assert(#events == eventCount and timer == nil)
+prefs.phraseNotePreview.value = true
+song.transport.playing = true
+preview.triggerNoteOfCurrentInstrument(song, 67, true, 64, false, 0)
+assert(#events == eventCount and timer == nil)
+
 renoise = savedRenoise

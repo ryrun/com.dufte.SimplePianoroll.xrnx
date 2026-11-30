@@ -349,7 +349,11 @@ return function(modules)
         end)
         observeTrack(host.song.selected_track)
         --transport observable
-        host.song.transport.playing_observable:add_notifier(obsColumnRefresh)
+        local song = host.song
+        song.transport.playing_observable:add_notifier(function()
+            if song.transport.playing then preview.stopPreviewNotes(song) end
+            obsColumnRefresh()
+        end)
         --clear selection and refresh piano roll
         obsPianoRefresh()
         obsColumnRefresh()

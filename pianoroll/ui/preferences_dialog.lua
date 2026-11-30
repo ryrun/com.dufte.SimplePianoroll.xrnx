@@ -800,10 +800,10 @@ return function(modules)
                             },
                             auxiliaryUi.vbp:row {
                                 auxiliaryUi.vbp:checkbox {
-                                    bind = preferences.noNotePreviewDuringSongPlayback,
+                                    bind = preferences.phraseNotePreview,
                                 },
                                 auxiliaryUi.vbp:text {
-                                    text = "No note preview during song playback",
+                                    text = "Enable note preview in phrases",
                                 },
                             },
                             auxiliaryUi.vbp:horizontal_aligner {

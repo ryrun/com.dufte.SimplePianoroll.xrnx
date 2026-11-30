@@ -148,6 +148,7 @@ modules.geometry.gridHeight = 2
 modules.geometry.pianoKeyWidth = 64
 local preferences = modules.settings.preferences
 preferences.notePreview = {value = true}
+preferences.phraseNotePreview = {value = true}
 preferences.scaleHighlightingType = {value = 1}
 preferences.keyboardStyle = {value = 1}
 preferences.keyLabels = {value = 4}
@@ -476,6 +477,19 @@ assert(previewOff == 1)
 modules.timeline.refreshPlaybackPosIndicator()
 assert(not views.sp.visible)
 os.clock = savedClock
+local stopPreviewNotes = modules.preview.stopPreviewNotes
+local stoppedForPlayback = 0
+modules.preview.stopPreviewNotes = function(targetSong)
+    assert(rawequal(targetSong, song))
+    stoppedForPlayback = stoppedForPlayback + 1
+end
+song.transport.playing = true
+song.transport.playing_observable:notify()
+assert(stoppedForPlayback == 1 and states.refreshControls)
+song.transport.playing = false
+song.transport.playing_observable:notify()
+assert(stoppedForPlayback == 1)
+modules.preview.stopPreviewNotes = stopPreviewNotes
 local songMeta = {__eq = function() error("Song does not support equality") end}
 setmetatable(song, songMeta)
 local anotherSongHandle = setmetatable({}, songMeta)

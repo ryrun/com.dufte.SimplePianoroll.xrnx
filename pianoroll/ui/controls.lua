@@ -166,7 +166,9 @@ return function(modules)
             dialog.vbw.mode_select.color = (input.penMode or input.audioPreviewMode) and colors.colorDefault or colors.colorStepOn
             dialog.vbw.mode_audiopreview.color = input.audioPreviewMode and colors.colorStepOn or colors.colorDefault
             if canEditNotes then
-                views.notepreview.color = preferences.notePreview.value and colors.colorStepOn or colors.colorDefault
+                local previewActive = preferences.notePreview.value and preferences.phraseNotePreview.value
+                    and not host.song.transport.playing
+                views.notepreview.color = previewActive and colors.colorStepOn or colors.colorDefault
                 refreshNoteParameters(context.phrase)
                 mouse.updateCursor()
             end
@@ -278,7 +280,7 @@ return function(modules)
         end
         dialog.vbw.trackcolor.visible = true
         --
-        if preferences.notePreview.value then
+        if preferences.notePreview.value and not host.song.transport.playing then
             dialog.vbw.notepreview.color = colors.colorStepOn
         else
             dialog.vbw.notepreview.color = colors.colorDefault

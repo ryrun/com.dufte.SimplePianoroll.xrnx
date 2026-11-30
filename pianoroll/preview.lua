@@ -11,6 +11,35 @@ return function(modules)
 
     local phraseNotes = {}
 
+    local phraseBypass
+    local phraseBypassMilliseconds = 75
+
+    local function restorePhraseBypass(discard, force)
+        if not phraseBypass then return end
+        local bypass = phraseBypass
+        phraseBypass = nil
+        if host.tool:has_timer(restorePhraseBypass) then
+            host.tool:remove_timer(restorePhraseBypass)
+        end
+        local instrument = bypass.instrument
+        if not discard and (force or (instrument.phrase_playback_mode == renoise.Instrument.PHRASES_OFF
+            and instrument.phrase_program == 0)) then
+            instrument.phrase_program = bypass.program
+            instrument.phrase_playback_mode = bypass.mode
+        end
+    end
+
+    local function finishPhraseBypass()
+        restorePhraseBypass(false)
+    end
+
+    if host.tool and host.tool.app_release_document_observable then
+        host.tool.app_release_document_observable:add_notifier(finishPhraseBypass)
+    end
+    if host.tool and host.tool.tool_will_unload_observable then
+        host.tool.tool_will_unload_observable:add_notifier(finishPhraseBypass)
+    end
+
     local function stopPhraseNote(note)
         local context = note.context
         if note.sample then
@@ -39,6 +68,7 @@ return function(modules)
             song:trigger_instrument_note_off(note.instrument_index, note.track_index, note.note)
         end
         module.stopPhraseNotePreviews()
+        restorePhraseBypass(false)
         heldNotes = {}
         lastTriggerNote = {}
     end
@@ -46,6 +76,7 @@ return function(modules)
     local phrasePlayback
 
     function module.clearPhrasePlayback()
+        restorePhraseBypass(true)
         phrasePlayback = nil
         phraseNotes = {}
     end
@@ -72,6 +103,7 @@ return function(modules)
         if not context or not context.valid then return end
         module.stopPhrase()
         module.stopPhraseNotePreviews()
+        restorePhraseBypass(false)
         local song, instrument = context.song, context.instrument
         local trackIndex = previewTrack(song)
         if not trackIndex or context.phraseIndex < 1 or context.phraseIndex > 126 then
@@ -137,15 +169,29 @@ return function(modules)
             if phrasePlayback and phrasePlayback.pitch == pitch and phrasePlayback.trackIndex == track then
                 module.stopPhrase()
             end
-            local mode = instrument.phrase_playback_mode
+            local off = renoise.Instrument.PHRASES_OFF
+            if phraseBypass and (phraseBypass.context ~= context or instrument.phrase_playback_mode ~= off
+                or instrument.phrase_program ~= 0) then
+                restorePhraseBypass(false)
+            end
             local ok, err = pcall(function()
-                instrument.phrase_playback_mode = renoise.Instrument.PHRASES_OFF
+                if not phraseBypass and (instrument.phrase_playback_mode ~= off or instrument.phrase_program ~= 0) then
+                    phraseBypass = {context = context, instrument = instrument, mode = instrument.phrase_playback_mode,
+                        program = instrument.phrase_program}
+                    instrument.phrase_playback_mode = off
+                    instrument.phrase_program = 0
+                end
                 song:trigger_instrument_note_on(context.instrumentIndex, track, pitch, volume)
             end)
-            instrument.phrase_playback_mode = mode
             if not ok then
+                restorePhraseBypass(false, true)
                 controls.showStatus("Note preview failed: " .. tostring(err))
                 return
+            end
+            if phraseBypass then
+                -- Keep Off in effect while Renoise processes the queued preview note.
+                if host.tool:has_timer(restorePhraseBypass) then host.tool:remove_timer(restorePhraseBypass) end
+                host.tool:add_timer(restorePhraseBypass, phraseBypassMilliseconds)
             end
         end
         phraseNotes[key] = {context = context, sample = sample, track = track, pitch = pitch,
@@ -157,6 +203,10 @@ return function(modules)
     --function to trigger a note on an instrument
     function module.triggerNoteOfCurrentInstrument(song, note_value, pressed, velocity, newOrChanged, instrument, special)
         if not host.canEditNotes(song) then return end
+        local phraseMode = host.isPhraseMode()
+        if pressed ~= false and (song.transport.playing or (phraseMode and not preferences.phraseNotePreview.value)) then
+            return
+        end
         --special trigger for selection
         if type(note_value) == "string" and note_value == "sel" then
             local triggered = {}
@@ -180,11 +230,8 @@ return function(modules)
             if not preferences.notePreview.value then
                 return
             end
-            if preferences.noNotePreviewDuringSongPlayback.value and song.transport.playing then
-                return
-            end
         end
-        if host.isPhraseMode() then
+        if phraseMode then
             triggerPhraseNote(note_value, pressed, velocity, instrument)
             return
         end
@@ -229,8 +276,10 @@ return function(modules)
                 timeline.notesPlaying[note_value] = nil
                 timeline.notesPlayingLine[note_value] = nil
             end
-            heldNotes[heldKey] = nil
-            song:trigger_instrument_note_off(instrument + 1, track, note_value)
+            if heldNotes[heldKey] then
+                song:trigger_instrument_note_off(instrument + 1, track, note_value)
+                heldNotes[heldKey] = nil
+            end
             session.refreshStates.refreshChordDetection = true
         else
             local polyLimit = preferences.previewPolyphony.value
