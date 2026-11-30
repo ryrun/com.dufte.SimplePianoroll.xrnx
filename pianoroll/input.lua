@@ -37,9 +37,11 @@ return function(modules)
 
     --table to save last playing note for qwerty playing
     local lastKeyboardNote = {}
+    local lastPianoKeyNote = {}
 
     function module.clearHeldNotes()
         lastKeyboardNote = {}
+        lastPianoKeyNote = {}
     end
 
     function module.setNoteEditMode(mode)
@@ -78,6 +80,13 @@ return function(modules)
     function module.keyClick(y, pressed)
         if not host.canEditNotes() then return end
         local note = geometry.gridOffset2NoteValue(y)
+        if pressed then
+            lastPianoKeyNote[y] = note
+        elseif lastPianoKeyNote[y] ~= nil then
+            note = lastPianoKeyNote[y]
+            lastPianoKeyNote[y] = nil
+        end
+        if note == nil then return end
         --disable edit mode
         if not host.isPhraseMode() then host.song.transport.edit_mode = false end
         --select all note events which have the specific note
@@ -567,10 +576,13 @@ return function(modules)
                     transpose = transpose * -1
                 end
                 if #selection.noteSelection > 0 and not module.modifier.keyAlt then
-                    editor.transposeSelectedNotes(transpose,
-                        (module.modifier.keyControl or module.modifier.keyRControl) and not (module.modifier.keyShift or module.modifier.keyRShift))
+                    local keepScale = (module.modifier.keyControl or module.modifier.keyRControl)
+                        and not (module.modifier.keyShift or module.modifier.keyRShift)
+                    local folded = geometry.foldedRows()
+                    editor.transposeSelectedNotes(transpose, keepScale, nil, folded)
                     keyInfoText = "Transpose selected notes"
-                    if (module.modifier.keyControl or module.modifier.keyRControl) and not (module.modifier.keyShift or module.modifier.keyRShift) then
+                    if folded then keyInfoText = keyInfoText .. " through folded rows" end
+                    if keepScale then
                         keyInfoText = keyInfoText .. ", keep in scale"
                     end
                 else

@@ -601,8 +601,7 @@ return function(modules)
     function module.selectRectangle(x, y, x2, y2, addToSelection)
         local smin = math.min(x, x2)
         local smax = math.max(x, x2)
-        local nmin = geometry.gridOffset2NoteValue(math.min(y, y2))
-        local nmax = geometry.gridOffset2NoteValue(math.max(y, y2))
+        local ymin, ymax = math.min(y, y2), math.max(y, y2)
         local note_data
         local newNoteSelection = {}
         local n = 0
@@ -610,8 +609,8 @@ return function(modules)
         --loop through all notes
         for key in pairs(grid.noteData) do
             note_data = grid.noteData[key]
-            if nmin <= note_data.note and
-                nmax >= note_data.note and
+            local row = geometry.noteValue2GridRowOffset(note_data.note, true)
+            if row and ymin <= row and ymax >= row and
                 (
                     (smin >= note_data.step and smin <= note_data.step + note_data.len - 1) or
                     (smax >= note_data.step and smax <= note_data.step + note_data.len - 1) or
@@ -660,7 +659,10 @@ return function(modules)
         -- convert mouse position to integer grid coordinates
         local gridWidth = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
         local cval_x = math.floor((gridWidth / pianorollColumns.width * event.position.x) + 1)
-        local cval_y = math.floor(geometry.gridHeight - (geometry.gridHeight / pianorollColumns.height * event.position.y) + 1)
+        local cval_y = math.floor(geometry.noteRowAtY(event.position.y))
+        if geometry.foldedRows() then
+            cval_y = geometry.clamp(cval_y, 1, geometry.visibleNoteRows())
+        end
 
         local now_ms = os.clock() * 1000
 
@@ -746,8 +748,9 @@ return function(modules)
                     for _, note_data in pairs(grid.noteData) do
                         local noteStart  = note_data.step
                         local noteEnd    = note_data.step + note_data.len - 1
-                        local noteY      = note_data.note
+                        local noteY      = geometry.noteValue2GridRowOffset(note_data.note)
                         local noteInside = false
+                        if not noteY then goto continue end
 
                         -- sweep along the note's time span to test inclusion
                         for nx = noteStart, noteEnd do
@@ -757,17 +760,11 @@ return function(modules)
                                 local xi, yi = poly[i].x, poly[i].y
                                 local xj, yj = poly[j].x, poly[j].y
 
-                                local yi_note = geometry.gridOffset2NoteValue(yi)
-                                local yj_note = geometry.gridOffset2NoteValue(yj)
-
                                 -- standard even–odd test: edge crosses the horizontal ray at noteY
-                                if ((yi_note > noteY) ~= (yj_note > noteY)) then
-                                    local denom = (yj_note - yi_note)
-                                    if denom ~= 0 then
-                                        local x_int = (xj - xi) * (noteY - yi_note) / denom + xi
-                                        if nx < x_int then
-                                            intersections = intersections + 1
-                                        end
+                                if ((yi > noteY) ~= (yj > noteY)) then
+                                    local x_int = (xj - xi) * (noteY - yi) / (yj - yi) + xi
+                                    if nx < x_int then
+                                        intersections = intersections + 1
                                     end
                                 end
                                 j = i
@@ -799,6 +796,7 @@ return function(modules)
                                 newNoteSelection[n] = note_data
                             end
                         end
+                        ::continue::
                     end
 
                     -- apply selection: either add single notes in add-mode or multiple notes

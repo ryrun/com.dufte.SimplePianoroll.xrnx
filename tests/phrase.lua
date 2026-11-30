@@ -154,7 +154,7 @@ local moving = note(1, 1, 60, 2)
 local blocker = note(1, 4, 67, 1)
 assert(pattern.writeNote(song, moving))
 assert(pattern.writeNote(song, blocker))
-local notes = pattern.readPatternNotes(song, 0, function(pitch) return pitch end, {})
+local notes = pattern.readPatternNotes(song, 0, {})
 assert(#notes == 2 and notes[1].ins == 2 and notes[1].dly == 16 and notes[1].end_dly == 32)
 assert(notes[1].sampleEffect == 9 and notes[1].sampleEffectAmount == 48)
 modules.selection.noteSelection = {moving}
@@ -289,6 +289,7 @@ geometry.gridStepSizeW, geometry.gridStepSizeH, geometry.noteOffset = 16, 10, 60
 modules.grid.noteData = {first = first, second = second}
 modules.grid.findNoteByButtonId = function(id) return modules.grid.noteData[id] end
 modules.grid.finishDragMeasurement = function() end
+modules.grid.finishFoldGesture = function() end
 modules.grid.fillPianoRoll = function() end
 modules.session.finishNoteDrag = function() end
 modules.preview.stopPhraseNotePreviews = function() end
@@ -400,7 +401,7 @@ assert(song.transport.edit_mode and song.transport.follow_player)
 assert(songData:line(2):note_column(1).note_value == 121)
 
 -- Dragging and right-click erasing use the selected phrase even when note buttons are overlaid.
-local dragged = pattern.readPatternNotes(song, 0, geometry.noteValue2GridRowOffset, {})[1]
+local dragged = pattern.readPatternNotes(song, 0, {})[1]
 dragged.idx, dragged.end_vel = "dragged", 255
 modules.grid.noteData = {dragged = dragged}
 views.dragged = {origin = {x = 16}, width = 16}
@@ -425,6 +426,7 @@ modules.grid.reindexNotes = function(notes)
     for _, value in ipairs(notes) do modules.grid.noteData[value.idx] = value end
 end
 modules.grid.noteKey = function(step, row, column) return step .. "_" .. row .. "_" .. column end
+modules.grid.noteRowForIndex = function(pitch) return geometry.noteValue2GridRowOffset(pitch, true) or -120 end
 prefs.resetNoteSizeOnNoteDraw = {value = true}
 context.phrase.instrument_column_visible = false
 mouseEvent("down", 50, 64)
@@ -432,9 +434,53 @@ assert(phrase:line(4):note_column(1).note_value == 61)
 assert(#modules.selection.noteSelection == 1)
 mouseEvent("up", 50, 64)
 
+-- A folded drag moves the grabbed note to the target row and keeps the selected interval.
+phrase = sequence(8)
+context.phrase = phrase
+assert(geometry.setFoldClasses({[0] = true, [4] = true}))
+geometry.noteOffset = 10
+local foldedC, foldedE = note(1, 2, 60, 0), note(1, 5, 64, 0)
+foldedC.idx, foldedE.idx = "first", "second"
+foldedC.dly, foldedC.end_dly, foldedE.dly, foldedE.end_dly = 0, 0, 0, 0
+pattern.writeNote(song, foldedC)
+pattern.writeNote(song, foldedE)
+modules.grid.noteData = {first = foldedC, second = foldedE}
+modules.selection.noteSelection = {foldedC, foldedE}
+views.first.origin.x, views.second.origin.x = 16, 64
+assert(key("f2"))
+mouseEvent("down", 19, 75, {{id = "first"}})
+mouseEvent("drag", 19, 75)
+mouseEvent("drag", 19, 65)
+mouseEvent("up", 19, 65)
+assert(phrase:line(2):note_column(1).note_value == 64 and phrase:line(5):note_column(1).note_value == 68)
+assert(geometry.setFoldClasses({[0] = true, [4] = true, [8] = true}))
+assert(key("up"))
+assert(phrase:line(2):note_column(1).note_value == 68 and phrase:line(5):note_column(1).note_value == 72)
+assert(key("down"))
+assert(phrase:line(2):note_column(1).note_value == 64 and phrase:line(5):note_column(1).note_value == 68)
+assert(key("up", "shift") and key("up", "shift", "released"))
+assert(phrase:line(2):note_column(1).note_value == 76 and phrase:line(5):note_column(1).note_value == 80)
+
+foldedE.note = 116
+phrase:line(5):note_column(1).note_value = foldedE.note
+assert(key("up"))
+assert(phrase:line(2):note_column(1).note_value == 76 and phrase:line(5):note_column(1).note_value == 116)
+
+-- A short folded keyboard starts at the top and the blank rows cannot receive notes.
+assert(geometry.setFoldClasses({[0] = true, [4] = true}))
+geometry.gridHeight, geometry.noteOffset = 24, 0
+views.pianorollColumns.height = 240
+assert(key("f1"))
+mouseEvent("down", 98, 200, {{id = "canvas"}})
+mouseEvent("up", 98, 200)
+assert(phrase:line(7):note_column(1).note_value >= 120)
+mouseEvent("down", 98, 5)
+mouseEvent("up", 98, 5)
+assert(phrase:line(7):note_column(1).note_value == 112)
+
 -- Locked Phrase Scripts yield mouse and keyboard events without editing.
 modules.host.canEditNotes = function() return false end
 assert(mouseEvent("down", 10, 63, {{id = "first"}}).type == "down")
-assert(not key("del") and phrase:line(4):note_column(1).note_value == 61)
+assert(not key("del") and phrase:line(2):note_column(1).note_value == 76)
 
 renoise = savedRenoise

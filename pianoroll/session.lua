@@ -664,7 +664,7 @@ return function(modules)
                 geometry.gridHeight = preferences.gridHeight.value
                 geometry.stepOffset = 0
                 -- default offset
-                geometry.noteOffset = geometry.clamp(28, 0, 119 - geometry.gridHeight)
+                geometry.centerNoteViewport(28 + math.floor((geometry.gridHeight - 1) / 2))
                 --reset note btn table
                 grid.noteButtons = {}
                 dialog.vb = renoise.ViewBuilder()
@@ -677,10 +677,10 @@ return function(modules)
             if host.canEditNotes() then timeline.fillTimeline() end
             --center note view
             if grid.lowestNote ~= nil and preferences.centerViewOnOpen.value then
-                geometry.noteOffset = geometry.clamp(math.floor(((grid.lowestNote + grid.highestNote) / 2) - (geometry.gridHeight / 2)), 0,
-                    dialog.noteSlider.max - dialog.noteSlider.pagestep)
+                geometry.centerNoteViewport(math.floor((grid.lowestNote + grid.highestNote) / 2))
+                module.refreshStates.updateGridCanvas = true
             end
-            dialog.setScrollbarValue(dialog.noteSlider.max - dialog.noteSlider.pagestep - geometry.noteOffset, dialog.noteSlider)
+            dialog.syncNoteScrollbar()
 
             module.refreshStates.refreshPianoRollNeeded = true
             --reset rebuild flag

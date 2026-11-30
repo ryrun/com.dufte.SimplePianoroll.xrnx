@@ -96,6 +96,19 @@ return function(modules)
         end
     end
 
+    local syncingNoteScrollbar = false
+
+    function module.syncNoteScrollbar()
+        local scrollbar = module.noteSlider
+        local count, page = geometry.noteRowCount(), geometry.visibleNoteRows()
+        syncingNoteScrollbar = true
+        if scrollbar.max ~= count or scrollbar.pagestep ~= page then
+            module.setScrollbarMax(count, page, scrollbar)
+        end
+        module.setScrollbarValue(count - page - geometry.noteOffset, scrollbar)
+        syncingNoteScrollbar = false
+    end
+
     --bring focus back to main dialog, when out of focus
     function module.restoreFocus()
         --dont set focus on note control refresh
@@ -213,10 +226,12 @@ return function(modules)
                     height = gridStepSizeH * (gridHeight + 12),
                     mode = "plain", -- we do fill the entire canvas
                     render = function(context)
-                        local gH = gridHeight + 12
+                        local folded = geometry.foldedRows()
+                        local gH = folded and gridHeight or gridHeight + 12
+                        local activeRows = folded and geometry.visibleNoteRows() or gH
                         local gW = math.ceil(gridWidth * preferences.gridXZoom.value)
                         local w = context.size.width / gW
-                        local h = context.size.height / gH
+                        local h = gridStepSizeH
                         local target = host.noteTarget()
                         if not target then
                             context.fill_color = colors.colorBaseGridColor
@@ -231,9 +246,10 @@ return function(modules)
 
                         --row coloring
                         context.fill_color = colors.shadeColor(colors.colorBaseGridColor, preferences.outOfNoteScaleShadingAmount.value)
-                        for y = 0, gH do
-                            local yPLusOffMod12 = (gH - y - 1) % 12
-                            if not scale.noteInScale(yPLusOffMod12) then
+                        for y = 0, gH - 1 do
+                            local pitch = gH - y - 1
+                            if folded then pitch = geometry.gridOffset2NoteValue(activeRows - y) end
+                            if pitch and not scale.noteInScale(pitch % 12) then
                                 context:begin_path()
                                 context:move_to(0, y * h)
                                 context:line_to(w * gW, y * h)
@@ -278,12 +294,21 @@ return function(modules)
                         --octave lines
                         context.stroke_color = colors.shadeColor(colors.colorBaseGridColor,
                             preferences.outOfNoteScaleShadingAmount.value + 0.5)
-                        for y = 0, gH do
-                            if
-                                scale.currentScaleOffset and (
+                        local octaveRoot = preferences.gridHLines.value == 2 and 0
+                            or preferences.gridHLines.value == 3 and scale.currentScaleOffset and scale.currentScaleOffset - 1
+                        for y = 0, gH - 1 do
+                            local octaveLine
+                            if folded then
+                                local pitch = geometry.gridOffset2NoteValue(activeRows - y)
+                                local below = geometry.gridOffset2NoteValue(activeRows - y - 1)
+                                octaveLine = octaveRoot and pitch and below
+                                    and math.floor((pitch - octaveRoot) / 12) ~= math.floor((below - octaveRoot) / 12)
+                            else
+                                octaveLine = scale.currentScaleOffset and (
                                     (preferences.gridHLines.value == 2 and (gH - y) % 12 == 1) or
                                     (preferences.gridHLines.value == 3 and (gH - y - scale.currentScaleOffset) % 12 == 0))
-                            then
+                            end
+                            if octaveLine then
                                 context:begin_path()
                                 context:move_to(0, (y + 1) * h)
                                 context:line_to(w * gW, (y + 1) * h)
@@ -337,9 +362,12 @@ return function(modules)
                         end
 
                         --Darken sections in the grid that cannot be used
+                        context.fill_color = { 0, 0, 0, 125 }
                         if steps < gW then
-                            context.fill_color = { 0, 0, 0, 125 }
-                            context:fill_rect(w * steps, 0, context.size.width, context.size.height)
+                            context:fill_rect(w * steps, 0, w * (gW - steps), activeRows * h)
+                        end
+                        if activeRows < gH then
+                            context:fill_rect(0, activeRows * h, context.size.width, (gH - activeRows) * h)
                         end
                     end
                 },
@@ -360,7 +388,17 @@ return function(modules)
                         local mirrorMode = preferences.mirroringGhostTrack.value
                         local w = context.size.width / gW
                         local h = context.size.height / gridHeight
-                        local note, note_column, rowoffset
+                        local note, note_column
+                        local function drawGhost(pitch, xStart, xEnd)
+                            local row = geometry.noteValue2GridRowOffset(pitch)
+                            if row then
+                                local y = geometry.noteRowTop(row)
+                                context:move_to(xStart, y)
+                                context:line_to(xEnd, y)
+                                context:line_to(xEnd, y + h)
+                                context:line_to(xStart, y + h)
+                            end
+                        end
                         -- check if track is empty
                         if not host.song.selected_pattern:track(trackIndex).is_empty then
                             -- Set the fill color for the ghost track visualization
@@ -371,14 +409,14 @@ return function(modules)
                                 if track:column_is_muted(c) then
                                     goto continue
                                 end
-                                rowoffset = nil
+                                local activePitch
                                 -- Search for the first valid note in the offset range
                                 if geometry.stepOffset > 0 then
                                     for i = geometry.stepOffset, 1, -1 do
                                         note_column = lineValues[i]:note_column(c)
                                         note = note_column.note_value
                                         if note < 120 then
-                                            rowoffset = geometry.noteValue2GridRowOffset(note, mirrorMode)
+                                            activePitch = note
                                             break
                                         elseif note == 120 then
                                             break
@@ -390,33 +428,21 @@ return function(modules)
                                     local lineIndex = s + geometry.stepOffset
                                     note_column = lineValues[lineIndex]:note_column(c)
                                     note = note_column.note_value
-                                    -- Update row offset based on the current note value
                                     if note < 120 then
-                                        rowoffset = geometry.noteValue2GridRowOffset(note, mirrorMode)
+                                        activePitch = note
                                     elseif note == 120 then
-                                        rowoffset = nil
+                                        activePitch = nil
                                     end
 
-                                    -- If a valid row offset exists, draw the ghost notes
-                                    if rowoffset then
-                                        local y_base = (gridHeight - rowoffset) * h
+                                    if activePitch then
                                         local x_start, x_end = (s - 1) * w, s * w
 
                                         if mirrorMode then
-                                            -- Mirror mode: Draw repeated notes across octaves
-                                            for i = -108, 108, 12 do
-                                                local y_offset = y_base + (i * h)
-                                                context:move_to(x_start, y_offset)
-                                                context:line_to(x_end, y_offset)
-                                                context:line_to(x_end, y_offset + h)
-                                                context:line_to(x_start, y_offset + h)
+                                            for pitch = activePitch % 12, 119, 12 do
+                                                drawGhost(pitch, x_start, x_end)
                                             end
                                         else
-                                            -- Normal mode: Draw a single note
-                                            context:move_to(x_start, y_base)
-                                            context:line_to(x_end, y_base)
-                                            context:line_to(x_end, y_base + h)
-                                            context:line_to(x_start, y_base + h)
+                                            drawGhost(activePitch, x_start, x_end)
                                         end
                                     end
                                 end
@@ -440,20 +466,20 @@ return function(modules)
                     if mouse.xypadpos.previewmode then
                         -- Draws a vertical line in preview mode
                         context:move_to(0, 0)
-                        context:line_to(0, context.size.height)
+                        context:line_to(0, geometry.noteRowTop(0))
                     else
                         -- Calculate grid dimensions
                         local gW = math.ceil(gridWidth * preferences.gridXZoom.value)
-                        local w, h = context.size.width / gW, context.size.height / gridHeight
+                        local w = context.size.width / gW
                         local rx, rx2 = math.min(mouse.xypadpos.nx, mouse.xypadpos.x) - 1, math.max(mouse.xypadpos.nx, mouse.xypadpos.x)
-                        local ry, ry2 = gridHeight - math.max(mouse.xypadpos.ny, mouse.xypadpos.y),
-                            gridHeight - math.min(mouse.xypadpos.ny, mouse.xypadpos.y) + 1
+                        local ry = geometry.noteRowTop(math.max(mouse.xypadpos.ny, mouse.xypadpos.y))
+                        local ry2 = geometry.noteRowTop(math.min(mouse.xypadpos.ny, mouse.xypadpos.y) - 1)
                         -- Draws a rectangle based on the current xypadpos coordinates
-                        context:move_to(rx * w, ry * h)
-                        context:line_to(rx2 * w, ry * h)
-                        context:line_to(rx2 * w, ry2 * h)
-                        context:line_to(rx * w, ry2 * h)
-                        context:line_to(rx * w, ry * h)
+                        context:move_to(rx * w, ry)
+                        context:line_to(rx2 * w, ry)
+                        context:line_to(rx2 * w, ry2)
+                        context:line_to(rx * w, ry2)
+                        context:line_to(rx * w, ry)
                     end
                     context:stroke()
                 end
@@ -496,10 +522,15 @@ return function(modules)
             background = "plain",
             pagestep = gridHeight,
             notifier = function(number)
-                local noteOffset = defaultPreferences.noteValueMax - math.floor(number) - gridHeight
+                if syncingNoteScrollbar then return end
+                local noteOffset = geometry.noteRowCount() - math.floor(number) - geometry.visibleNoteRows()
                 if noteOffset ~= geometry.noteOffset then
                     geometry.noteOffset = noteOffset
                     session.refreshStates.refreshPianoRollNeeded = true
+                    if geometry.foldedRows() then
+                        session.refreshStates.updateGridCanvas = true
+                        session.refreshStates.updateGhostTrackCanvas = not host.isPhraseMode()
+                    end
                 end
             end,
             value = 0
@@ -734,10 +765,19 @@ return function(modules)
                                 },
                                 module.vb:row {
                                     margin = -1,
+                                    spacing = 0,
+                                    module.noteControl("button", {
+                                        id = "foldnotes",
+                                        bitmap = "Icons/Transport_PatternJumpOn.bmp",
+                                        width = module.noteSlider.width,
+                                        height = gridStepSizeH + 5,
+                                        tooltip = "Show only the pitch classes used in the current pattern track or phrase",
+                                        notifier = grid.toggleFold,
+                                    }, true),
                                     module.noteControl("button", {
                                         id = "currentscale",
                                         text = "",
-                                        width = geometry.pianoKeyWidth + module.noteSlider.width,
+                                        width = geometry.pianoKeyWidth,
                                         height = gridStepSizeH + 5,
                                         tooltip = "Scale highlighting\nIf you hold down the Ctrl key while clicking, you switch to relative minor or major.",
                                         notifier = function()

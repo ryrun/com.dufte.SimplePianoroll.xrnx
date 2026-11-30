@@ -22,18 +22,20 @@ local function testRedraw()
             defaultPreferences={gridXZoomMax=4}},
         colors = {setNoteColor = function() end},
         dialog={vb=viewBuilder,vbw=views}, timeline={lastStepOn=2}, session={refreshStates={}},
-        grid={}, selection={}, pattern={}, scale={}, controls={},
+        grid={}, selection={}, pattern={}, scale={}, controls={}, mouse={}, music={},
     }
     modules.host.noteTarget = function()
         return require("pianoroll.note_target").forSong(modules.host.song)
     end
     local rowForNote = modules.geometry.noteValue2GridRowOffset
     require("pianoroll.geometry")(modules)
+    local normalRowForNote = modules.geometry.noteValue2GridRowOffset
     modules.geometry.stepOffset = 1
     modules.geometry.noteValue2GridRowOffset = rowForNote
     require("pianoroll.ui.dialog")(modules)
     require("pianoroll.selection")(modules)
     require("pianoroll.ui.grid")(modules)
+    require("pianoroll.music")(modules)
     local notes = {
         {column = 1, line = 2, step = 1, rowIndex = 13, note = 60, len = 3, noteString = "C-4",
             vel = 435, pan = 64, dly = 32, end_dly = 64, ins = 0, noteoff = true},
@@ -234,6 +236,88 @@ local function testRedraw()
     end
     print = originalPrint
     assert(#reports == 2)
+
+    -- Fold from the entire target, including notes beyond the horizontal viewport.
+    geometry.noteValue2GridRowOffset = normalRowForNote
+    geometry.gridWidth, geometry.stepOffset, geometry.noteOffset = 12, 0, 24
+    prefs.gridXZoom.value = 1
+    prefs.enableKeyInfo, prefs.scaleHighlightingType = {value = false}, {value = 5}
+    prefs.keyboardStyle, prefs.keyLabels = {value = 2}, {value = 1}
+    views.key_state_panel, views.foldnotes, views.canvas_ghosttrack = {}, {}, {}
+    for row = 1, geometry.gridHeight do views["k" .. row] = {} end
+    local song = modules.host.song
+    song.selected_pattern.number_of_lines = 48
+    song.selected_pattern_index, song.selected_track_index, song.selected_instrument_index = 1, 1, 1
+    song.selected_track.visible_note_columns = 0
+    modules.colors.colorStepOn, modules.colors.colorDefault = {}, {}
+    modules.dialog.noteSlider = {min = 0, max = 120, pagestep = 24, value = 0}
+    modules.scale.setScaleHighlighting = function() end
+    modules.selection.updateNoteSelection = function() end
+    modules.selection.noteSelection = {}
+    modules.timeline.notesPlaying = {}
+    modules.timeline.refreshPlaybackPosIndicator = function() end
+    local gestureActive = false
+    modules.mouse.noteGestureActive = function() return gestureActive end
+    local patternNotes = {
+        {note = 24, len = 2, line = 2, step = 2, column = 1, ins = 0},
+        {note = 40, len = 2, line = 48, step = 48, column = 1, ins = 0},
+    }
+    modules.pattern.readPatternNotes = function() return patternNotes, #patternNotes, {}, 0 end
+    grid.toggleFold()
+    grid.fillPianoRoll()
+    assert(views.foldnotes.color == modules.colors.colorStepOn)
+    assert(geometry.noteRowCount() == 20 and not views.k21.visible)
+    assert(modules.dialog.noteSlider.max == 20 and modules.dialog.noteSlider.pagestep == 20)
+    for octave = 0, 9 do
+        local row = octave * 2 + 1
+        assert(geometry.gridOffset2NoteValue(row) == octave * 12)
+        assert(geometry.gridOffset2NoteValue(row + 1) == octave * 12 + 4)
+        assert(geometry.noteValue2GridRowOffset(octave * 12 + 4) == row + 1)
+        assert(geometry.noteValue2GridRowOffset(octave * 12 + 1, true) == nil)
+    end
+    assert(views.k6.text == "E-2" and views.k20.text == "E-9" and views.k20.origin.y == -2)
+    assert(grid.getNoteButtons("2_5_1").origin.y == (20 - 5) * geometry.gridStepSizeH - 1)
+    assert(math.floor(geometry.noteRowAtY(5)) == 20)
+    assert(geometry.noteRowAtY(21 * geometry.gridStepSizeH) == 0)
+    assert(geometry.gridOffset2NoteValue(21) == nil)
+
+    -- A new pitch remains in the note model during a gesture and becomes visible on release.
+    gestureActive = true
+    patternNotes[2].note = 43
+    grid.fillPianoRoll()
+    assert(geometry.noteValue2GridRowOffset(43, true) == nil)
+    assert(grid.findNoteAt(48, grid.noteRowForIndex(43), 1).note == 43)
+    gestureActive = false
+    grid.finishFoldGesture()
+    assert(states.refreshPianoRollNeeded)
+    grid.fillPianoRoll()
+    assert(geometry.noteValue2GridRowOffset(43) == 8 and geometry.noteValue2GridRowOffset(40) == nil)
+
+    -- A new, empty target stays open to all pitches until the next toggle.
+    song.selected_pattern_index = 2
+    patternNotes = {}
+    grid.fillPianoRoll()
+    assert(geometry.noteRowCount() == 120 and views.k24.visible)
+    patternNotes[1] = {note = 48, len = 1, line = 3, step = 3, column = 1, ins = 0}
+    grid.fillPianoRoll()
+    assert(geometry.noteRowCount() == 120)
+    grid.toggleFold()
+    grid.fillPianoRoll()
+    assert(views.k6.text == "" and views.k24.origin.y == -2)
+    grid.toggleFold()
+    grid.fillPianoRoll()
+    assert(geometry.noteRowCount() == 10)
+
+    local phraseTarget = {isPhrase = true, columns = {visible_note_columns = 0}, numberOfLines = 48, tpl = 12, lpb = 4}
+    modules.host.phraseContext = {}
+    modules.host.noteTarget = function() return phraseTarget end
+    patternNotes[2] = {note = 61, len = 1, line = 4, step = 4, column = 1, ins = 0}
+    patternNotes[3] = {note = 74, len = 1, line = 5, step = 5, column = 1, ins = 0}
+    grid.fillPianoRoll()
+    assert(geometry.noteRowCount() == 30 and modules.dialog.noteSlider.max - modules.dialog.noteSlider.pagestep == 6)
+    geometry.noteOffset = 6
+    modules.dialog.syncNoteScrollbar()
+    assert(geometry.gridOffset2NoteValue(24) == 110 and modules.dialog.noteSlider.value == 0)
 end
 
 testRedraw()

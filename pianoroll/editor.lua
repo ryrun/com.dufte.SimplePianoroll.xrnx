@@ -338,8 +338,17 @@ return function(modules)
     end
 
     --transpose each selected notes
-    function module.transposeSelectedNotes(transpose, keepscale, nopreview)
+    function module.transposeSelectedNotes(transpose, keepscale, nopreview, useFoldRows)
         local lineValues = host.noteTarget().sequence.lines
+        local destinations
+        if useFoldRows then
+            destinations = {}
+            for _, note in ipairs(selectionModule.noteSelection) do
+                local pitch = geometry.foldedTransposeTarget(note.note, transpose, keepscale and scale.noteInScale)
+                if pitch == nil then return false end
+                destinations[note] = pitch
+            end
+        end
         local ret = true
         local lo, hi = math.huge, -math.huge
         --resort note selection table or check for highest and lowest note
@@ -381,7 +390,9 @@ return function(modules)
             --transpose
             local note_column = lineValues[selectionModule.noteSelection[key].line]:note_column(selectionModule.noteSelection[key].column)
             --flip jut flip the note
-            if transpose == "invup" then
+            if destinations then
+                transposeVal = destinations[selectionModule.noteSelection[key]]
+            elseif transpose == "invup" then
                 transposeVal = selectionModule.noteSelection[key].note + 12
             elseif transpose == "invdown" then
                 transposeVal = selectionModule.noteSelection[key].note - 12

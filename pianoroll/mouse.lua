@@ -66,6 +66,10 @@ return function(modules)
         stepPreview = false
     end
 
+    function module.noteGestureActive()
+        return module.xypadpos.gestureActive == true
+    end
+
     --refresh mouse cursor in pianorollColumns
     function module.updateCursor()
         local pianorollColumns = dialog.vbw["pianorollColumns"]
@@ -144,6 +148,8 @@ return function(modules)
 
     --will be called, when an empty grid button was clicked
     local function pianoGridClick(x, y, released)
+        local pitch = geometry.gridOffset2NoteValue(y)
+        if pitch == nil then return end
         local outside = false
         local noteDrawn = {}
 
@@ -213,7 +219,7 @@ return function(modules)
         end
         if released then
             --set paste cursor
-            editor.pasteCursor = { x + geometry.stepOffset, geometry.gridOffset2NoteValue(y) }
+            editor.pasteCursor = { x + geometry.stepOffset, pitch }
             if host.isPhraseMode() then editor.jumpToNoteInPattern(x + geometry.stepOffset) end
 
             if controls.checkMode("pen") then
@@ -258,9 +264,9 @@ return function(modules)
                 local chord = chordStamping.chordPainter
                 for cidx = 1, #chord do
                     notesOnLine = {}
-                    note_value = geometry.gridOffset2NoteValue(y + chord[cidx])
+                    note_value = pitch + chord[cidx]
                     note_value = editor.modifyNoteValueChord(note_value, last_note_value)
-                    if note_value >= 0 and note_value <= 120 and not noteDrawn[note_value] then
+                    if note_value >= 0 and note_value < 120 and not noteDrawn[note_value] then
                         last_note_value = note_value
                         --prevent duplicate notes
                         noteDrawn[note_value] = true
@@ -299,7 +305,7 @@ return function(modules)
                         --
                         --create note data table
                         new_note_data = {
-                            idx = grid.noteKey(x - geometry.stepOffset, geometry.noteValue2GridRowOffset(note_value, true), column),
+                            idx = grid.noteKey(x - geometry.stepOffset, grid.noteRowForIndex(note_value), column),
                             line = x,
                             step = x - geometry.stepOffset,
                             note = note_value,
@@ -496,6 +502,9 @@ return function(modules)
 
     local function drawSelectionRectangle(x, y, addToSelection)
         local state = module.xypadpos
+        if geometry.foldedRows() then
+            y = geometry.clamp(y, 1, geometry.visibleNoteRows())
+        end
         local canvas = dialog.vbw.canvas_selection
         state.x, state.y = x, y
         if not canvas.visible then canvas.origin = {x = 0, y = 0} end
@@ -503,6 +512,24 @@ return function(modules)
         canvas.visible = true
         selection.selectRectangle(x, y, state.nx, state.ny, addToSelection)
         state.dragging = true
+    end
+
+    local function transposeDraggedNotes(rowDelta)
+        if not geometry.foldedRows() then
+            return session.editDraggedNotes(editor.transposeSelectedNotes, rowDelta, nil, true)
+        end
+        local state = module.xypadpos
+        local anchor = grid.noteData[state.idx] or selection.noteSelection[state.selection_key] or selection.noteSelection[1]
+        if not anchor then return false end
+        local anchorRow = geometry.noteValue2GridRowOffset(anchor.note, true)
+        if not anchorRow then return false end
+        local pitch = geometry.gridOffset2NoteValue(anchorRow + rowDelta)
+        if pitch == nil then return false end
+        local semitones = pitch - anchor.note
+        for _, note in ipairs(selection.noteSelection) do
+            if note.note + semitones < 0 or note.note + semitones >= 120 then return false end
+        end
+        return session.editDraggedNotes(editor.transposeSelectedNotes, semitones, nil, true)
     end
 
     local function handlePhraseRectangle(event, x, y, startButton)
@@ -558,6 +585,13 @@ return function(modules)
     --handle mouse events
     function module.handleMouse(event)
         if not host.canEditNotes() then return event end
+        if event.type == "down" then
+            module.xypadpos.gestureActive = true
+        elseif event.type == "up" or (module.noteGestureActive() and (event.type == "enter" or event.type == "move")
+            and event.button_flags and not (event.button_flags.left or event.button_flags.right or event.button_flags.middle)) then
+            module.xypadpos.gestureActive = false
+            grid.finishFoldGesture()
+        end
         local flags = event.modifier_flags or {}
         local phraseMode = host.isPhraseMode()
         if phraseMode then
@@ -568,6 +602,7 @@ return function(modules)
         local x, y, clickedNote, hitGrid, forceScaling, val_x, val_y, quickRefresh, forceFullRefresh
         local gridWidthScaled = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
         local minGridStep = geometry.computeAlignedGridSkipX()
+        local visibleRows = geometry.visibleNoteRows()
 
         if phraseMode then
             local startButton
@@ -581,9 +616,9 @@ return function(modules)
             end
             if startButton or module.xypadpos.phraseRectangle then
                 local column = math.floor(gridWidthScaled * event.position.x / pianorollColumns.width) + 1
-                local row = math.floor(geometry.gridHeight - geometry.gridHeight * event.position.y / pianorollColumns.height + 1)
+                local row = math.floor(geometry.noteRowAtY(event.position.y))
                 column = geometry.clamp(column, 1, gridWidthScaled)
-                row = geometry.clamp(row, 1, geometry.gridHeight)
+                row = geometry.clamp(row, 1, visibleRows)
                 if handlePhraseRectangle(event, column, row, startButton) then return end
             end
         end
@@ -663,7 +698,8 @@ return function(modules)
         else
             --calculate grid pos
             val_x = (gridWidthScaled / pianorollColumns.width * event.position.x) + 1
-            val_y = geometry.gridHeight - (geometry.gridHeight / pianorollColumns.height * event.position.y) + 1
+            val_y = geometry.noteRowAtY(event.position.y)
+            local inactiveRow = visibleRows < geometry.gridHeight and val_y <= 1
 
             --special note selection method via invisible lasso
             if preferences.enableInvisibleLasso.value then
@@ -696,8 +732,8 @@ return function(modules)
                     --check which notes are hit
                     for key in pairs(grid.noteData) do
                         local note_data = grid.noteData[key]
-                        if selection.posInNoteRange(val_x + geometry.stepOffset, note_data) and #selection.noteSelection == 0
-                            and note_data.note == geometry.gridOffset2NoteValue(math.min(geometry.gridHeight, math.floor(val_y)))
+                        if not inactiveRow and selection.posInNoteRange(val_x + geometry.stepOffset, note_data) and #selection.noteSelection == 0
+                            and note_data.note == geometry.gridOffset2NoteValue(math.min(visibleRows, math.floor(val_y)))
                             and not selection.noteInSelection(note_data) then
                             if host.isPhraseMode() then
                                 editor.setUndoDescription("Delete phrase note ...")
@@ -766,7 +802,7 @@ return function(modules)
                         module.xypadpos.dragging = true
                         module.xypadpos.distanceblock = true
                         module.xypadpos.x = val_x
-                        module.xypadpos.y = val_y
+                        module.xypadpos.y = geometry.foldedRows() and module.xypadpos.ny or val_y
                     end
 
                     --disable distant block
@@ -944,7 +980,7 @@ return function(modules)
                             previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
                             for d = math.abs(math.floor(module.xypadpos.y) - math.floor(val_y + 0.1)), 1, -1 do
                                 quickRefresh = true
-                                if session.editDraggedNotes(editor.transposeSelectedNotes, -d, nil, true) then
+                                if transposeDraggedNotes(-d) then
                                     module.xypadpos.y = math.floor(module.xypadpos.y) - d
                                     break
                                 end
@@ -966,7 +1002,7 @@ return function(modules)
                             previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
                             for d = math.abs(math.floor(module.xypadpos.y) - math.floor(val_y - 0.1)), 1, -1 do
                                 quickRefresh = true
-                                if session.editDraggedNotes(editor.transposeSelectedNotes, d, nil, true) then
+                                if transposeDraggedNotes(d) then
                                     module.xypadpos.y = math.floor(module.xypadpos.y) + d
                                     break
                                 end
@@ -974,12 +1010,12 @@ return function(modules)
                             previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", true)
                         end
                         --y-scroll through, when note hits border
-                        if module.xypadpos.y > geometry.gridHeight and dialog.noteSlider.value > 0 then
-                            local delta = math.ceil(module.xypadpos.y - geometry.gridHeight)
+                        if module.xypadpos.y > visibleRows and dialog.noteSlider.value > 0 then
+                            local delta = math.ceil(module.xypadpos.y - visibleRows)
                             module.xypadpos.y = module.xypadpos.y - delta
                             dialog.setScrollbarValue(dialog.noteSlider.value - delta, dialog.noteSlider)
                             forceFullRefresh = true
-                        elseif module.xypadpos.y < 1 and dialog.noteSlider.value < dialog.noteSlider.max then
+                        elseif module.xypadpos.y < 1 and dialog.noteSlider.value < dialog.noteSlider.max - dialog.noteSlider.pagestep then
                             local delta = math.ceil(1 - module.xypadpos.y)
                             module.xypadpos.y = module.xypadpos.y + delta
                             dialog.setScrollbarValue(dialog.noteSlider.value + delta, dialog.noteSlider)
@@ -1026,10 +1062,14 @@ return function(modules)
                     end
                 end
                 if host.isPhraseMode() and val_x >= 1 and val_x < gridWidthScaled + 1
-                    and val_y > 1 and val_y <= geometry.gridHeight + 1 then
+                    and val_y > 1 and val_y <= visibleRows + 1 then
                     hitGrid = true
                 end
-                x, y = math.floor(val_x), math.min(geometry.gridHeight, math.floor(val_y))
+                x, y = math.floor(val_x), math.min(visibleRows, math.floor(val_y))
+                if geometry.foldedRows() and not clickedNote and (inactiveRow or geometry.gridOffset2NoteValue(y) == nil) then
+                    module.updateCursor()
+                    return
+                end
 
                 if event.type == "down" and (
                         (controls.checkMode("pen") and event.button == "middle") or

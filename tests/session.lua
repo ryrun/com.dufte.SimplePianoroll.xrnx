@@ -149,6 +149,7 @@ require("pianoroll.music")(modules)
 require("pianoroll.scale")(modules)
 modules.geometry.noteOffset = 0
 modules.geometry.gridHeight = 2
+modules.geometry.gridStepSizeH = 15
 modules.geometry.pianoKeyWidth = 64
 local preferences = modules.settings.preferences
 preferences.notePreview = {value = true}

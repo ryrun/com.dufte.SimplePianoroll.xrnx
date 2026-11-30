@@ -5,6 +5,80 @@ return function(modules)
     local dialog = modules.dialog
 
     module.stepOffset = 0
+    local pitchCount = 120
+    local foldedPitches, foldedIndices
+
+    function module.foldedRows()
+        return foldedPitches ~= nil
+    end
+
+    function module.foldedTransposeTarget(pitch, semitones, acceptsPitch)
+        local direction = semitones > 0 and 1 or -1
+        local limit = semitones > 0 and pitchCount - 1 or 0
+        for candidate = pitch + semitones, limit, direction do
+            if foldedIndices[candidate] and (not acceptsPitch or acceptsPitch(candidate)) then
+                return candidate
+            end
+        end
+    end
+
+    function module.noteRowCount()
+        return foldedPitches and #foldedPitches or pitchCount
+    end
+
+    function module.visibleNoteRows()
+        return math.min(module.gridHeight, module.noteRowCount())
+    end
+
+    function module.noteRowTop(row)
+        return (module.visibleNoteRows() - row) * module.gridStepSizeH
+    end
+
+    function module.noteRowAtY(y)
+        return module.visibleNoteRows() - y / module.gridStepSizeH + 1
+    end
+
+    function module.centerNoteViewport(pitch)
+        local index = pitch
+        if foldedPitches then
+            index = 0
+            for i = 2, #foldedPitches do
+                if math.abs(foldedPitches[i] - pitch) >= math.abs(foldedPitches[index + 1] - pitch) then break end
+                index = i - 1
+            end
+        end
+        module.noteOffset = module.clamp(index - math.floor((module.visibleNoteRows() - 1) / 2),
+            0, module.noteRowCount() - module.visibleNoteRows())
+    end
+
+    function module.setFoldClasses(classes)
+        local pitches, indices
+        if classes and next(classes) then
+            pitches, indices = {}, {}
+            for pitch = 0, pitchCount - 1 do
+                if classes[pitch % 12] then
+                    pitches[#pitches + 1] = pitch
+                    indices[pitch] = #pitches - 1
+                end
+            end
+            if #pitches == pitchCount then pitches, indices = nil, nil end
+        end
+        if not pitches and not foldedPitches then return false end
+        if pitches and foldedPitches and #pitches == #foldedPitches then
+            local identical = true
+            for i = 1, #pitches do
+                if pitches[i] ~= foldedPitches[i] then
+                    identical = false
+                    break
+                end
+            end
+            if identical then return false end
+        end
+        local center = module.gridOffset2NoteValue(math.ceil(module.visibleNoteRows() / 2))
+        foldedPitches, foldedIndices = pitches, indices
+        module.centerNoteViewport(center)
+        return true
+    end
 
     --force value between and inclusive min/max values, return lowerBound when value is nan
     function module.clamp(value, lowerBound, upperBound)
@@ -113,15 +187,20 @@ return function(modules)
 
     --convert the note value to a grid y position
     function module.noteValue2GridRowOffset(noteValue, allowOutside)
-        noteValue = noteValue + (-module.noteOffset) + 1
-        if (noteValue >= 1 and noteValue <= module.gridHeight) or allowOutside then
-            return noteValue
+        local index = noteValue
+        if foldedIndices then index = foldedIndices[noteValue] end
+        if index == nil then return nil end
+        local row = index - module.noteOffset + 1
+        if (row >= 1 and row <= module.gridHeight) or allowOutside then
+            return row
         end
         return nil
     end
 
     --convert grid y value to note value
     function module.gridOffset2NoteValue(y)
-        return y + module.noteOffset - 1
+        local index = y + module.noteOffset - 1
+        if foldedPitches then return foldedPitches[index + 1] end
+        return index
     end
 end

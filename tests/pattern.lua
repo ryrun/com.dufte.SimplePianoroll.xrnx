@@ -33,12 +33,12 @@ local song = {
 }
 local scaleNotes = {}
 local notes, count, instruments, firstInstrument =
-    modules.pattern.readPatternNotes(song, 1, function(note) return note - 36 end, scaleNotes)
+    modules.pattern.readPatternNotes(song, 1, scaleNotes)
 assert(count == 4 and #notes == 4)
 assert(instruments[1] == 2 and instruments[2] == 2 and instruments[3] == nil)
 assert(firstInstrument == 1)
 assert(scaleNotes["1_1"] == 0 and scaleNotes["1_3"] == nil)
-assert(notes[1].line == 1 and notes[1].column == 1 and notes[1].step == 0 and notes[1].rowIndex == 24)
+assert(notes[1].line == 1 and notes[1].column == 1 and notes[1].step == 0)
 assert(notes[1].len == 2 and notes[1].note == 60 and notes[1].noteString == "60")
 assert(notes[1].vel == nil and notes[1].end_vel == 0xC4 and notes[1].pan == nil)
 assert(notes[1].noteoff == false)

@@ -301,7 +301,7 @@ return function(modules)
         return false
     end
 
-    function module.readPatternNotes(song, stepOffset, rowForNote, usedNoteIndices, currentInstrument)
+    function module.readPatternNotes(song, stepOffset, usedNoteIndices, currentInstrument)
         local target = host.noteTarget(song)
         if not target then return {}, 0, {}, currentInstrument end
         local track = target.columns
@@ -324,7 +324,6 @@ return function(modules)
             local current_note_end_dly = 0
             local current_note_step
             local current_note_line
-            local current_note_rowIndex
             local column_is_muted = track:column_is_muted(c)
 
             local function finishNote(noteoff)
@@ -334,7 +333,6 @@ return function(modules)
                     column = c,
                     line = current_note_line,
                     step = current_note_step,
-                    rowIndex = current_note_rowIndex,
                     note = current_note,
                     len = current_note_len,
                     noteString = current_note_string,
@@ -385,7 +383,6 @@ return function(modules)
                         current_note_pan = module.fromRenoiseHex(panning_string)
                         current_note_dly = module.fromRenoiseHex(delay_string)
                         current_note_end_dly = 0
-                        current_note_rowIndex = rowForNote(current_note, true)
                         --add current note to note index table for scale detection
                         usedNoteIndices[line .. "_" .. c] = note % 12
                     elseif note == 120 and current_note ~= nil then
@@ -397,13 +394,12 @@ return function(modules)
                         finishNote(true)
                         current_note = nil
                         current_note_len = 0
-                        current_note_rowIndex = nil
                         current_note_ins = 0
                     else
                         current_note_end_vel = module.fromRenoiseHex(volume_string)
                     end
 
-                    if current_note_rowIndex ~= nil then
+                    if current_note ~= nil then
                         current_note_len = current_note_len + 1
                     end
                 end

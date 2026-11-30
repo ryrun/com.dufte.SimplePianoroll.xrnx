@@ -32,6 +32,62 @@ return function(modules)
     module.noteButtons = {}
 
     module.noteData = {}
+    local foldEnabled, foldWaiting, foldRefreshPending = false, false, false
+    local foldSong, foldPhrase, foldPatternIndex, foldTrackIndex
+
+    function module.toggleFold()
+        foldEnabled = not foldEnabled
+        foldWaiting = false
+        session.refreshStates.refreshPianoRollNeeded = true
+    end
+
+    function module.finishFoldGesture()
+        if foldRefreshPending then session.refreshStates.refreshPianoRollNeeded = true end
+    end
+
+    local function refreshFold(target, notes)
+        local song, phrase = host.song, host.phraseContext
+        local patternIndex = not phrase and song.selected_pattern_index
+        local trackIndex = not phrase and song.selected_track_index
+        local targetChanged = not rawequal(song, foldSong) or not rawequal(phrase, foldPhrase)
+            or patternIndex ~= foldPatternIndex or trackIndex ~= foldTrackIndex
+        if targetChanged then
+            foldSong, foldPhrase, foldPatternIndex, foldTrackIndex = song, phrase, patternIndex, trackIndex
+            foldWaiting = false
+        end
+        local button = dialog.vbw.foldnotes
+        if button then button.color = foldEnabled and colors.colorStepOn or colors.colorDefault end
+        if foldEnabled and target and not targetChanged and modules.mouse.noteGestureActive() then
+            foldRefreshPending = true
+            return false
+        end
+        foldRefreshPending = false
+        local classes
+        if foldEnabled and target and not foldWaiting then
+            if #notes == 0 then
+                foldWaiting = true
+            else
+                classes = {}
+                for _, note in ipairs(notes) do classes[note.note % 12] = true end
+            end
+        end
+        local changed = geometry.setFoldClasses(classes)
+        if changed then
+            session.refreshStates.updateGridCanvas = true
+            if target then
+                session.refreshStates.updateGhostTrackCanvas = not target.isPhrase
+            end
+            dialog.syncNoteScrollbar()
+        end
+        return changed
+    end
+
+    local hiddenNoteRow = -120
+
+    function module.noteRowForIndex(note)
+        -- Keep a note in the data model if its new pitch is hidden during a drag.
+        return geometry.noteValue2GridRowOffset(note, true) or hiddenNoteRow
+    end
 
     function module.noteKey(step, row, column)
         return tostring(step) .. "_" .. tostring(row) .. "_" .. tostring(column)
@@ -49,7 +105,7 @@ return function(modules)
             end
         end
         for _, note in ipairs(notes) do
-            local row = geometry.noteValue2GridRowOffset(note.note, true)
+            local row = module.noteRowForIndex(note.note)
             note.idx = module.noteKey(note.step, row, note.column)
             module.noteData[note.idx] = note
         end
@@ -417,7 +473,7 @@ return function(modules)
                         end
                         local origin = {
                             x = startX - horizontalFrame / 2,
-                            y = (geometry.gridHeight - current_note_rowIndex) * geometry.gridStepSizeH - 1,
+                            y = geometry.noteRowTop(current_note_rowIndex) - 1,
                         }
                         local size = {width = buttonWidth + horizontalFrame, height = geometry.gridStepSizeH + 2}
                         local btn = views.button
@@ -496,7 +552,7 @@ return function(modules)
                 module.noteData[oldKey] = nil
             end
 
-            local row = geometry.noteValue2GridRowOffset(note.note, true)
+            local row = module.noteRowForIndex(note.note)
             note.idx = module.noteKey(note.step, row, note.column)
             renderNotes[index] = {
                 column = note.column,
@@ -535,6 +591,11 @@ return function(modules)
         end
     end
 
+    local function positionGridCanvas()
+        dialog.vbw["canvas"].origin = { 0, geometry.foldedRows() and 0
+            or ((geometry.noteOffset % 12) - 12) * geometry.gridStepSizeH }
+    end
+
     --update canvas, set new offsets
     local function updateCanvas()
         if session.refreshStates.updateGhostTrackCanvas then
@@ -563,16 +624,21 @@ return function(modules)
             end
         end
         --offset y of canvas
-        dialog.vbw["canvas"].origin = { 0, ((geometry.noteOffset % 12) - 12) * (dialog.vbw["canvas"].height / (geometry.gridHeight + 12)) }
+        positionGridCanvas()
     end
 
     --reset pianoroll and enable notes
     local function refreshPianoKeys()
-        local noffset = geometry.noteOffset - 1
+        local showAllLabels = foldEnabled and host.canEditNotes()
         for y = 1, geometry.gridHeight do
             local idx = "k" .. y
             local key = dialog.vbw[idx]
-            local yPLusOffMod12 = (y + noffset) % 12
+            local pitch = geometry.gridOffset2NoteValue(y)
+            key.visible = pitch ~= nil
+            if pitch == nil then goto continue end
+            local keyTop = geometry.noteRowTop(y) - 2
+            if not key.origin or key.origin.y ~= keyTop then key.origin = { x = -1, y = keyTop } end
+            local yPLusOffMod12 = pitch % 12
             local isRootKey = false
             local outOfPentatnicScale = false
             local nIdx
@@ -606,13 +672,13 @@ return function(modules)
                 colors.defaultColor[idx] = colors.alphablendColors(colors.defaultColor[idx], colors.colorNoteHighlight2,
                     preferences.outOfPentatonicScaleHighlightingAmount.value)
             end
-            if timeline.notesPlaying[y + noffset] then
+            if timeline.notesPlaying[pitch] then
                 key.color = colors.colorStepOn
             else
                 key.color = colors.defaultColor[idx]
             end
             --set root label
-            if preferences.keyLabels.value == 4 or
+            if showAllLabels or preferences.keyLabels.value == 4 or
                 (preferences.keyLabels.value == 2 and (
                     ((scale.currentScale == 1 or (preferences.scaleHighlightingType.value == 5 and scale.currentScale == 1)) and scale.noteIndexInScale(yPLusOffMod12, true) == 0) or
                     isRootKey))
@@ -624,7 +690,7 @@ return function(modules)
                 if string.len(note) == 1 then
                     note = note .. "-"
                 end
-                key.text = note .. tostring(math.floor((y + noffset) / 12))
+                key.text = note .. tostring(math.floor(pitch / 12))
                 if preferences.keyboardStyle.value == 2 then
                     key.align = "left"
                 else
@@ -634,10 +700,15 @@ return function(modules)
                 key.text = ""
             end
             key.width = geometry.pianoKeyWidth
+            ::continue::
         end
     end
 
     function module.showLockedTrack(track)
+        if refreshFold(nil) then
+            positionGridCanvas()
+            dialog.vbw.canvas:update()
+        end
         local views = dialog.vbw
         local label = views.locked_track_label
         local trackType = track.type
@@ -730,6 +801,12 @@ return function(modules)
         playbackEntries = {}
         module.noteData = {}
 
+        local usedNoteIndices = {}
+        local newNotes, newNotes_length, usedInstruments, firstInstrument =
+            pattern.readPatternNotes(l_song, geometry.stepOffset, usedNoteIndices, controls.currentInstrument)
+        if refreshFold(target, newNotes) then quickRefresh = false end
+        for _, note in ipairs(newNotes) do note.rowIndex = module.noteRowForIndex(note.note) end
+
         if not quickRefresh then
             scale.usedNoteIndices = {}
             colors.defaultColor = {}
@@ -750,8 +827,7 @@ return function(modules)
             end
         end
 
-        local newNotes, newNotes_length, usedInstruments, firstInstrument =
-            pattern.readPatternNotes(l_song, geometry.stepOffset, geometry.noteValue2GridRowOffset, scale.usedNoteIndices, controls.currentInstrument)
+        scale.usedNoteIndices = usedNoteIndices
         if not target.isPhrase and controls.currentInstrument ~= firstInstrument then
             controls.currentInstrument = firstInstrument
             session.refreshStates.refreshControls = true
@@ -806,7 +882,7 @@ return function(modules)
         end
 
         --render ghost notes, only when index is not the current track
-        if module.currentGhostTrack and module.currentGhostTrack ~= l_song.selected_track_index then
+        if not target.isPhrase and module.currentGhostTrack and module.currentGhostTrack ~= l_song.selected_track_index then
             if l_song:track(module.currentGhostTrack).type == renoise.Track.TRACK_TYPE_SEQUENCER then
                 session.refreshStates.updateGhostTrackCanvas = true
             elseif l_song:track(module.currentGhostTrack).type ~= renoise.Track.TRACK_TYPE_SEQUENCER then
