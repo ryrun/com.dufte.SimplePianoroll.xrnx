@@ -533,47 +533,52 @@ return function(modules)
     function module.moveSelectionThroughNotes(dx, dy, addToSelection)
         local note_data
         local distance = 99999
-        local x1
-        local y1
-        local x2
-        local y2
-        local newDistance
+        local x1, y1
+        local folded = geometry.foldedRows()
+        local function rowForPitch(pitch)
+            if folded then return geometry.noteValue2GridRowOffset(pitch, true) end
+            return pitch
+        end
+        local function selectNote(note)
+            module.updateNoteSelection(note, not addToSelection)
+            if folded then grid.revealNotePitch(note.note) end
+            return true
+        end
 
         if #module.noteSelection > 0 then
-            --select one of the note when shift is not holded
             if #module.noteSelection > 1 and not (input.modifier.keyShift or input.modifier.keyRShift) then
-                note_data = module.noteSelection[#module.noteSelection]
-                module.updateNoteSelection(note_data, true)
-                return true
-            else
-                x1 = module.noteSelection[1].step + (module.noteSelection[1].len - 1) / 2
-                y1 = module.noteSelection[1].note
-                --calc center of selection
-                for i = 2, #module.noteSelection do
-                    x1 = (x1 + module.noteSelection[i].step + (module.noteSelection[i].len - 1) / 2) / 2
-                    y1 = (y1 + module.noteSelection[i].note) / 2
+                return selectNote(module.noteSelection[#module.noteSelection])
+            end
+            for _, note in ipairs(module.noteSelection) do
+                local row = rowForPitch(note.note)
+                if row then
+                    local step = note.step + (note.len - 1) / 2
+                    x1 = x1 and (x1 + step) / 2 or step
+                    y1 = y1 and (y1 + row) / 2 or row
                 end
             end
-        else
-            x1 = host.song.transport.edit_pos.line
-            if dy < 0 then
-                y1 = 120
+        end
+        if not x1 then
+            local editLine = host.isPhraseMode() and modules.timeline.getPhraseEditLine() or host.song.transport.edit_pos.line
+            x1 = editLine - geometry.stepOffset
+            if folded then
+                y1 = (dy < 0 and geometry.noteRowCount() + 1 or 0) - geometry.noteOffset
             else
-                y1 = 0
+                y1 = dy < 0 and 120 or 0
             end
         end
 
         x1 = math.floor(x1 + geometry.clamp(dx, -1, 1))
         y1 = math.floor(y1 + geometry.clamp(dy, -1, 1))
 
-        for key in pairs(grid.noteData) do
-            if not module.noteInSelection(grid.noteData[key]) then
-                x2 = grid.noteData[key].step
-                y2 = grid.noteData[key].note
+        for _, note in pairs(grid.noteData) do
+            local y2 = rowForPitch(note.note)
+            if y2 and not module.noteInSelection(note) then
+                local x2 = note.step
                 if dy ~= 0 then
-                    x2 = x2 + (grid.noteData[key].len - 1) / 2
+                    x2 = x2 + (note.len - 1) / 2
                 elseif dx < 0 then
-                    x2 = x2 + (grid.noteData[key].len - 1)
+                    x2 = x2 + (note.len - 1)
                 end
                 if
                     (dx < 0 and x2 <= x1) or
@@ -581,19 +586,16 @@ return function(modules)
                     (dy < 0 and y2 <= y1) or
                     (dy > 0 and y1 <= y2)
                 then
-                    newDistance = geometry.calcDistance(x1, y1, x2, y2)
+                    local newDistance = geometry.calcDistance(x1, y1, x2, y2)
                     if newDistance < distance then
-                        note_data = grid.noteData[key]
+                        note_data = note
                         distance = newDistance
                     end
                 end
             end
         end
 
-        if note_data then
-            module.updateNoteSelection(note_data, not addToSelection)
-            return true
-        end
+        if note_data then return selectNote(note_data) end
         return false
     end
 

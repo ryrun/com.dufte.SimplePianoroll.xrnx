@@ -6,6 +6,7 @@ local writes = {}
 local rollbacks = 0
 local modules = {
     editor = {}, selection = {}, grid = {}, mouse = {xypadpos = {}}, session = {refreshStates = {}},
+    input = {modifier = {}},
     settings = {preferences = {setEditPosToSelectedNote = {value = false}}},
     host = {isPhraseMode = function() return false end, canEditNotes = function() return true end, song = {transport = {}, describe_undo = function() end}},
     geometry = {noteValue2GridRowOffset = function(pitch) return pitch - 47 end},
@@ -97,3 +98,30 @@ for _, action in ipairs({"undo", "redo"}) do
     assert(states.refreshPianoRollNeeded and selection.noteSelection[1] == switched)
 end
 assert(undoCalls == 1 and redoCalls == 1)
+
+require("pianoroll.geometry")(modules)
+local geometry = modules.geometry
+geometry.gridHeight, geometry.noteOffset = 16, 0
+local selected, clearSelection, revealed
+selection.updateNoteSelection = function(note, clear) selected, clearSelection = note, clear end
+grid.revealNotePitch = function(pitch) revealed = pitch end
+local start = {step = 4, line = 4, column = 1, note = 60, len = 1}
+local closePitch = {step = 8, line = 8, column = 1, note = 61, len = 1}
+local closeRow = {step = 5, line = 5, column = 1, note = 68, len = 1}
+selection.noteSelection = {start}
+grid.noteData = {start, closePitch, closeRow}
+assert(selection.moveSelectionThroughNotes(0, 1, false) and selected == closePitch)
+assert(geometry.setFoldClasses({[0] = true, [1] = true, [8] = true}))
+assert(selection.moveSelectionThroughNotes(0, 1, true) and selected == closeRow)
+assert(not clearSelection and revealed == 68)
+
+modules.host.isPhraseMode = function() return true end
+modules.host.song.transport.edit_pos = {line = 22}
+modules.timeline = {getPhraseEditLine = function() return 27 end}
+geometry.stepOffset = 20
+closePitch.step, closePitch.line = 2, 22
+closeRow.step, closeRow.line, closeRow.note = 7, 27, 61
+selection.noteSelection = {}
+grid.noteData = {closePitch, closeRow}
+assert(selection.moveSelectionThroughNotes(0, 1, false) and selected == closeRow)
+assert(clearSelection and revealed == 61)
