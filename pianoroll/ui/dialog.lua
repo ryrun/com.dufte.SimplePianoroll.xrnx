@@ -197,6 +197,7 @@ return function(modules)
             id = "sp",
             height = gridStepSizeH - 11,
             mode = "plain",
+            visible = not host.isPhraseMode(),
             origin = {
                 x = -999,
                 y = 6

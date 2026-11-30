@@ -20,7 +20,7 @@ return function(modules)
 
     module.notesPlayingLine = {}
 
-    local function drawPhraseCursor(view, line, inset)
+    local function drawPhraseEditCursor(view, line)
         local width = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
         local step = line and line - geometry.stepOffset
         local visible = step ~= nil and step >= 1 and step <= width
@@ -29,9 +29,9 @@ return function(modules)
         local pixelsPerLine = geometry.gridStepSizeW * geometry.gridWidth / width
         local skip = geometry.computeAlignedGridSkipX()
         local cell = math.floor((line - 1) / skip) * skip - geometry.stepOffset
-        local x = cell * pixelsPerLine + inset
+        local x = cell * pixelsPerLine
         if view.origin.x ~= x then view.origin = {x = x, y = view.origin.y} end
-        local cursorWidth = math.max(skip * pixelsPerLine - 2 * inset, 6)
+        local cursorWidth = math.max(skip * pixelsPerLine, 6)
         if view.width ~= cursorWidth then view.width = cursorWidth end
     end
 
@@ -47,7 +47,7 @@ return function(modules)
     --refresh edit pos
     function module.refreshEditPosIndicator()
         if host.isPhraseMode() then
-            drawPhraseCursor(dialog.vbw.se, module.getPhraseEditLine(), 0)
+            drawPhraseEditCursor(dialog.vbw.se, module.getPhraseEditLine())
             return
         end
         local eP = host.song.transport.edit_pos.line
@@ -268,7 +268,7 @@ return function(modules)
     --refresh playback pos indicator
     function module.refreshPlaybackPosIndicator()
         if host.isPhraseMode() then
-            drawPhraseCursor(dialog.vbw.sp, preview.phrasePlaybackLine(os.clock()), 2)
+            dialog.vbw.sp.visible = false
             return
         end
         local line = host.song.transport.playback_pos.line

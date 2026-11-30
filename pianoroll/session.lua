@@ -444,7 +444,6 @@ return function(modules)
                 if host.canEditNotes() then
                     if module.refreshStates.refreshTimeline then timeline.fillTimeline() end
                     timeline.refreshEditPosIndicator()
-                    timeline.refreshPlaybackPosIndicator()
                     preview.expirePreviewNotes(host.song, os.clock())
                     if module.refreshStates.refreshHistogram then
                         module.refreshStates.refreshHistogram = false

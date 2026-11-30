@@ -186,6 +186,9 @@ You can preview drawn or selected notes directly. You can also play notes using 
 the Renoise Pattern Editor. With the preview tool, you can scroll through the pattern and hear all notes at the current
 position.
 
+In Simple Pianoroll's Phrase mode, Space starts or restarts phrase preview and
+Shift+Space stops it. The timeline shows the edit cursor during preview.
+
 ### Timeline bar
 
 With the timeline bar it is possible to set, move or remove loop areas. To draw in a loop, simply hold down the <kbd>
@@ -476,6 +479,17 @@ Supported plugins currently are:
 
 A small tool to upgrade old Renoise filters in instruments to the new one.
 Can also be used to enable anti aliasing in all samples.
+
+## Renoise Lua API wishlist
+
+- **Phrase preview position and state.** Expose the active instrument and phrase,
+  the current playback line, and whether the preview is playing. This would let
+  tools draw a cursor that follows Renoise through loops, shuffle, and tempo changes.
+- **Preview an instrument note with phrase playback bypassed for that trigger.**
+  Add a per-call option to `trigger_instrument_note_on`.
+  To audition a single note in Phrase mode today, the tool briefly sets the
+  instrument's phrase playback to Off and then restores its original settings.
+  [Renoise Song API](https://renoise.github.io/xrnx/API/renoise/renoise.Song.html#trigger_instrument_note_on)
 
 ## Developer guide
 

@@ -125,24 +125,7 @@ return function(modules)
             controls.showStatus("Phrase preview failed: " .. tostring(err))
             return
         end
-        phrasePlayback = {context = context, trackIndex = trackIndex, pitch = pitch, startedAt = os.clock()}
-    end
-
-    function module.phrasePlaybackLine(now)
-        local playback = phrasePlayback
-        if not playback or playback.context.isScript then return end
-        local context = playback.context
-        local phrase = context.phrase
-        local line = math.floor((now - playback.startedAt) * context.song.transport.bpm * phrase.lpb / 60) + 1
-        if phrase.looping and line > phrase.loop_end then
-            local length = phrase.loop_end - phrase.loop_start + 1
-            return phrase.loop_start + (line - phrase.loop_start) % length
-        end
-        if line <= phrase.number_of_lines then return line end
-    end
-
-    function module.isPhrasePlaying()
-        return module.phrasePlaybackLine(os.clock()) ~= nil
+        phrasePlayback = {context = context, trackIndex = trackIndex, pitch = pitch}
     end
 
     local function triggerPhraseNote(pitch, pressed, velocity, sample)

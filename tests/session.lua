@@ -471,26 +471,22 @@ function song:trigger_instrument_note_off(instrument, trackIndex, pitch)
     assert(instrument == 1 and trackIndex == 1 and pitch == 48)
     previewOff = previewOff + 1
 end
-local savedClock = os.clock
-local now = 20
-os.clock = function() return now end
-song.transport.bpm = 120
 views.playbutton.notifier()
 assert(previewOn == 1 and firstInstrument.phrase_program == 127 and firstInstrument.phrase_playback_mode == 3)
-assert(modules.preview.phrasePlaybackLine(now) == 1)
-now = 20.25
-assert(modules.preview.phrasePlaybackLine(now) == 4)
-modules.timeline.refreshPlaybackPosIndicator()
-assert(views.sp.visible and views.sp.origin.x > 0)
-now = 23
-assert(modules.preview.phrasePlaybackLine(now) == nil)
-phraseA.looping, phraseA.loop_start, phraseA.loop_end = true, 2, 4
-assert(modules.preview.phrasePlaybackLine(20.3) == 2)
-anonymousControls["Stop playing"].notifier()
-assert(previewOff == 1)
 modules.timeline.refreshPlaybackPosIndicator()
 assert(not views.sp.visible)
-os.clock = savedClock
+anonymousControls["Stop playing"].notifier()
+assert(previewOff == 1)
+
+phraseA.looping = true
+assert(keyHandler(nil, {name = "space", modifiers = "", state = "pressed"}) == nil)
+assert(previewOn == 2)
+assert(keyHandler(nil, {name = "space", modifiers = "", state = "pressed"}) == nil)
+assert(previewOn == 3 and previewOff == 2)
+assert(keyHandler(nil, {name = "space", modifiers = "shift", state = "pressed"}) == nil)
+assert(previewOff == 3)
+modules.timeline.refreshPlaybackPosIndicator()
+assert(not views.sp.visible)
 local stopPreviewNotes = modules.preview.stopPreviewNotes
 local stoppedForPlayback = 0
 modules.preview.stopPreviewNotes = function(targetSong)

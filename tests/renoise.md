@@ -48,8 +48,9 @@ sequencer tracks.
 - Audition individual notes with the piano keys and F3, both with the
   sample column hidden and with a sample assigned. Click the timeline
   to move the edit cursor and check it follows the native Phrase Editor
-  while the pinned phrase is selected. Use Play and Stop and check the
-  play cursor on one-shot and looping phrases. Scroll over the piano keys
+  while the pinned phrase is selected. Play one-shot and looping phrases from
+  the toolbar and with Space, then stop with Shift+Space. The timeline should
+  continue to show the edit cursor during playback. Scroll over the piano keys
   and grid, use Shift+wheel for horizontal scrolling, and zoom over the
   timeline or with Control+wheel over the grid.
 - In a pattern phrase, use F2 to click notes, extend the selection with

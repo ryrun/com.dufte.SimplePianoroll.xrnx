@@ -651,9 +651,9 @@ return function(modules)
                             local line = timeline.getPhraseEditLine()
                             local nextLine = geometry.clamp(line + steps, 1, host.noteTarget().numberOfLines)
                             if nextLine ~= line then
-                                if next(timeline.notesPlaying) and not preview.isPhrasePlaying()
-                                    and math.abs(steps) == geometry.computeAlignedGridSkipX() then
-                                    sequencing.stepSequencing(line, nextLine - line)
+                                if next(timeline.notesPlaying) and math.abs(steps) == geometry.computeAlignedGridSkipX()
+                                    and sequencing.stepSequencing(line, nextLine - line) then
+                                    preview.stopPhrase()
                                 end
                                 editor.jumpToNoteInPattern(nextLine, true)
                                 if nextLine > geometry.stepOffset + gW then
@@ -694,7 +694,7 @@ return function(modules)
         if key.name == "space" and (phraseMode or not key.repeated) then
             if phraseMode then
                 if key.state == "pressed" and not key.repeated then
-                    if preview.isPhrasePlaying() then preview.stopPhrase() else preview.playPhrase() end
+                    if modifiers == "shift" then preview.stopPhrase() else preview.playPhrase() end
                 end
             elseif (modifiers == "control" or modifiers == "shift") then
                 if key.state == "pressed" then

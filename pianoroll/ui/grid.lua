@@ -782,7 +782,7 @@ return function(modules)
         if dialog.vbw.locked_track_label.visible then
             dialog.vbw.locked_track_label.visible = false
             dialog.vbw.se.visible = true
-            dialog.vbw.sp.visible = true
+            dialog.vbw.sp.visible = not host.isPhraseMode()
         end
         local l_vbw = dialog.vbw
         local l_song = host.song
