@@ -550,55 +550,6 @@ return function(modules)
         module.updateNoteSelection(newNoteSelection, not addToSelection)
     end
 
-    --just refresh selected notes, improves mouse actions
-    function module.refreshSelectedNotes()
-        local l_vbw = dialog.vbw
-        local lineValues = host.song.selected_pattern_track.lines
-        local newNotes = {}
-        local newNotes_length = 0
-        local noteString
-        local rowIndex
-        l_vbw["pianorollColumns"].visible = false
-        for key = 1, #module.noteSelection do
-            if l_vbw["b" .. module.noteSelection[key].idx] then
-                l_vbw["b" .. module.noteSelection[key].idx].visible = false
-            end
-            for i = 1, 0xf do
-                if l_vbw["br" .. module.noteSelection[key].idx .. "_" .. i] then
-                    l_vbw["br" .. module.noteSelection[key].idx .. "_" .. i].visible = false
-                else
-                    break
-                end
-            end
-            rowIndex = geometry.noteValue2GridRowOffset(module.noteSelection[key].note, true)
-            module.noteSelection[key].idx = tostring(module.noteSelection[key].step) ..
-                "_" .. tostring(rowIndex) .. "_" .. tostring(module.noteSelection[key].column)
-            noteString = lineValues[module.noteSelection[key].line]:note_column(module.noteSelection[key].column).note_string
-            newNotes_length = newNotes_length + 1
-            newNotes[newNotes_length] = {
-                column = module.noteSelection[key].column,
-                line = module.noteSelection[key].line,
-                step = module.noteSelection[key].step,
-                rowIndex = rowIndex,
-                note = module.noteSelection[key].note,
-                len = module.noteSelection[key].len,
-                noteString = noteString,
-                vel = module.noteSelection[key].vel,
-                end_vel = module.noteSelection[key].end_vel,
-                pan = module.noteSelection[key].pan,
-                dly = module.noteSelection[key].dly,
-                end_dly = module.noteSelection[key].end_dly,
-                ins = module.noteSelection[key].ins,
-                noteoff = module.noteSelection[key].noteoff,
-            }
-        end
-        if newNotes_length > 0 then
-            grid.drawNotesToGrid(newNotes)
-        end
-        l_vbw["pianorollColumns"].visible = true
-        session.refreshStates.refreshPianoRollNeeded = true
-    end
-
     --selection via invisible lasso
     function module.handleInvisibleLasso(event, addToSelection)
         local pianorollColumns = dialog.vbw["pianorollColumns"]

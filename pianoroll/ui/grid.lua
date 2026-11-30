@@ -21,6 +21,26 @@ return function(modules)
 
     module.noteData = {}
 
+    function module.noteKey(step, row, column)
+        return tostring(step) .. "_" .. tostring(row) .. "_" .. tostring(column)
+    end
+
+    function module.findNoteAt(step, row, column)
+        return module.noteData[module.noteKey(step, row, column)]
+    end
+
+    function module.noteButtonPosition(id)
+        return string.match(id, '^([br]+)([-0-9]+)_([0-9]+)_([0-9]+)[_]?[0-9]?[0-9]?$')
+    end
+
+    function module.getNoteButtons(key)
+        return dialog.vbw["b" .. key], dialog.vbw["bs" .. key]
+    end
+
+    local function retriggerButtonId(key, segment)
+        return "br" .. key .. "_" .. segment
+    end
+
     --enable a note button, when its visible, set correct length of the button
     function module.drawNotesToGrid(allNotes)
         local l_song = host.song
@@ -115,8 +135,7 @@ return function(modules)
 
             if current_note_rowIndex ~= nil then
                 local noteOnStepIndex = current_note_step
-                local current_note_index = tostring(current_note_step) ..
-                    "_" .. tostring(current_note_rowIndex) .. "_" .. tostring(column)
+                local current_note_index = module.noteKey(current_note_step, current_note_rowIndex, column)
                 if current_note_vel == nil then
                     current_note_vel = 255
                 end
@@ -300,9 +319,10 @@ return function(modules)
                             current_note_string = ""
                         end
 
-                        l_vbw["b" .. current_note_index] = nil
+                        local buttonId = "b" .. current_note_index
+                        l_vbw[buttonId] = nil
                         local btn = dialog.vb:button {
-                            id = "b" .. current_note_index,
+                            id = buttonId,
                             height = geometry.gridStepSizeH + 2,
                             width = buttonWidth + 2,
                             text = current_note_string,
@@ -313,8 +333,8 @@ return function(modules)
                         }
 
                         --set width / height again
-                        l_vbw["b" .. current_note_index].width = buttonWidth + 2
-                        l_vbw["b" .. current_note_index].height = geometry.gridStepSizeH + 2
+                        l_vbw[buttonId].width = buttonWidth + 2
+                        l_vbw[buttonId].height = geometry.gridStepSizeH + 2
 
                         l_table_insert(module.noteButtons, btn);
                         l_vbw["pianorollColumns"]:add_child(btn);
@@ -330,9 +350,10 @@ return function(modules)
                             end
                             n = 1
                             for spc = retriggerWidth, rTpl, retriggerWidth do
-                                l_vbw["br" .. current_note_index .. "_" .. n] = nil
+                                local id = retriggerButtonId(current_note_index, n)
+                                l_vbw[id] = nil
                                 local retrigger = dialog.vb:button {
-                                    id = "br" .. current_note_index .. "_" .. n,
+                                    id = id,
                                     origin = {
                                         x = btn.origin.x + (spc * 1.33),
                                         y = btn.origin.y
@@ -351,6 +372,51 @@ return function(modules)
                 ::continue::
             end
         end
+    end
+
+    -- Redraw moved notes immediately while a full refresh is pending.
+    function module.redrawNotes(notes)
+        local views = dialog.vbw
+        local lines = host.song.selected_pattern_track.lines
+        local renderNotes = {}
+        views.pianorollColumns.visible = false
+        for index, note in ipairs(notes) do
+            local button = module.getNoteButtons(note.idx)
+            if button then
+                button.visible = false
+            end
+            for segment = 1, 0xf do
+                local retrigger = views[retriggerButtonId(note.idx, segment)]
+                if not retrigger then
+                    break
+                end
+                retrigger.visible = false
+            end
+
+            local row = geometry.noteValue2GridRowOffset(note.note, true)
+            note.idx = module.noteKey(note.step, row, note.column)
+            renderNotes[index] = {
+                column = note.column,
+                line = note.line,
+                step = note.step,
+                rowIndex = row,
+                note = note.note,
+                len = note.len,
+                noteString = lines[note.line]:note_column(note.column).note_string,
+                vel = note.vel,
+                end_vel = note.end_vel,
+                pan = note.pan,
+                dly = note.dly,
+                end_dly = note.end_dly,
+                ins = note.ins,
+                noteoff = note.noteoff,
+            }
+        end
+        if #renderNotes > 0 then
+            module.drawNotesToGrid(renderNotes)
+        end
+        views.pianorollColumns.visible = true
+        session.refreshStates.refreshPianoRollNeeded = true
     end
 
     --switch to current selected ghost if possible

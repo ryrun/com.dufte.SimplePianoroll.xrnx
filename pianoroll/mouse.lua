@@ -81,8 +81,7 @@ return function(modules)
 
     --will be called, when a note was clicked
     local function noteClick(x, y, c, released, forceScaling)
-        local index = tostring(x) .. "_" .. tostring(y) .. "_" .. tostring(c)
-        local note_data = grid.noteData[index]
+        local note_data = grid.findNoteAt(x, y, c)
 
         --mouse drag support, very very hacky
         if not released and not controls.checkMode("preview") then
@@ -285,7 +284,7 @@ return function(modules)
                         --
                         --create note data table
                         new_note_data = {
-                            idx = tostring(x - geometry.stepOffset) .. "_" .. tostring(y) .. "_" .. tostring(column),
+                            idx = grid.noteKey(x - geometry.stepOffset, y, column),
                             line = x,
                             step = x - geometry.stepOffset,
                             note = note_value,
@@ -871,12 +870,10 @@ return function(modules)
                         x = math.floor(val_x)
                         y = math.floor(val_y)
                     else
-                        type, x, y, c = string.match(event.hover_views[1]['id'],
-                            '^([br]+)([-0-9]+)_([0-9]+)_([0-9]+)[_]?[0-9]?[0-9]?$')
+                        type, x, y, c = grid.noteButtonPosition(event.hover_views[1]['id'])
                         if type and x and y and c then
                             if type == "b" or type == "br" then
-                                local index = tostring(x) .. "_" .. tostring(y) .. "_" .. tostring(c)
-                                local note_data = grid.noteData[index]
+                                local note_data = grid.findNoteAt(x, y, c)
                                 module.xypadpos.mouseCursor = "move"
                                 forceScaling = false
                                 if type == "b"
@@ -925,7 +922,7 @@ return function(modules)
             session.refreshStates.blockLineModifier = false
             grid.fillPianoRoll()
         elseif quickRefresh then
-            selection.refreshSelectedNotes()
+            grid.redrawNotes(selection.noteSelection)
         end
     end
 end

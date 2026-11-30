@@ -202,27 +202,26 @@ return function(modules)
                 --when notes are on current step and not selected
                 if grid.noteOnStep[step][i] ~= nil then
                     local note = grid.noteOnStep[step][i]
-                    local idx = "b" .. note.index
-                    local sidx = "bs" .. note.index
+                    local button, shadeButton = grid.getNoteButtons(note.index)
                     n = n + 1
                     module.notesOnStep[n] = note.note
                     rows[note.row] = note.note
-                    if dialog.vbw[idx] then
+                    if button then
                         if highlight then
                             if not grid.noteData[note.index] or not selection.noteInSelection(grid.noteData[note.index]) then
                                 if preferences.useTrackColorFor.value == 2 then
-                                    dialog.vbw[idx].color = dialog.vbw["trackcolor"].color
+                                    button.color = dialog.vbw["trackcolor"].color
                                 else
-                                    dialog.vbw[idx].color = colors.colorNoteHighlight
+                                    button.color = colors.colorNoteHighlight
                                 end
                             end
                         else
                             if not grid.noteData[note.index] or not selection.noteInSelection(grid.noteData[note.index]) then
-                                dialog.vbw[idx].color = colors.colorNoteVelocity(note.vel, nil, nil, note.ins)
+                                button.color = colors.colorNoteVelocity(note.vel, nil, nil, note.ins)
                             end
                         end
-                        if dialog.vbw[sidx] then
-                            dialog.vbw[sidx].color = colors.shadeColor(dialog.vbw[idx].color, preferences.scaleBtnShadingAmount.value)
+                        if shadeButton then
+                            shadeButton.color = colors.shadeColor(button.color, preferences.scaleBtnShadingAmount.value)
                         end
                     end
                 end

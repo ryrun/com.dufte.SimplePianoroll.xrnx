@@ -39,13 +39,23 @@ local function testRedraw()
     assert(views["br1_13_1_1"], "retrigger was not rendered")
     assert(#modules.selection.noteSelection==1 and modules.selection.noteSelection[1].note==60)
     local selection=modules.selection.noteSelection[1]
+    local grid = modules.grid
+    assert(grid.findNoteAt(1, 13, 1) == selection)
+    assert(grid.findNoteAt(1, 13, 2) == nil)
+    local kind, step, row, column = grid.noteButtonPosition("br1_13_1_1")
+    assert(kind == "br" and grid.findNoteAt(step, row, column) == selection)
+    assert(grid.getNoteButtons(selection.idx) == views["b1_13_1"])
     selection.step=4
     selection.line=5
     selection.column=2
-    modules.selection.refreshSelectedNotes()
+    grid.redrawNotes(modules.selection.noteSelection)
     assert(views["b4_13_2"] and not views["b1_13_1"].visible)
+    for segment = 1, 3 do
+        assert(not views["br1_13_1_" .. segment].visible)
+        assert(views["br4_13_2_" .. segment].visible)
+    end
     assert(modules.session.refreshStates.refreshPianoRollNeeded)
-    assert(modules.grid.noteData["4_13_2"] == modules.selection.noteSelection[1])
+    assert(grid.findNoteAt(4, 13, 2) == modules.selection.noteSelection[1])
     assert(views["b1_17_2"].width < views["b1_21_3"].width)
     assert(modules.grid.noteData["1_21_3"].vel == 255)
 end
