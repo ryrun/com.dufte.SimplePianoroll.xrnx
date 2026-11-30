@@ -18,7 +18,8 @@ return function(modules)
         if context and action == "paste_with_current_instrument" and not context.phrase.instrument_column_visible then
             return false
         end
-        if allWhenNothingSelected == true and #selection.noteSelection == 0 then
+        local autoSelect = allWhenNothingSelected == true and #selection.noteSelection == 0
+        if autoSelect then
             selection.updateNoteSelection("all", true)
         end
         if action == "select_track_sequence_slot" then
@@ -181,15 +182,12 @@ return function(modules)
             end
         elseif action == "duplicate_selected_notes" then
             if #selection.noteSelection > 0 then
-                local ret = editor.duplicateSelectedNotes()
-                --was not possible then deselect
-                if not ret then
-                    selection.updateNoteSelection(nil, true)
+                if not editor.duplicateSelectedNotes() then
+                    if autoSelect then selection.updateNoteSelection(nil, true) end
                     return false
-                else
-                    editor.jumpToNoteInPattern("sel")
-                    controls.showStatus(#selection.noteSelection .. " notes duplicated.")
                 end
+                editor.jumpToNoteInPattern("sel")
+                controls.showStatus(#selection.noteSelection .. " notes duplicated.")
                 return true
             end
         elseif action == "reverse_selected_notes" then
@@ -317,7 +315,6 @@ return function(modules)
         arpeggio = true,
         glue_selected_notes = true,
         chop_selected_notes = true,
-        duplicate_selected_notes = true,
         legato_selected_notes = true,
         scale_selected_notes = true,
         shrink_selected_notes = true,

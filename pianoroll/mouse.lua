@@ -532,6 +532,28 @@ return function(modules)
         return session.editDraggedNotes(editor.transposeSelectedNotes, semitones, nil, true)
     end
 
+    local function duplicateForDrag()
+        local state = module.xypadpos
+        local originalSelection, originalKey, originalIdx = selection.noteSelection, state.selection_key, state.idx
+        local clickedNote = input.modifier.keyControl and grid.noteData[originalIdx]
+        if clickedNote then
+            local dragSelection = {}
+            if not selection.noteInSelection(clickedNote) then
+                for i, note in ipairs(originalSelection) do dragSelection[i] = note end
+            end
+            dragSelection[#dragSelection + 1] = clickedNote
+            selection.noteSelection = dragSelection
+            state.idx = nil
+        end
+        state.duplicate = false
+        if editor.duplicateSelectedNotes(0) then return true end
+        selection.noteSelection = originalSelection
+        state.selection_key, state.idx = originalKey, originalIdx
+        state.duplicateFailed = true
+        previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
+        return false
+    end
+
     local function handlePhraseRectangle(event, x, y, startButton)
         local state = module.xypadpos
         if startButton then
@@ -587,6 +609,9 @@ return function(modules)
         if not host.canEditNotes() then return event end
         if event.type == "down" then
             module.xypadpos.gestureActive = true
+            module.xypadpos.duplicateFailed = false
+        elseif event.type == "drag" and module.xypadpos.duplicateFailed then
+            return
         elseif event.type == "up" or (module.noteGestureActive() and (event.type == "enter" or event.type == "move")
             and event.button_flags and not (event.button_flags.left or event.button_flags.right or event.button_flags.middle)) then
             module.xypadpos.gestureActive = false
@@ -922,16 +947,8 @@ return function(modules)
                             module.xypadpos.y = math.floor(module.xypadpos.y)
                             if module.xypadpos.x - math.floor(val_x) > (minGridStep - 1) and math.floor(val_x) ~= module.xypadpos.lastx then
                                 if module.xypadpos.duplicate then
-                                    if input.modifier.keyControl and module.xypadpos.idx then
-                                        if selection.noteInSelection(grid.noteData[module.xypadpos.idx]) then
-                                            selection.noteSelection = {}
-                                        end
-                                        table.insert(selection.noteSelection, grid.noteData[module.xypadpos.idx])
-                                        module.xypadpos.idx = nil
-                                    end
-                                    editor.duplicateSelectedNotes(0)
+                                    if not duplicateForDrag() then return end
                                     forceFullRefresh = true
-                                    module.xypadpos.duplicate = false
                                 end
                                 for d = geometry.snapDown(math.abs(module.xypadpos.x - math.floor(val_x)), minGridStep), 1, -1 do
                                     quickRefresh = true
@@ -943,16 +960,8 @@ return function(modules)
                                 module.xypadpos.lastx = math.floor(val_x)
                             elseif module.xypadpos.x - math.floor(val_x) < -(minGridStep - 1) and math.floor(val_x) ~= module.xypadpos.lastx then
                                 if module.xypadpos.duplicate then
-                                    if input.modifier.keyControl and module.xypadpos.idx then
-                                        if selection.noteInSelection(grid.noteData[module.xypadpos.idx]) then
-                                            selection.noteSelection = {}
-                                        end
-                                        table.insert(selection.noteSelection, grid.noteData[module.xypadpos.idx])
-                                        module.xypadpos.idx = nil
-                                    end
-                                    editor.duplicateSelectedNotes(0)
+                                    if not duplicateForDrag() then return end
                                     forceFullRefresh = true
-                                    module.xypadpos.duplicate = false
                                 end
                                 for d = geometry.snapDown(math.abs(module.xypadpos.x - math.floor(val_x)), minGridStep), 1, -1 do
                                     quickRefresh = true
@@ -966,16 +975,8 @@ return function(modules)
                         end
                         if math.floor(module.xypadpos.y) - math.floor(val_y + 0.1) > 0 then
                             if module.xypadpos.duplicate then
-                                if input.modifier.keyControl and module.xypadpos.idx then
-                                    if selection.noteInSelection(grid.noteData[module.xypadpos.idx]) then
-                                        selection.noteSelection = {}
-                                    end
-                                    table.insert(selection.noteSelection, grid.noteData[module.xypadpos.idx])
-                                    module.xypadpos.idx = nil
-                                end
-                                editor.duplicateSelectedNotes(0)
+                                if not duplicateForDrag() then return end
                                 forceFullRefresh = true
-                                module.xypadpos.duplicate = false
                             end
                             previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
                             for d = math.abs(math.floor(module.xypadpos.y) - math.floor(val_y + 0.1)), 1, -1 do
@@ -988,16 +989,8 @@ return function(modules)
                             previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", true)
                         elseif math.floor(module.xypadpos.y) - math.floor(val_y - 0.1) < 0 then
                             if module.xypadpos.duplicate then
-                                if input.modifier.keyControl and module.xypadpos.idx then
-                                    if selection.noteInSelection(grid.noteData[module.xypadpos.idx]) then
-                                        selection.noteSelection = {}
-                                    end
-                                    table.insert(selection.noteSelection, grid.noteData[module.xypadpos.idx])
-                                    module.xypadpos.idx = nil
-                                end
-                                editor.duplicateSelectedNotes(0)
+                                if not duplicateForDrag() then return end
                                 forceFullRefresh = true
-                                module.xypadpos.duplicate = false
                             end
                             previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
                             for d = math.abs(math.floor(module.xypadpos.y) - math.floor(val_y - 0.1)), 1, -1 do

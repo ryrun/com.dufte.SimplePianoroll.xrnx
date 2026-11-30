@@ -157,7 +157,7 @@ return function(modules)
         return result
     end
 
-    local function moveWithRollback(move, ...)
+    local function editNotesWithRollback(edit, ...)
         local selected = selectionModule.noteSelection
         if #selected == 0 then return false end
 
@@ -169,7 +169,7 @@ return function(modules)
         local anchor = modules.mouse.xypadpos.selection_key
         local cleanupTime = module.afterEditProcessTime
         local remember, rollback = patternModule.journalNoteWrites(host.song)
-        local ok, result = pcall(move, remember, ...)
+        local ok, result = pcall(edit, remember, ...)
         if ok and result then return result end
 
         rollback()
@@ -208,7 +208,7 @@ return function(modules)
     end
 
     function module.moveSelectedNotes(steps)
-        return moveWithRollback(moveSelectedNotes, steps)
+        return editNotesWithRollback(moveSelectedNotes, steps)
     end
 
     --micro step movement selected notes using delay values
@@ -334,7 +334,7 @@ return function(modules)
     end
 
     function module.moveSelectedNotesByMicroSteps(microsteps, snapSpecialGrid)
-        return moveWithRollback(moveSelectedNotesByMicroSteps, microsteps, snapSpecialGrid)
+        return editNotesWithRollback(moveSelectedNotesByMicroSteps, microsteps, snapSpecialGrid)
     end
 
     --transpose each selected notes
@@ -771,7 +771,7 @@ return function(modules)
     end
 
     --duplicate content
-    function module.duplicateSelectedNotes(noOffset)
+    local function duplicateSelectedNotes(remember, noOffset)
         local offset
         local column
         --first notes first
@@ -810,10 +810,14 @@ return function(modules)
                 controls.showStatus("Not enough space to duplicate notes here.")
                 return false
             end
-            selectionModule.noteSelection[key].noteoff = patternModule.writeNote(host.song, selectionModule.noteSelection[key])
+            selectionModule.noteSelection[key].noteoff = patternModule.writeNote(host.song, selectionModule.noteSelection[key], nil, remember)
         end
         session.refreshStates.refreshPianoRollNeeded = true
         return true
+    end
+
+    function module.duplicateSelectedNotes(noOffset)
+        return editNotesWithRollback(duplicateSelectedNotes, noOffset)
     end
 
     --change note length by micro steps

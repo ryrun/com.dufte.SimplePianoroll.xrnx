@@ -150,6 +150,58 @@ testGroupMove(false, true)
 testGroupMove(true, false)
 testGroupMove(true, true)
 
+local function testDuplicateRollback(phraseMode)
+    local data = sequence(8)
+    data.max_note_columns = 2
+    local getTarget, isPhraseMode = modules.host.noteTarget, modules.host.isPhraseMode
+    modules.host.noteTarget = function()
+        if phraseMode then return targets.forPhrase(song, instrument, data) end
+        return targets.forSong({selected_pattern = data, selected_pattern_track = data,
+            selected_track = data, transport = song.transport})
+    end
+    modules.host.isPhraseMode = function() return phraseMode end
+    modules.controls.showStatus = function() end
+    local follow = song.transport.follow_player
+    song.transport.follow_player = false
+    local function place(column, line, pitch)
+        local entry = note(column, line, pitch, 0)
+        entry.idx = column .. ":" .. line
+        entry.len, entry.dly, entry.end_dly = 1, 0, 0
+        entry.noteoff = pattern.writeNote(song, entry)
+        return entry
+    end
+    local left, right = place(1, 2, 60), place(2, 5, 64)
+    place(1, 5, 67)
+    data.visible_note_columns = 1
+    modules.selection.noteSelection = {left, right}
+    modules.mouse.xypadpos.selection_key = 1
+    local writeNote = pattern.writeNote
+    local attemptedCopies = 0
+    pattern.writeNote = function(...)
+        attemptedCopies = attemptedCopies + 1
+        return writeNote(...)
+    end
+    assert(not editor.duplicateSelectedNotes(0) and attemptedCopies == 1)
+    pattern.writeNote = writeNote
+    assert(data:line(2):note_column(2).is_empty and data:line(3):note_column(2).is_empty)
+    assert(data:line(2):note_column(1).note_value == 60 and data:line(5):note_column(2).note_value == 64)
+    assert(data.visible_note_columns == 1)
+    assert(modules.selection.noteSelection[1] == left and modules.selection.noteSelection[2] == right)
+    assert(left.column == 1 and right.column == 2 and modules.mouse.xypadpos.selection_key == 1)
+
+    data:line(5):note_column(1):clear()
+    assert(editor.duplicateSelectedNotes(0))
+    assert(data:line(2):note_column(2).note_value == 60 and data:line(5):note_column(1).note_value == 64)
+    assert(data.visible_note_columns == 2)
+    modules.host.noteTarget, modules.host.isPhraseMode = getTarget, isPhraseMode
+    song.transport.follow_player = follow
+    song.transport.edit_mode = true
+    modules.selection.noteSelection = {}
+end
+
+testDuplicateRollback(false)
+testDuplicateRollback(true)
+
 local moving = note(1, 1, 60, 2)
 local blocker = note(1, 4, 67, 1)
 assert(pattern.writeNote(song, moving))
@@ -483,9 +535,37 @@ mouseEvent("down", 98, 5)
 mouseEvent("up", 98, 5)
 assert(phrase:line(7):note_column(1).note_value == 112)
 
+-- A duplicate drag with no destination column must never turn into a move.
+assert(geometry.setFoldClasses(nil))
+geometry.gridHeight, geometry.noteOffset = 8, 60
+views.pianorollColumns.height = 80
+phrase = sequence(8)
+context.phrase = phrase
+local original = note(1, 2, 60, 0)
+original.idx, original.dly, original.end_dly = "first", 0, 0
+pattern.writeNote(song, original)
+modules.grid.noteData = {first = original}
+modules.selection.noteSelection = {original}
+prefs.addNoteColumnsIfNeeded.value = false
+assert(key("f2"))
+mouseEvent("down", 19, 75, {{id = "first"}}, {shift = true})
+mouseEvent("drag", 20, 75, nil, {shift = true})
+mouseEvent("drag", 37, 75, nil, {shift = true})
+assert(modules.mouse.xypadpos.duplicateFailed)
+mouseEvent("drag", 54, 65)
+mouseEvent("up", 54, 65)
+assert(phrase:line(2):note_column(1).note_value == 60 and phrase:line(4):note_column(1).note_value >= 120)
+assert(original.line == 2 and original.note == 60 and modules.selection.noteSelection[1] == original)
+
+local duplicateBlocker = note(1, 4, 67, 0)
+duplicateBlocker.dly, duplicateBlocker.end_dly = 0, 0
+pattern.writeNote(song, duplicateBlocker)
+assert(not action("duplicate_selected_notes"))
+assert(modules.selection.noteSelection[1] == original)
+
 -- Locked Phrase Scripts yield mouse and keyboard events without editing.
 modules.host.canEditNotes = function() return false end
 assert(mouseEvent("down", 10, 63, {{id = "first"}}).type == "down")
-assert(not key("del") and phrase:line(2):note_column(1).note_value == 76)
+assert(not key("del") and phrase:line(2):note_column(1).note_value == 60)
 
 renoise = savedRenoise
