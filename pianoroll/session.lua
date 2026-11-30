@@ -281,6 +281,9 @@ return function(modules)
         context.detach[#context.detach + 1] = function() phrase:remove_line_notifier(phraseLineChanged) end
         observe(song.instruments_observable, function(change) followListIndex("instrumentIndex", change) end)
         observe(instrument.phrases_observable, function(change) followListIndex("phraseIndex", change) end)
+        observe(phrase.name_observable, function()
+            module.refreshStates.refreshControls = true
+        end)
         observe(phrase.playback_mode_observable, function()
             context.isScript = phrase.playback_mode == renoise.InstrumentPhrase.PLAY_SCRIPT
             cancelNoteDrag()
@@ -741,7 +744,8 @@ return function(modules)
             phrase = phrase,
             instrumentIndex = song.selected_instrument_index,
             phraseIndex = song.selected_phrase_index,
-            label = instrument.name .. " - " .. phrase.name,
+            instrumentName = instrument.name,
+            phraseName = phrase.name,
             valid = true,
             isScript = phrase.playback_mode == renoise.InstrumentPhrase.PLAY_SCRIPT,
             sample = 255,

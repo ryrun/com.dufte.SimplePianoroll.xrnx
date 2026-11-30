@@ -126,6 +126,13 @@ return function(modules)
         end
     end
 
+    function module.phrasePluginEditor()
+        local context = host.phraseContext
+        if not context or not context.valid then return end
+        local device = context.instrument.plugin_properties.plugin_device
+        if device and device.external_editor_available then return device end
+    end
+
     --refresh all controls
     function module.refreshNoteControls()
         local track = host.song.selected_track
@@ -134,33 +141,42 @@ return function(modules)
         dialog.setNoteControlsEnabled(canEditNotes)
         local context = host.phraseContext
         dialog.vbw.trackcolor.active = context ~= nil or canEditNotes
+        dialog.vbw.instrument_editor.active = not context and canEditNotes or module.phrasePluginEditor() ~= nil
         if context then
             local views = dialog.vbw
-            views.trackcolor.text = context.label
+            if context.valid then
+                context.phraseName = context.phrase.name
+                context.instrumentName = context.instrument.name
+            end
+            views.trackcolor.text = context.phraseName
             views.trackcolor.width = geometry.pianoKeyWidth + dialog.noteSlider.width
-            views.trackcolor.tooltip = context.label
+            views.trackcolor.tooltip = context.phraseName
             views.ins.active = false
             local sampleColumnVisible = canEditNotes and context.phrase.instrument_column_visible
             views.tool_panel_paste_current.text = "Paste with Cur. Sample"
             views.tool_panel_paste_current.tooltip = "Paste notes with the current phrase sample"
             views.tool_panel_paste_current.active = sampleColumnVisible
             if sampleColumnVisible then
-                local items = {"None [--]"}
+                local suffix = " - " .. context.instrumentName
+                local items = {"None [--]" .. suffix}
                 for index, sample in ipairs(context.instrument.samples) do
                     local name = sample.name ~= "" and sample.name or "Sample " .. index
-                    items[#items + 1] = name .. " [" .. pattern.toRenoiseHex(index - 1) .. "]"
+                    items[#items + 1] = name .. " [" .. pattern.toRenoiseHex(index - 1) .. "]" .. suffix
                 end
                 if context.sample ~= 255 and context.sample >= #context.instrument.samples then
                     context.sample = 255
                 end
                 views.ins.items = items
                 views.ins.value = context.sample == 255 and 1 or context.sample + 2
-                views.ins.tooltip = "Sample in the phrase note column"
+                views.ins.tooltip = items[views.ins.value]
                 views.ins.active = true
             else
-                views.ins.items = {"None [--]"}
+                views.ins.items = {context.instrumentName}
                 views.ins.value = 1
-                views.ins.tooltip = "Enable the sample column in Renoise's Phrase Editor"
+                views.ins.tooltip = context.instrumentName
+                if canEditNotes then
+                    views.ins.tooltip = views.ins.tooltip .. "\nEnable the sample column in Renoise's Phrase Editor"
+                end
             end
             dialog.vbw.chorddetection.visible = false
             dialog.vbw.mode_pen.color = input.penMode and colors.colorStepOn or colors.colorDefault

@@ -132,6 +132,7 @@ return function(modules)
                             if context then
                                 if dialog.vbw.ins.active and context.phrase.instrument_column_visible then
                                     context.sample = idx == 1 and 255 or idx - 2
+                                    dialog.vbw.ins.tooltip = dialog.vbw.ins.items[idx]
                                     if #selection.noteSelection > 0 then
                                         editor.changePropertiesOfSelectedNotes(nil, nil, nil, nil, nil, context.sample)
                                     end
@@ -155,21 +156,25 @@ return function(modules)
                             end
                         end
                     }, true),
-                    dialog.noteControl("button", {
-                        tooltip = "Edit instrument / Open plugin editor ...\n(While holding ctrl, midi out target will be opened)",
+                    dialog.vb:button {
+                        id = "instrument_editor",
+                        tooltip = host.isPhraseMode() and "Open plugin editor"
+                            or "Edit instrument / Open plugin editor ...\n(While holding ctrl, midi out target will be opened)",
                         bitmap = "Icons/Options.bmp",
                         notifier = function()
-                            if controls.currentInstrument ~= 255 then
-                                local plugin = host.song.instruments[controls.currentInstrument + 1].plugin_properties
+                            local device
+                            if host.isPhraseMode() then
+                                device = controls.phrasePluginEditor()
+                            elseif host.canEditNotes() and controls.currentInstrument and controls.currentInstrument ~= 255 then
+                                local instrument = host.song.instruments[controls.currentInstrument + 1]
+                                if not instrument then return end
+                                local plugin = instrument.plugin_properties
                                 --check if the current instrument have a midi target
                                 if input.modifier.keyControl and plugin.midi_output_routing_index > 0 then
                                     plugin = host.song.instruments[plugin.midi_output_routing_index].plugin_properties
                                 end
-                                --open vst external editor
-                                if plugin and plugin.plugin_device and plugin.plugin_device.external_editor_available then
-                                    plugin.plugin_device.external_editor_visible = false
-                                    plugin.plugin_device.external_editor_visible = true
-                                elseif plugin and not plugin.plugin_device then
+                                device = plugin and plugin.plugin_device
+                                if plugin and not device then
                                     --switch to instrument settings
                                     host.app.window.active_middle_frame = renoise.ApplicationWindow
                                         .MIDDLE_FRAME_INSTRUMENT_SAMPLE_EDITOR
@@ -179,8 +184,12 @@ return function(modules)
                                     end
                                 end
                             end
+                            if device and device.external_editor_available then
+                                device.external_editor_visible = false
+                                device.external_editor_visible = true
+                            end
                         end,
-                    }),
+                    },
                 },
                 dialog.vb:text {
                     text = "Len",

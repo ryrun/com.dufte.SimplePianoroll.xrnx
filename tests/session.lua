@@ -315,7 +315,7 @@ local function phrase(name, lpb, length)
         column_is_muted_observable = function(_, index) return muted[index] end,
     }
     for _, property in ipairs({
-        "playback_mode", "number_of_lines", "lpb", "visible_note_columns",
+        "name", "playback_mode", "number_of_lines", "lpb", "visible_note_columns",
         "volume_column_visible", "panning_column_visible", "delay_column_visible", "instrument_column_visible",
     }) do
         item[property .. "_observable"] = observable()
@@ -358,9 +358,34 @@ local target = assert(modules.host.noteTarget())
 assert(target.sequence == phraseA and target.lpb == 7 and target.numberOfLines == 23)
 require("pianoroll.pattern")(modules)
 refreshNoteControls()
-assert(views.trackcolor.text == "Synth - Bass" and views.trackcolor.active)
+assert(views.trackcolor.text == "Bass" and views.trackcolor.active)
 assert(views.trackcolor.width == modules.geometry.pianoKeyWidth + dialog.noteSlider.width)
 assert(not views.ins.active and views.playbutton.active)
+assert(#views.ins.items == 1 and views.ins.items[1] == "Synth")
+assert(not views.instrument_editor.active)
+views.instrument_editor.notifier()
+local pinnedPlugin = {external_editor_available = true, external_editor_visible = false}
+firstInstrument.plugin_properties.plugin_device = pinnedPlugin
+firstInstrument.plugin_properties.plugin_device_observable:notify()
+refreshNoteControls()
+assert(views.instrument_editor.active)
+local otherPlugin = {external_editor_available = true, external_editor_visible = false}
+addedInstrument.plugin_properties.plugin_device = otherPlugin
+song.selected_instrument = addedInstrument
+views.instrument_editor.notifier()
+assert(pinnedPlugin.external_editor_visible and not otherPlugin.external_editor_visible and dialog.windowObj.visible)
+song.selected_instrument = firstInstrument
+phraseA.name = "Bass renamed"
+phraseA.name_observable:notify()
+assert(states.refreshControls)
+refreshNoteControls()
+assert(views.trackcolor.text == "Bass renamed")
+firstInstrument.name = "Synth renamed"
+firstInstrument.name_observable:notify()
+assert(states.refreshControls)
+refreshNoteControls()
+assert(views.ins.items[1] == "Synth renamed")
+firstInstrument.name = "Synth"
 for _, tooltip in ipairs({
     "Undo last performed Renoise action ...",
     "Cut all or selected notes ...",
@@ -378,9 +403,11 @@ phraseA.instrument_column_visible = true
 phraseA.instrument_column_visible_observable:notify()
 assert(states.refreshControls)
 refreshNoteControls()
-assert(views.ins.active and views.ins.items[3] == "Snare [01]" and views.tool_panel_paste_current.active)
+assert(views.ins.active and views.ins.items[3] == "Snare [01] - Synth" and views.tool_panel_paste_current.active)
+assert(views.ins.items[1] == "None [--] - Synth" and views.ins.value == 1)
 views.ins.notifier(3)
 assert(modules.host.phraseContext.sample == 1)
+assert(views.ins.tooltip == "Snare [01] - Synth")
 
 assert(views.note_len.active and views.note_len.tonumber("beat") == 7)
 local noteChanges = {}
@@ -388,6 +415,8 @@ modules.selection.noteSelection = {{}}
 modules.editor.changePropertiesOfSelectedNotes = function(...)
     noteChanges[#noteChanges + 1] = {...}
 end
+views.ins.notifier(2)
+assert(modules.host.phraseContext.sample == 0 and noteChanges[#noteChanges][6] == 0)
 for _, control in ipairs({
     {button = "notecolumn_vel", field = "note_vel", property = "volume_column_visible", argument = 1},
     {button = "notecolumn_pan", field = "note_pan", property = "panning_column_visible", argument = 5},
@@ -531,6 +560,8 @@ assert(modules.grid.lockedTrackText == "PHRASE SCRIPT")
 refreshNoteControls()
 assert(views.trackcolor.active)
 assert(not views.ins.active and not views.mode_pen.active and views.playbutton.active)
+assert(views.trackcolor.text == "Lead" and views.ins.items[1] == "Synth")
+assert(views.instrument_editor.active)
 assert(not views.note_vel.active and not views.note_pan.active and not views.note_dly.active)
 assert(not undo.active and not views.arp_mode.active and not views.arp_notelen.active)
 assert(not views.tool_panel_paste_current.active)
@@ -555,6 +586,9 @@ table.remove(firstInstrument.phrases, 1)
 firstInstrument.phrases_observable:notify({type = "remove", index = 1})
 assert(dialog.windowObj.visible and modules.host.isPhraseMode() and not modules.host.canEditNotes())
 assert(modules.host.noteTarget() == nil and phraseBLines.count == 0)
+refreshNoteControls()
+assert(views.trackcolor.text == "Lead" and views.ins.items[1] == "Synth" and not views.ins.active)
+assert(not views.instrument_editor.active)
 modules.session.main_function()
 assert(dialogs == 3 and not modules.host.isPhraseMode())
 assert(title == "Simple Pianoroll vtest")
@@ -562,6 +596,11 @@ assert(modules.host.noteTarget().sequence == song.selected_pattern_track)
 
 -- Reopening with cached views fits the new pattern before laying out the timeline.
 switchTrack(trackA)
+dialog.setNoteControlsEnabled(true)
+views.ins.items = {"Synth [00]"}
+song.selected_instrument_index = 2
+views.ins.notifier(1)
+assert(modules.controls.currentInstrument == 0 and song.selected_instrument_index == 1)
 song.transport.lpb = 4
 views.pianoKeys = {}
 views.gridresolution, views.gridresolutiontooltip = {}, {}
