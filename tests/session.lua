@@ -340,6 +340,7 @@ dialog.windowObj.close = function(self) self.visible = false end
 dialog.createPianoRollDialog = function() end
 renoise.ViewBuilder = function() return {views = views} end
 modules.colors.initColors = function() end
+local fillPianoRoll = modules.grid.fillPianoRoll
 modules.grid.fillPianoRoll = function() end
 modules.timeline.fillTimeline = function() end
 local refreshNoteControls = modules.controls.refreshNoteControls
@@ -557,5 +558,24 @@ modules.session.main_function()
 assert(dialogs == 3 and not modules.host.isPhraseMode())
 assert(title == "Simple Pianoroll vtest - Pattern 00 - MASTER TRACK")
 assert(modules.host.noteTarget().sequence == song.selected_pattern_track)
+
+-- Reopening with cached views fits the new pattern before laying out the timeline.
+switchTrack(trackA)
+song.transport.lpb = 4
+views.pianoKeys = {}
+views.gridresolution, views.gridresolutiontooltip = {}, {}
+views.canvas.height, views.canvas.update = 780, function() end
+modules.pattern.readPatternNotes = function() return {}, 0, {}, nil end
+modules.selection.syncPatternNotes = function() end
+preferences.setLastEditedTrackAsGhost = {value = false}
+modules.grid.fillPianoRoll = function() fillPianoRoll(true) end
+modules.timeline.fillTimeline = function() assert(preferences.gridXZoom.value == 1) end
+preferences.gridXZoom.value = 4
+song.selected_pattern.number_of_lines = 64
+modules.geometry.stepOffset = 80
+dialog.windowObj:close()
+modules.session.main_function()
+assert(dialogs == 4 and preferences.gridXZoom.value == 1)
+assert(modules.geometry.stepOffset == 0 and dialog.stepSlider.value == 0)
 
 renoise = savedRenoise

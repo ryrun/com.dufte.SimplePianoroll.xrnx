@@ -392,7 +392,7 @@ return function(modules)
         if not host.canEditNotes() then return event end
         local transport = host.song.transport
         local steps = host.noteTarget().numberOfLines
-        local dynMaxZoom = math.min(math.max(geometry.gridWidth, steps) / geometry.gridWidth, defaultPreferences.gridXZoomMax)
+        local dynMaxZoom = geometry.maxHorizontalZoom(steps)
         local amount = 0.05
         local oldgW = math.ceil(preferences.gridXZoom.value * geometry.gridWidth)
         local previousZoom = preferences.gridXZoom.value

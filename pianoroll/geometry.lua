@@ -27,6 +27,11 @@ return function(modules)
         return math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
     end
 
+    function module.maxHorizontalZoom(numberOfLines, gridWidth)
+        gridWidth = gridWidth or module.gridWidth
+        return math.min(math.max(1, numberOfLines / gridWidth), modules.settings.defaultPreferences.gridXZoomMax)
+    end
+
     --calculate x-skip value for grid when zoom out, also align x value to grid when parameter is passsed
     function module.computeAlignedGridSkipX(x)
         local gW = math.ceil(module.gridWidth * preferences.gridXZoom.value)

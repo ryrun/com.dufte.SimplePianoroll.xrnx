@@ -152,7 +152,6 @@ return function(modules)
         local current_note_ins
         local noteoff
         local buttonWidth
-        local spaceWidth
         local retriggerWidth
         local delayWidth
         local addWidth
@@ -161,6 +160,9 @@ return function(modules)
         local n
         local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
         local gridStepSizeWScaled = geometry.gridStepSizeW / (gW / geometry.gridWidth)
+        local minButtonWidth = l_math_max(1, preferences.minSizeOfNoteButton.value)
+        local compactNotes = gridStepSizeWScaled < minButtonWidth + 2
+
 
         --resort, left ones first, higest column
         if allNotes_length > 1 then
@@ -313,7 +315,6 @@ return function(modules)
                     end
                     --display note button, note len is greater 0 and when the row is visible
                     if current_note_len > 0 then
-                        spaceWidth = 0
                         retriggerWidth = 0
                         delayWidth = 0
                         addWidth = 0
@@ -380,16 +381,14 @@ return function(modules)
                         end
 
                         if delayWidth > 0 and geometry.stepOffset < current_note_line then
-                            delayWidth = l_math_max(l_math_floor(gridStepSizeWScaled / 0x100 * delayWidth), 1)
-                            spaceWidth = spaceWidth + delayWidth
+                            delayWidth = gridStepSizeWScaled / 0x100 * delayWidth
+                            if not compactNotes then delayWidth = l_math_max(l_math_floor(delayWidth), 1) end
                             buttonWidth = buttonWidth - delayWidth
-                            if current_note_step < 2 then
-                                spaceWidth = spaceWidth + geometry.gridSpacing
-                            end
                         end
 
                         if addWidth > 0 and (current_note_step + current_note_len) - 1 < gW then
-                            addWidth = l_math_max(l_math_floor(gridStepSizeWScaled / 0x100 * addWidth), 1)
+                            addWidth = gridStepSizeWScaled / 0x100 * addWidth
+                            if not compactNotes then addWidth = l_math_max(l_math_floor(addWidth), 1) end
                             buttonWidth = buttonWidth + addWidth
                         end
 
@@ -401,8 +400,9 @@ return function(modules)
                             end
                         end
 
-                        --recalc button width, so its not smaller than minSizeOfNoteButton
-                        buttonWidth = l_math_max(buttonWidth, l_math_max(1, preferences.minSizeOfNoteButton.value))
+                        -- The minimum width and frame can cover multiple lines when zoomed out.
+                        local horizontalFrame = compactNotes and 0 or 2
+                        buttonWidth = l_math_max(buttonWidth, compactNotes and 1 or minButtonWidth)
 
                         --remove button text, when button width is smaller than 18
                         if buttonWidth < 18 then
@@ -414,10 +414,10 @@ return function(modules)
                             viewsByNoteKey[current_note_index] = views
                         end
                         local origin = {
-                            x = delayWidth + ((current_note_step - 1) * gridStepSizeWScaled) - 1,
+                            x = delayWidth + ((current_note_step - 1) * gridStepSizeWScaled) - horizontalFrame / 2,
                             y = (geometry.gridHeight - current_note_rowIndex) * geometry.gridStepSizeH - 1,
                         }
-                        local size = {width = buttonWidth + 2, height = geometry.gridStepSizeH + 2}
+                        local size = {width = buttonWidth + horizontalFrame, height = geometry.gridStepSizeH + 2}
                         local btn = views.button
                         if btn then
                             btn.origin = origin
@@ -665,6 +665,21 @@ return function(modules)
         session.refreshStates.refreshPianoRollNeeded = false
     end
 
+    local function fitHorizontalViewport(steps)
+        local zoom = math.min(preferences.gridXZoom.value, geometry.maxHorizontalZoom(steps))
+        local visibleLines = math.ceil(geometry.gridWidth * zoom)
+        local offset = geometry.clamp(geometry.stepOffset, 0, math.max(0, steps - visibleLines))
+        if zoom ~= preferences.gridXZoom.value or offset ~= geometry.stepOffset then
+            session.refreshStates.updateGridCanvas = true
+            session.refreshStates.refreshTimeline = true
+        end
+        preferences.gridXZoom.value = zoom
+        dialog.setScrollbarMax(steps, visibleLines, dialog.stepSlider)
+        dialog.setScrollbarValue(offset, dialog.stepSlider)
+        geometry.stepOffset = offset
+        return visibleLines
+    end
+
     function module.fillPianoRoll(quickRefresh)
         if not host.canEditNotes() then
             module.showLockedTrack(host.song.selected_track)
@@ -682,7 +697,7 @@ return function(modules)
         local track = target.columns
         local steps = target.numberOfLines
         local columns = track.visible_note_columns
-        local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
+        local gW = fitHorizontalViewport(steps)
         local temp
 
         --hide all elements, so renoise doesn't render it instant
@@ -722,17 +737,6 @@ return function(modules)
             --set scale for piano roll
             scale.setScaleHighlighting()
             refreshPianoKeys()
-        end
-
-        --check if stepoffset is inside the grid, also setup stepSlider if needed
-        if steps > gW then
-            dialog.setScrollbarMax(steps, gW, dialog.stepSlider)
-            if geometry.stepOffset >= dialog.stepSlider.max - dialog.stepSlider.pagestep then
-                dialog.setScrollbarValue(9999, dialog.stepSlider)
-            end
-        else
-            dialog.setScrollbarMax(1, 1, dialog.stepSlider)
-            geometry.stepOffset = 0
         end
 
         if not quickRefresh and columns > 0 then

@@ -284,11 +284,7 @@ return function(modules)
 
         host.song = renoise.song()
         --reset zoom state
-        preferences.gridXZoom.value = geometry.clamp(
-            math.max(host.song.selected_pattern.number_of_lines, preferences.gridWidth.value) /
-            preferences.gridWidth.value,
-            defaultPreferences.gridXZoomMin,
-            defaultPreferences.gridXZoomMax)
+        preferences.gridXZoom.value = geometry.maxHorizontalZoom(host.song.selected_pattern.number_of_lines, preferences.gridWidth.value)
         --reset vars
         grid.lastTrackIndex = nil
         controls.currentNoteVelocity = 255
@@ -635,11 +631,8 @@ return function(modules)
                 geometry.gridWidth = preferences.gridWidth.value
                 geometry.pianoKeyWidth = geometry.gridStepSizeW * 4
                 --reset zoom state
-                preferences.gridXZoom.value = geometry.clamp(
-                    math.max(host.canEditNotes() and host.noteTarget().numberOfLines or host.song.selected_pattern.number_of_lines, preferences.gridWidth.value) /
-                    preferences.gridWidth.value,
-                    defaultPreferences.gridXZoomMin,
-                    defaultPreferences.gridXZoomMax)
+                local steps = host.canEditNotes() and host.noteTarget().numberOfLines or host.song.selected_pattern.number_of_lines
+                preferences.gridXZoom.value = geometry.maxHorizontalZoom(steps)
                 --limit gridHeight
                 preferences.gridHeight.value = geometry.clamp(preferences.gridHeight.value, 16, 64)
                 geometry.gridHeight = preferences.gridHeight.value
@@ -654,8 +647,8 @@ return function(modules)
             end
             --fill new created pianoroll, timeline and refresh controls
             controls.refreshNoteControls()
-            if host.canEditNotes() then timeline.fillTimeline() end
             grid.fillPianoRoll()
+            if host.canEditNotes() then timeline.fillTimeline() end
             --center note view
             if grid.lowestNote ~= nil and preferences.centerViewOnOpen.value then
                 geometry.noteOffset = geometry.clamp(math.floor(((grid.lowestNote + grid.highestNote) / 2) - (geometry.gridHeight / 2)), 0,

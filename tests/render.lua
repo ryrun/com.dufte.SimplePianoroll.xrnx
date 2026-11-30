@@ -17,8 +17,9 @@ local function testRedraw()
         geometry = {gridWidth=12, gridHeight=24, gridSpacing=4, gridStepSizeW=16, gridStepSizeH=15,
             stepOffset=1, noteValue2GridRowOffset=function(note) return note-47 end},
         host = {song={selected_pattern_track={lines=lines},selected_track={
-            volume_column_visible=true,panning_column_visible=true,delay_column_visible=true}, transport={tpl=12}}},
-        settings = {preferences={gridXZoom={value=1},minSizeOfNoteButton={value=6}}},
+            volume_column_visible=true,panning_column_visible=true,delay_column_visible=true}, transport={tpl=12,lpb=4}}},
+        settings = {preferences={gridXZoom={value=1},minSizeOfNoteButton={value=6}},
+            defaultPreferences={gridXZoomMax=4}},
         colors = {setNoteColor = function() end},
         dialog={vb=viewBuilder,vbw=views}, timeline={lastStepOn=2}, session={refreshStates={}},
         grid={}, selection={}, pattern={}, scale={}, controls={},
@@ -26,6 +27,11 @@ local function testRedraw()
     modules.host.noteTarget = function()
         return require("pianoroll.note_target").forSong(modules.host.song)
     end
+    local rowForNote = modules.geometry.noteValue2GridRowOffset
+    require("pianoroll.geometry")(modules)
+    modules.geometry.stepOffset = 1
+    modules.geometry.noteValue2GridRowOffset = rowForNote
+    require("pianoroll.ui.dialog")(modules)
     require("pianoroll.selection")(modules)
     require("pianoroll.ui.grid")(modules)
     local notes = {
@@ -119,11 +125,11 @@ local function testRedraw()
     assert(not modules.session.refreshStates.refreshPianoRollNeeded)
 
     modules.host.canEditNotes = function() return true end
-    modules.host.song.selected_pattern = {number_of_lines = 12}
+    modules.host.song.selected_pattern = {number_of_lines = 13}
     modules.settings.preferences.setLastEditedTrackAsGhost = {value = false}
     modules.session.takePatternLineChanges = function() return {} end
     modules.pattern.readPatternNotes = function() return notes, #notes, {}, 0 end
-    modules.dialog.setScrollbarMax = function() end
+    modules.dialog.stepSlider = {min = 0, max = 1, pagestep = 1, value = 0}
     modules.geometry.noteOffset = 0
     views.locked_track_label, views.pianoKeys, views.canvas = {}, {}, {height = 540}
     grid.startDragMeasurement()
@@ -140,6 +146,62 @@ local function testRedraw()
     grid.startDragMeasurement()
     grid.fillPianoRoll(true)
     grid.finishDragMeasurement()
+    local geometry = modules.geometry
+    local prefs = modules.settings.preferences
+    local states = modules.session.refreshStates
+    geometry.gridWidth = 64
+    geometry.stepOffset = 12
+    prefs.gridXZoom.value = 4
+    modules.host.song.selected_pattern.number_of_lines = 256
+    views.canvas.width = 1024
+    views.canvas.update = function() end
+    views.gridresolution, views.gridresolutiontooltip = {}, {}
+    grid.fillPianoRoll(true)
+    assert(prefs.gridXZoom.value == 4 and geometry.stepOffset == 0)
+    assert(modules.dialog.stepSlider.value == 0 and modules.dialog.stepSlider.pagestep == 256)
+
+    modules.host.song.selected_pattern.number_of_lines = 64
+    grid.fillPianoRoll(true)
+    assert(prefs.gridXZoom.value == 1 and states.refreshTimeline)
+    assert(geometry.stepOffset == 0 and modules.dialog.stepSlider.value == 0)
+
+    prefs.gridXZoom.value = 0.5
+    geometry.stepOffset = 50
+    modules.host.song.selected_pattern.number_of_lines = 48
+    grid.fillPianoRoll(true)
+    assert(prefs.gridXZoom.value == 0.5 and geometry.stepOffset == 16)
+    assert(modules.dialog.stepSlider.value == 16 and modules.dialog.stepSlider.pagestep == 32)
+
+    grid.clearNoteButtons()
+    local recorded
+    local canvas = {
+        begin_path = function() end,
+        move_to = function(_, x) recorded.x = x end,
+        line_to = function() end,
+        stroke = function(view) recorded.lines[recorded.x] = view.stroke_color end,
+    }
+    geometry.stepOffset = 0
+    local primary, secondary = {}, {}
+    for _, visibleLines in ipairs({80, 81, 256}) do
+        prefs.gridXZoom.value = (visibleLines - 0.25) / geometry.gridWidth
+        local pixelsPerLine = views.canvas.width / visibleLines
+        recorded = {lines = {}}
+        modules.dialog.drawVerticalGrid(canvas, visibleLines, pixelsPerLine, 100, primary, secondary)
+        assert(recorded.lines[pixelsPerLine] == (visibleLines == 80 and primary or secondary))
+        assert(recorded.lines[0] == primary and recorded.lines[visibleLines * pixelsPerLine])
+        for line = 0, visibleLines do assert(recorded.lines[line * pixelsPerLine]) end
+    end
+    prefs.gridXZoom.value = 4
+    prefs.minSizeOfNoteButton.value = 10
+    local short = {column = 1, line = 2, step = 2, rowIndex = 13, note = 60, len = 1,
+        noteString = "C-4", ins = 0}
+    local delayed = {column = 1, line = 5, step = 5, rowIndex = 13, note = 60, len = 1,
+        noteString = "C-4", ins = 0, dly = 32}
+    grid.drawNotesToGrid({short, delayed})
+    local shortButton = assert(grid.getNoteButtons("2_13_1"))
+    local delayedButton = assert(grid.getNoteButtons("5_13_1"))
+    assert(shortButton.origin.x == 4 and shortButton.size.width == 4)
+    assert(delayedButton.origin.x == 16.5 and delayedButton.size.width == 3.5)
     print = originalPrint
     assert(#reports == 2)
 end

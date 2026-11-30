@@ -19,6 +19,12 @@ sequencer tracks.
   commands, a muted column, and overlapping notes. Scroll or zoom to force a
   full redraw, then drag selected notes to exercise the quick redraw. Check
   labels, clipping, segment positions, and selection highlighting.
+- On a 256-line pattern, zoom in several steps and then out as far as
+  possible. Check that the start of short and delayed notes aligns with
+  the faint line grid and that short notes fit within their line. Switch
+  to a 64-line pattern with the window open, then repeat with the window
+  closed and reopen the Piano Roll. The 64-line pattern should fill the
+  grid. Repeat at a closer zoom that already fits and check it is kept.
 - Open a pattern phrase through **Edit Phrase with Simple Pianoroll …** in
   Renoise's Phrase Editor or **Tools → Simple Pianoroll → Edit Selected
   Phrase …**. Give the phrase a different LPB from the song,

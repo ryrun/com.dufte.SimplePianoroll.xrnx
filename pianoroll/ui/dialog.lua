@@ -67,6 +67,19 @@ return function(modules)
         context:stroke()
     end
 
+    function module.drawVerticalGrid(context, visibleLines, pixelsPerLine, height, primaryColor, secondaryColor)
+        local skip = geometry.computeAlignedGridSkipX()
+        for line = 0, visibleLines do
+            context.stroke_color = (line + geometry.stepOffset) % skip == 0 and primaryColor or secondaryColor
+            local x = line * pixelsPerLine
+            context:begin_path()
+            context:move_to(x, 0)
+            context:line_to(x, height)
+            context:stroke()
+        end
+        context.stroke_color = primaryColor
+    end
+
     --scrollbar helpers
     function module.setScrollbarValue(val, scrollbar)
         scrollbar.value = geometry.clamp(val, scrollbar.min, scrollbar.max - scrollbar.pagestep)
@@ -211,7 +224,6 @@ return function(modules)
                             return
                         end
                         local lpb, steps = target.lpb, target.numberOfLines
-                        local skipX = geometry.computeAlignedGridSkipX()
 
                         --fill color
                         context.fill_color = colors.colorBaseGridColor
@@ -232,8 +244,9 @@ return function(modules)
                         end
 
                         --base grid
-                        context.stroke_color = colors.shadeColor(colors.colorBaseGridColor,
+                        local primaryLineColor = colors.shadeColor(colors.colorBaseGridColor,
                             preferences.outOfNoteScaleShadingAmount.value + 0.2)
+                        context.stroke_color = primaryLineColor
                         for y = 0, gH do
                             context:begin_path()
                             context:move_to(0, y * h)
@@ -241,14 +254,9 @@ return function(modules)
                             context:stroke()
                         end
 
-                        for x = 0, gW do
-                            if (x + geometry.stepOffset) % skipX == 0 then
-                                context:begin_path()
-                                context:move_to(x * w, 0)
-                                context:line_to(x * w, h * gH)
-                                context:stroke()
-                            end
-                        end
+                        local secondaryLineColor = colors.shadeColor(colors.colorBaseGridColor,
+                            preferences.outOfNoteScaleShadingAmount.value + 0.1)
+                        module.drawVerticalGrid(context, gW, w, h * gH, primaryLineColor, secondaryLineColor)
 
                         --simple 3d emboss effect
                         if preferences.gridEmbossEffectAmount.value > 0 then
