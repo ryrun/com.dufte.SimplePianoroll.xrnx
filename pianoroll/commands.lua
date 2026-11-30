@@ -15,6 +15,7 @@ return function(modules)
         host.tool:add_menu_entry {
             name = "Pattern Editor:Edit with Histogram ...",
             invoke = function()
+                if not host.canEditNotes(renoise.song()) then return end
                 --init piano roll, refresh noteData if needed
                 session.main_function(true)
                 selection.updateNoteSelection("renoise_selection", true)
@@ -194,6 +195,7 @@ return function(modules)
         host.tool:add_keybinding {
             name = "Pattern Editor:Tools:Edit with Histogram ...",
             invoke = function()
+                if not host.canEditNotes(renoise.song()) then return end
                 if not dialog.vb then
                     session.main_function(true)
                 end

@@ -38,8 +38,13 @@ return function(modules)
     --table to save last playing note for qwerty playing
     local lastKeyboardNote = {}
 
+    function module.clearHeldNotes()
+        lastKeyboardNote = {}
+    end
+
     --keyboard preview
     function module.keyClick(y, pressed)
+        if not host.canEditNotes() then return end
         local note = geometry.gridOffset2NoteValue(y)
         --disable edit mode
         host.song.transport.edit_mode = false
@@ -89,6 +94,7 @@ return function(modules)
 
     --function for all keyboard shortcuts
     function module.handleKeyEvent(keyEvent, mouseXPosition)
+        if not host.canEditNotes() then return false end
         local handled = false
         local keyInfoText
         local isModifierKey = false
@@ -739,6 +745,7 @@ return function(modules)
 
     --process incoming midi data
     function module.midiInCallback(message)
+        if not host.canEditNotes() then return end
         --only handle note events
         if message[1] >= 0x90 and message[1] <= 0x9f then
             --pass them as key events

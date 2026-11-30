@@ -521,10 +521,116 @@ return function(modules)
     end
 
     --reset pianoroll and enable notes
+    local function refreshPianoKeys()
+        local noffset = geometry.noteOffset - 1
+        for y = 1, geometry.gridHeight do
+            local idx = "k" .. y
+            local key = dialog.vbw[idx]
+            local yPLusOffMod12 = (y + noffset) % 12
+            local isRootKey = false
+            local outOfPentatnicScale = false
+            local nIdx
+            if preferences.scaleHighlightingType.value ~= 5 then
+                nIdx = scale.noteIndexInScale(yPLusOffMod12)
+                if nIdx == 5 or nIdx == 11 then
+                    outOfPentatnicScale = true
+                end
+                if scale.currentScale == 2 then
+                    if nIdx == 0 then
+                        isRootKey = true
+                    end
+                elseif scale.currentScale == 3 then
+                    if nIdx == 9 then
+                        isRootKey = true
+                    end
+                end
+            elseif preferences.scaleHighlightingType.value == 5 and scale.currentScale == 2 and scale.noteIndexInScale(yPLusOffMod12) == 0 then
+                isRootKey = true
+            end
+            if preferences.keyboardStyle.value == 2 then
+                colors.defaultColor[idx] = colors.colorList
+            elseif scale.noteInScale(yPLusOffMod12, true) then
+                colors.defaultColor[idx] = colors.colorKeyWhite
+            else
+                colors.defaultColor[idx] = colors.colorKeyBlack
+            end
+            if isRootKey then
+                colors.defaultColor[idx] = colors.shadeColor(colors.defaultColor[idx], preferences.rootKeyShadingAmount.value)
+            elseif outOfPentatnicScale then
+                colors.defaultColor[idx] = colors.alphablendColors(colors.defaultColor[idx], colors.colorNoteHighlight2,
+                    preferences.outOfPentatonicScaleHighlightingAmount.value)
+            end
+            if timeline.notesPlaying[y + noffset] then
+                key.color = colors.colorStepOn
+            else
+                key.color = colors.defaultColor[idx]
+            end
+            --set root label
+            if preferences.keyLabels.value == 4 or
+                (preferences.keyLabels.value == 2 and (
+                    ((scale.currentScale == 1 or (preferences.scaleHighlightingType.value == 5 and scale.currentScale == 1)) and scale.noteIndexInScale(yPLusOffMod12, true) == 0) or
+                    isRootKey))
+                or
+                (preferences.keyLabels.value == 3 and
+                    scale.noteInScale(yPLusOffMod12))
+            then
+                local note = music.notesTable[yPLusOffMod12 + 1]
+                if string.len(note) == 1 then
+                    note = note .. "-"
+                end
+                key.text = note .. tostring(math.floor((y + noffset) / 12))
+                if preferences.keyboardStyle.value == 2 then
+                    key.align = "left"
+                else
+                    key.align = "right"
+                end
+            else
+                key.text = ""
+            end
+            key.width = geometry.pianoKeyWidth
+        end
+    end
+
+    function module.showLockedTrack(track)
+        local views = dialog.vbw
+        local label = views.locked_track_label
+        local trackType = track.type
+        if trackType == renoise.Track.TRACK_TYPE_MASTER then
+            module.lockedTrackText = "MASTER TRACK"
+        elseif trackType == renoise.Track.TRACK_TYPE_SEND then
+            module.lockedTrackText = "SEND TRACK"
+        else
+            module.lockedTrackText = "GROUP TRACK"
+        end
+        label.visible = true
+        label:update()
+        scale.usedNoteIndices = {}
+        scale.setScaleHighlighting(true)
+        refreshPianoKeys()
+        views.pianorollColumns.cursor = "default"
+        views.canvas_selection.visible = false
+        views.canvas_ghosttrack.visible = false
+        views.se.visible = false
+        views.sp.visible = false
+        module.clearNoteButtons()
+        module.noteData = {}
+        module.noteOnStep = {}
+        session.takePatternLineChanges()
+        session.refreshStates.refreshPianoRollNeeded = false
+    end
+
     function module.fillPianoRoll(quickRefresh)
+        if not host.canEditNotes() then
+            module.showLockedTrack(host.song.selected_track)
+            return
+        end
+        if dialog.vbw.locked_track_label.visible then
+            dialog.vbw.locked_track_label.visible = false
+            dialog.vbw.se.visible = true
+            dialog.vbw.sp.visible = true
+        end
         local l_vbw = dialog.vbw
         local l_song = host.song
-        local l_math_floor = math.floor
         local track = l_song.selected_track
         local steps = l_song.selected_pattern.number_of_lines
         local lpb = l_song.transport.lpb
@@ -572,6 +678,7 @@ return function(modules)
             l_vbw["key_state_panel"].visible = preferences.enableKeyInfo.value
             --set scale for piano roll
             scale.setScaleHighlighting()
+            refreshPianoKeys()
         end
 
         --check if stepoffset is inside the grid, also setup stepSlider if needed
@@ -613,72 +720,6 @@ return function(modules)
                         --refresh step indicator
                         if y == 1 then
                             l_vbw["s" .. stepString].active = true
-                        end
-                        --refresh keyboard
-                        if s == 1 then
-                            local idx = "k" .. ystring
-                            local key = l_vbw[idx]
-                            local isRootKey = false
-                            local outOfPentatnicScale = false
-                            local nIdx
-                            if preferences.scaleHighlightingType.value ~= 5 then
-                                nIdx = scale.noteIndexInScale(yPLusOffMod12)
-                                if nIdx == 5 or nIdx == 11 then
-                                    outOfPentatnicScale = true
-                                end
-                                if scale.currentScale == 2 then
-                                    if nIdx == 0 then
-                                        isRootKey = true
-                                    end
-                                elseif scale.currentScale == 3 then
-                                    if nIdx == 9 then
-                                        isRootKey = true
-                                    end
-                                end
-                            elseif preferences.scaleHighlightingType.value == 5 and scale.currentScale == 2 and scale.noteIndexInScale(yPLusOffMod12) == 0 then
-                                isRootKey = true
-                            end
-                            if preferences.keyboardStyle.value == 2 then
-                                colors.defaultColor[idx] = colors.colorList
-                            elseif scale.noteInScale(yPLusOffMod12, true) then
-                                colors.defaultColor[idx] = colors.colorKeyWhite
-                            else
-                                colors.defaultColor[idx] = colors.colorKeyBlack
-                            end
-                            if isRootKey then
-                                colors.defaultColor[idx] = colors.shadeColor(colors.defaultColor[idx], preferences.rootKeyShadingAmount.value)
-                            elseif outOfPentatnicScale then
-                                colors.defaultColor[idx] = colors.alphablendColors(colors.defaultColor[idx], colors.colorNoteHighlight2,
-                                    preferences.outOfPentatonicScaleHighlightingAmount.value)
-                            end
-                            if timeline.notesPlaying[y + noffset] then
-                                key.color = colors.colorStepOn
-                            else
-                                key.color = colors.defaultColor[idx]
-                            end
-                            --set root label
-                            if preferences.keyLabels.value == 4 or
-                                (preferences.keyLabels.value == 2 and (
-                                    ((scale.currentScale == 1 or (preferences.scaleHighlightingType.value == 5 and scale.currentScale == 1)) and scale.noteIndexInScale(yPLusOffMod12, true) == 0) or
-                                    isRootKey))
-                                or
-                                (preferences.keyLabels.value == 3 and
-                                    scale.noteInScale(yPLusOffMod12))
-                            then
-                                local note = music.notesTable[yPLusOffMod12 + 1]
-                                if string.len(note) == 1 then
-                                    note = note .. "-"
-                                end
-                                key.text = note .. tostring(l_math_floor((y + noffset) / 12))
-                                if preferences.keyboardStyle.value == 2 then
-                                    key.align = "left"
-                                else
-                                    key.align = "right"
-                                end
-                            else
-                                key.text = ""
-                            end
-                            key.width = geometry.pianoKeyWidth
                         end
                     end
                 end

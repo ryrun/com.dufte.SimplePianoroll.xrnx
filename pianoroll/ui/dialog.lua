@@ -20,6 +20,51 @@ return function(modules)
     local scaleDialog = modules.scaleDialog
     local timelineModule = modules.timeline
 
+    -- Canvas has no text API; use simple uppercase strokes for the three track labels.
+    local labelGlyphs = {
+        A = {{0,6, 0,2, 2,0, 4,2, 4,6}, {0,4, 4,4}},
+        C = {{4,0, 1,0, 0,1, 0,5, 1,6, 4,6}},
+        D = {{0,6, 0,0, 2.5,0, 4,1.5, 4,4.5, 2.5,6, 0,6}},
+        E = {{4,0, 0,0, 0,6, 4,6}, {0,3, 3.5,3}},
+        G = {{4,0, 1,0, 0,1, 0,5, 1,6, 4,6, 4,3.5, 2.5,3.5}},
+        K = {{0,0, 0,6}, {4,0, 0,3.5, 4,6}},
+        M = {{0,6, 0,0, 2,3, 4,0, 4,6}},
+        N = {{0,6, 0,0, 4,6, 4,0}},
+        O = {{1,0, 3,0, 4,1, 4,5, 3,6, 1,6, 0,5, 0,1, 1,0}},
+        P = {{0,6, 0,0, 3,0, 4,1, 4,2.5, 3,3.5, 0,3.5}},
+        R = {{0,6, 0,0, 3,0, 4,1, 4,2, 3,3, 0,3}, {2,3, 4,6}},
+        S = {{4,0, 1,0, 0,1, 0,2, 1,3, 3,3, 4,4, 4,5, 3,6, 0,6}},
+        T = {{0,0, 4,0}, {2,0, 2,6}},
+        U = {{0,0, 0,5, 1,6, 3,6, 4,5, 4,0}},
+    }
+
+    local function drawTrackLabel(context)
+        local text = grid.lockedTrackText
+        if not text then return end
+        local units = #text * 5.5 - 1.5
+        local unit = math.min(32 / 6, (context.size.width - 24) / units)
+        local x = (context.size.width - units * unit) / 2
+        local y = (context.size.height - 6 * unit) / 2
+        context.stroke_color = {255, 255, 255, 190}
+        context.line_width = unit * 0.48
+        context.line_cap = "circle"
+        context.line_join = "rounded"
+        context:begin_path()
+        for index = 1, #text do
+            local glyph = labelGlyphs[text:sub(index, index)]
+            if glyph then
+                for _, points in ipairs(glyph) do
+                    context:move_to(x + points[1] * unit, y + points[2] * unit)
+                    for point = 3, #points, 2 do
+                        context:line_to(x + points[point] * unit, y + points[point + 1] * unit)
+                    end
+                end
+            end
+            x = x + 5.5 * unit
+        end
+        context:stroke()
+    end
+
     --scrollbar helpers
     function module.setScrollbarValue(val, scrollbar)
         scrollbar.value = geometry.clamp(val, scrollbar.min, scrollbar.max - scrollbar.pagestep)
@@ -47,7 +92,43 @@ return function(modules)
     end
 
     --create main piano roll dialog
+    local noteControls = {}
+    local noteControlsDisabled = false
+
+    local function onNoteTrack(callback)
+        return function(...)
+            if host.canEditNotes() then
+                return callback(...)
+            end
+        end
+    end
+
+    function module.noteControl(kind, properties)
+        if properties.notifier then properties.notifier = onNoteTrack(properties.notifier) end
+        if properties.pressed then properties.pressed = onNoteTrack(properties.pressed) end
+        if properties.released then properties.released = onNoteTrack(properties.released) end
+        local view = module.vb[kind](module.vb, properties)
+        noteControls[#noteControls + 1] = {view = view}
+        return view
+    end
+
+    function module.setNoteControlsEnabled(enabled)
+        local disabled = not enabled
+        if noteControlsDisabled == disabled then return end
+        noteControlsDisabled = disabled
+        for _, entry in ipairs(noteControls) do
+            if enabled then
+                entry.view.active = entry.wasActive
+            else
+                entry.wasActive = entry.view.active
+                entry.view.active = false
+            end
+        end
+    end
+
     function module.createPianoRollDialog(gridWidth, gridHeight, gridStepSizeW, gridStepSizeH)
+        noteControls = {}
+        noteControlsDisabled = false
         local playCursor = module.vb:stack {
             width = gridStepSizeW * gridWidth,
             height = gridStepSizeH,
@@ -65,13 +146,13 @@ return function(modules)
             }
         })
         for x = 1, gridWidth * math.ceil(defaultPreferences.gridXZoomMax) do
-            playCursor:add_child(module.vb:button {
+            playCursor:add_child(module.noteControl("button", {
                 id = "s" .. tostring(x),
                 height = gridStepSizeH - 7,
                 color = colors.colorStepOff,
                 active = false,
                 notifier = function() timelineModule.setPlaybackPos(x) end,
-            })
+            }))
         end
         playCursor:add_child(module.vb:canvas {
             id = "sp",
@@ -351,10 +432,18 @@ return function(modules)
                     context:stroke()
                 end
             },
+            module.vb:canvas {
+                id = "locked_track_label",
+                width = gridStepSizeW * gridWidth,
+                height = gridStepSizeH * gridHeight,
+                mode = "transparent",
+                render = drawTrackLabel,
+                visible = false,
+            },
         }
 
         --horizontal scrollbar
-        module.stepSlider = module.vb:scrollbar {
+        module.stepSlider = module.noteControl("scrollbar", {
             width = gridStepSizeW * gridWidth,
             height = math.max(16, gridStepSizeW / 2),
             min = 0,
@@ -370,10 +459,10 @@ return function(modules)
                     session.refreshStates.refreshTimeline = true
                 end
             end,
-        }
+        })
 
         --vertical scrollbar
-        module.noteSlider = module.vb:scrollbar {
+        module.noteSlider = module.noteControl("scrollbar", {
             width = math.max(16, gridStepSizeW / 2),
             height = "100%",
             min = 0,
@@ -388,7 +477,7 @@ return function(modules)
                 end
             end,
             value = 0
-        }
+        })
 
         local whiteKeys = module.vb:stack {
             id = "pianoKeys",
@@ -402,7 +491,7 @@ return function(modules)
         }
         for y = gridHeight, 1, -1 do
             whiteKeys:add_child(
-                module.vb:button {
+                module.noteControl("button", {
                     id = "k" .. tostring(y),
                     height = gridStepSizeH,
                     width = geometry.pianoKeyWidth,
@@ -414,7 +503,7 @@ return function(modules)
                         x = -1,
                         y = (gridStepSizeH * (gridHeight - y)) - 2
                     }
-                }
+                })
             )
         end
 
@@ -498,7 +587,7 @@ return function(modules)
                     end
                 end
             },
-            module.vb:button {
+            module.noteControl("button", {
                 width = (gridStepSizeW * gridWidth) + 2,
                 height = gridStepSizeH + 4,
                 active = false,
@@ -507,7 +596,7 @@ return function(modules)
                     x = -1,
                     y = 0
                 },
-            },
+            }),
             module.vb:column {
                 module.vb:space {
                     width = gridStepSizeW * gridWidth - (geometry.gridSpacing * (gridWidth)) + 6,
@@ -519,13 +608,13 @@ return function(modules)
                         width = gridStepSizeW * 1 - (geometry.gridSpacing * 1),
                         height = 5,
                     },
-                    module.vb:button {
+                    module.noteControl("button", {
                         id = "blockloop",
                         height = gridStepSizeH + 4,
                         width = gridStepSizeW * 3 - (geometry.gridSpacing * 2),
                         active = false,
                         visible = false,
-                    },
+                    }),
                 },
             },
         }
@@ -552,7 +641,7 @@ return function(modules)
                                 spacing = -1,
                                 module.vb:row {
                                     margin = -1,
-                                    module.vb:button {
+                                    module.noteControl("button", {
                                         id = "trackcolor",
                                         height = (gridStepSizeH * 2) + 3,
                                         color = { 44, 77, 66 },
@@ -561,11 +650,11 @@ return function(modules)
                                         notifier = function()
                                             grid.switchGhostTrack()
                                         end
-                                    }
+                                    })
                                 },
                                 module.vb:row {
                                     spacing = -1,
-                                    module.vb:button {
+                                    module.noteControl("button", {
                                         id = "mute",
                                         text = "M",
                                         tooltip = "Mute/Unmute current track",
@@ -579,8 +668,8 @@ return function(modules)
                                             end
                                             session.refreshStates.refreshControls = true
                                         end
-                                    },
-                                    module.vb:button {
+                                    }),
+                                    module.noteControl("button", {
                                         id = "solo",
                                         text = "S",
                                         height = gridStepSizeH,
@@ -590,8 +679,8 @@ return function(modules)
                                             host.song.selected_track:solo()
                                             session.refreshStates.refreshControls = true
                                         end
-                                    },
-                                    module.vb:button {
+                                    }),
+                                    module.noteControl("button", {
                                         id = "notepreview",
                                         bitmap = "Icons/Browser_AudioFile.bmp",
                                         height = gridStepSizeH + 3,
@@ -601,7 +690,7 @@ return function(modules)
                                             preferences.notePreview.value = not preferences.notePreview.value
                                             session.refreshStates.refreshControls = true
                                         end
-                                    },
+                                    }),
                                 },
                             },
                             module.vb:column {
@@ -615,7 +704,7 @@ return function(modules)
                                 },
                                 module.vb:row {
                                     margin = -1,
-                                    module.vb:button {
+                                    module.noteControl("button", {
                                         id = "currentscale",
                                         text = "",
                                         width = geometry.pianoKeyWidth + module.noteSlider.width,
@@ -628,7 +717,7 @@ return function(modules)
                                                 scaleDialog.showSetScaleDialog()
                                             end
                                         end
-                                    },
+                                    }),
                                 }
                             }
                         },

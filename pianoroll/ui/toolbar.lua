@@ -71,7 +71,7 @@ return function(modules)
                 margin = 3,
                 spacing = -3,
                 style = "panel",
-                dialog.vb:button {
+                dialog.noteControl("button", {
                     bitmap = "Icons/SampleEd_DrawTool.bmp",
                     width = 24,
                     tooltip = "Pen mode (F1)",
@@ -81,19 +81,19 @@ return function(modules)
                         input.audioPreviewMode = false
                         session.refreshStates.refreshControls = true
                     end,
-                },
-                dialog.vb:button {
+                }),
+                dialog.noteControl("button", {
                     text = "▾",
                     width = 4,
                     tooltip = "Pen mode settings.",
                     notifier = function()
                         penDialog.showPenSettingsDialog()
                     end,
-                },
+                }),
                 dialog.vb:space {
                     width = 10,
                 },
-                dialog.vb:button {
+                dialog.noteControl("button", {
                     bitmap = "Icons/AutomationList_Empty.bmp",
                     width = 24,
                     tooltip = "Select mode (F2)",
@@ -103,8 +103,8 @@ return function(modules)
                         input.audioPreviewMode = false
                         session.refreshStates.refreshControls = true
                     end,
-                },
-                dialog.vb:button {
+                }),
+                dialog.noteControl("button", {
                     bitmap = "Icons/Browser_AudioFile.bmp",
                     width = 24,
                     tooltip = "Audio preview mode (F3)",
@@ -114,7 +114,7 @@ return function(modules)
                         input.penMode = false
                         session.refreshStates.refreshControls = true
                     end,
-                },
+                }),
             },
             dialog.vb:row {
                 margin = 3,
@@ -122,7 +122,7 @@ return function(modules)
                 style = "panel",
                 dialog.vb:row {
                     spacing = -3,
-                    dialog.vb:popup {
+                    dialog.noteControl("popup", {
                         id = "ins",
                         width = 126,
                         notifier = function(idx)
@@ -142,8 +142,8 @@ return function(modules)
                                 end
                             end
                         end
-                    },
-                    dialog.vb:button {
+                    }),
+                    dialog.noteControl("button", {
                         tooltip = "Edit instrument / Open plugin editor ...\n(While holding ctrl, midi out target will be opened)",
                         bitmap = "Icons/Options.bmp",
                         notifier = function()
@@ -168,12 +168,12 @@ return function(modules)
                                 end
                             end
                         end,
-                    },
+                    }),
                 },
                 dialog.vb:text {
                     text = "Len",
                 },
-                dialog.vb:valuebox {
+                dialog.noteControl("valuebox", {
                     id = "note_len",
                     tooltip = "Note length",
                     steps = { 1, 2 },
@@ -201,10 +201,10 @@ return function(modules)
                     tostring = function(number)
                         return tostring(number)
                     end
-                },
+                }),
                 dialog.vb:row {
                     spacing = -3,
-                    dialog.vb:button {
+                    dialog.noteControl("button", {
                         text = ":2",
                         tooltip = "Halve current note length number",
                         notifier = function()
@@ -214,8 +214,8 @@ return function(modules)
                             controls.currentNoteLength = math.max(math.floor(controls.currentNoteLength / 2), 1)
                             session.refreshStates.refreshControls = true
                         end,
-                    },
-                    dialog.vb:button {
+                    }),
+                    dialog.noteControl("button", {
                         text = "*2",
                         tooltip = "Double current note length number",
                         notifier = function()
@@ -225,9 +225,9 @@ return function(modules)
                             controls.currentNoteLength = math.min(math.floor(controls.currentNoteLength * 2), 512)
                             session.refreshStates.refreshControls = true
                         end,
-                    },
+                    }),
                 },
-                dialog.vb:button {
+                dialog.noteControl("button", {
                     id = "notecolumn_vel",
                     bitmap = "Icons/Transport_ViewVolumeColumn.bmp",
                     width = 24,
@@ -240,8 +240,8 @@ return function(modules)
                         end
                         session.refreshStates.refreshPianoRollNeeded = true
                     end
-                },
-                dialog.vb:valuebox {
+                }),
+                dialog.noteControl("valuebox", {
                     id = "note_vel",
                     tooltip = "Note velocity",
                     steps = { 1, 2 },
@@ -273,8 +273,8 @@ return function(modules)
                         --fix for bad keyevents of key handler, bug
                         dialog.restoreFocus()
                     end,
-                },
-                dialog.vb:button {
+                }),
+                dialog.noteControl("button", {
                     id = "note_vel_clear",
                     text = "C",
                     tooltip = "Clear note velocity\n(While holding shift: Clear both velocity values)",
@@ -289,8 +289,8 @@ return function(modules)
                         end
                         session.refreshStates.refreshControls = true
                     end,
-                },
-                dialog.vb:valuebox {
+                }),
+                dialog.noteControl("valuebox", {
                     id = "note_end_vel",
                     tooltip = "End note velocity",
                     steps = { 1, 2 },
@@ -322,8 +322,8 @@ return function(modules)
                         --fix for bad keyevents of key handler, bug
                         dialog.restoreFocus()
                     end,
-                },
-                dialog.vb:button {
+                }),
+                dialog.noteControl("button", {
                     id = "note_end_vel_clear",
                     text = "C",
                     tooltip = "Clear end note velocity",
@@ -334,8 +334,8 @@ return function(modules)
                         end
                         session.refreshStates.refreshControls = true
                     end,
-                },
-                dialog.vb:button {
+                }),
+                dialog.noteControl("button", {
                     id = "notecolumn_pan",
                     bitmap = "Icons/Transport_ViewPanColumn.bmp",
                     width = 24,
@@ -348,8 +348,8 @@ return function(modules)
                         end
                         session.refreshStates.refreshPianoRollNeeded = true
                     end
-                },
-                dialog.vb:valuebox {
+                }),
+                dialog.noteControl("valuebox", {
                     id = "note_pan",
                     tooltip = "Note panning",
                     steps = { 1, 2 },
@@ -381,8 +381,8 @@ return function(modules)
                         --fix for bad keyevents of key handler, bug
                         dialog.restoreFocus()
                     end,
-                },
-                dialog.vb:button {
+                }),
+                dialog.noteControl("button", {
                     id = "note_pan_clear",
                     text = "C",
                     tooltip = "Clear note panning",
@@ -392,8 +392,8 @@ return function(modules)
                         session.refreshStates.refreshControls = true
                         session.refreshStates.refreshPianoRollNeeded = true
                     end,
-                },
-                dialog.vb:button {
+                }),
+                dialog.noteControl("button", {
                     id = "notecolumn_delay",
                     bitmap = "Icons/Transport_ViewDelayColumn.bmp",
                     width = 24,
@@ -406,8 +406,8 @@ return function(modules)
                         end
                         session.refreshStates.refreshPianoRollNeeded = true
                     end,
-                },
-                dialog.vb:valuebox {
+                }),
+                dialog.noteControl("valuebox", {
                     id = "note_dly",
                     tooltip = "Note delay",
                     steps = { 1, 2 },
@@ -435,8 +435,8 @@ return function(modules)
                         --fix for bad keyevents of key handler, bug
                         dialog.restoreFocus()
                     end,
-                },
-                dialog.vb:button {
+                }),
+                dialog.noteControl("button", {
                     id = "note_dly_clear",
                     text = "C",
                     tooltip = "Clear note delay\n(While holding shift: Clear both delay values)",
@@ -450,8 +450,8 @@ return function(modules)
                         session.refreshStates.refreshControls = true
                         session.refreshStates.refreshPianoRollNeeded = true
                     end,
-                },
-                dialog.vb:valuebox {
+                }),
+                dialog.noteControl("valuebox", {
                     id = "note_end_dly",
                     tooltip = "Note delay for note off",
                     steps = { 1, 2 },
@@ -479,8 +479,8 @@ return function(modules)
                         --fix for bad keyevents of key handler, bug
                         dialog.restoreFocus()
                     end,
-                },
-                dialog.vb:button {
+                }),
+                dialog.noteControl("button", {
                     id = "note_end_dly_clear",
                     text = "C",
                     tooltip = "Clear note off delay",
@@ -490,15 +490,15 @@ return function(modules)
                         session.refreshStates.refreshControls = true
                         session.refreshStates.refreshPianoRollNeeded = true
                     end,
-                },
-                dialog.vb:button {
+                }),
+                dialog.noteControl("button", {
                     bitmap = "Icons/Instrument_Volume.bmp",
                     tooltip = "Histogram (Alt+H)",
                     width = 24,
                     notifier = function()
                         actions.executeToolAction("histogram", true)
                     end,
-                },
+                }),
             },
             dialog.vb:row {
                 margin = 3,
@@ -507,7 +507,7 @@ return function(modules)
                 dialog.vb:text {
                     text = "Ghost Track",
                 },
-                dialog.vb:popup {
+                dialog.noteControl("popup", {
                     id = "ghosttracks",
                     width = 70,
                     notifier = function(index)
@@ -517,18 +517,18 @@ return function(modules)
                             session.refreshStates.refreshPianoRollNeeded = true
                         end
                     end,
-                },
+                }),
                 dialog.vb:row {
                     spacing = -3,
-                    dialog.vb:button {
+                    dialog.noteControl("button", {
                         bitmap = "Icons/Browser_Rescan.bmp",
                         width = 24,
                         tooltip = "Switch to selected ghost track",
                         notifier = function()
                             grid.switchGhostTrack()
                         end
-                    },
-                    dialog.vb:button {
+                    }),
+                    dialog.noteControl("button", {
                         id = "ghosttrackmirror",
                         bitmap = "Icons/Clone.bmp",
                         width = 24,
@@ -538,7 +538,7 @@ return function(modules)
                             session.refreshStates.refreshPianoRollNeeded = true
                             session.refreshStates.refreshControls = true
                         end
-                    },
+                    }),
                 },
             },
         }

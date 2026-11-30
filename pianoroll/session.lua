@@ -105,6 +105,7 @@ return function(modules)
 
     --number of lines refresh, fix missing note off, when pattern length get increased
     local function numberOfLinesNotifier()
+        if not host.canEditNotes() then return end
         --fix missing note off
         local lineValues = host.song.selected_pattern_track.lines
         for key in pairs(grid.noteData) do
@@ -123,6 +124,29 @@ return function(modules)
         module.refreshStates.refreshTimeline = true
         module.refreshStates.updateGridCanvas = true
         obsPianoRefresh()
+    end
+
+    local function suspendNoteEditing()
+        editor.afterEditProcessTime = nil
+        module.refreshStates.blockLineModifier = false
+        module.refreshStates.refreshHistogram = false
+        module.refreshStates.refreshChordDetection = false
+        module.refreshStates.updateGhostTrackCanvas = false
+        mouse.cancelNoteInteraction()
+        input.clearHeldNotes()
+        preview.stopPreviewNotes(host.song)
+        timeline.notesPlaying = {}
+        timeline.notesPlayingLine = {}
+        timeline.notesOnStep = {}
+        timeline.lastStepOn = nil
+        timeline.lastEditPos = nil
+        for _, window in pairs({histogram.histogramObj, auxiliaryUi.dialogVars.setScaleObj, auxiliaryUi.dialogVars.penSettingsObj}) do
+            if window.visible then window:close() end
+        end
+        if module.wasFollowPlayer ~= nil then
+            host.song.transport.follow_player = module.wasFollowPlayer
+            module.wasFollowPlayer = nil
+        end
     end
 
     --on each new song, reset piano roll and setup locals
@@ -181,9 +205,10 @@ return function(modules)
         end
         host.song.selected_track_observable:add_notifier(function()
             obsPianoRefresh()
-            if host.song.selected_track.type ~= renoise.Track.TRACK_TYPE_SEQUENCER and dialog.windowObj and dialog.windowObj.visible then
-                controls.badTrackError()
+            if not host.canEditNotes() then
+                suspendNoteEditing()
             end
+            module.refreshStates.refreshTimeline = true
             observeTrack(host.song.selected_track)
             editor.pasteCursor = {}
             controls.currentInstrument = nil
@@ -199,10 +224,42 @@ return function(modules)
         module.refreshStates.refreshTimeline = true
     end
 
+    local function refreshLoopState()
+        --check loop stats
+        local currentloopingrange
+        local transport = host.song.transport
+        local loopstart = (transport.loop_start.line / 1000) + transport.loop_start.sequence
+        local loopend = (transport.loop_end.line / 1000) + transport.loop_end.sequence - 0.001
+        local editpos = (transport.edit_pos.line / 1000) + transport.edit_pos.sequence
+        if editpos >= math.floor(loopstart) and editpos <= math.ceil(loopend) and not (transport.loop_start_beats == 0 and transport.loop_end_beats == transport.song_length_beats) then
+            currentloopingrange = tostring(transport.loop_start) ..
+                "-" .. tostring(transport.loop_end) .. "-" .. tostring(transport.edit_pos)
+        end
+        if timeline.loopingrange ~= currentloopingrange then
+            timeline.loopingrange = currentloopingrange
+            module.refreshStates.refreshTimeline = true
+            module.refreshStates.refreshControls = true
+        end
+    end
+
     --app idle
     local function appIdleEvent()
         --only process when window is created and visible
         if dialog.windowObj and dialog.windowObj.visible then
+            if not host.canEditNotes() then
+                refreshLoopState()
+                if auxiliaryUi.dialogVars.preferencesWasShown and auxiliaryUi.dialogVars.preferencesObj
+                    and not auxiliaryUi.dialogVars.preferencesObj.visible then
+                    colors.initColors()
+                    dialog.vbw.canvas:update()
+                    auxiliaryUi.dialogVars.preferencesWasShown = false
+                    module.refreshStates.refreshAfterPreferencesClose = false
+                    dialog.restoreFocus()
+                end
+                if module.refreshStates.refreshPianoRollNeeded then grid.fillPianoRoll() end
+                if module.refreshStates.refreshControls then controls.refreshNoteControls() end
+                return
+            end
             local now = os.clock()
             --refresh modifier states, when keys are pressed outside focus
             local keyState = host.app.key_modifier_states
@@ -294,21 +351,7 @@ return function(modules)
             --edit pos render
             timeline.refreshEditPosIndicator()
 
-            --check loop stats
-            local currentloopingrange
-            local transport = host.song.transport
-            local loopstart = (transport.loop_start.line / 1000) + transport.loop_start.sequence
-            local loopend = (transport.loop_end.line / 1000) + transport.loop_end.sequence - 0.001
-            local editpos = (transport.edit_pos.line / 1000) + transport.edit_pos.sequence
-            if editpos >= math.floor(loopstart) and editpos <= math.ceil(loopend) and not (transport.loop_start_beats == 0 and transport.loop_end_beats == transport.song_length_beats) then
-                currentloopingrange = tostring(transport.loop_start) ..
-                    "-" .. tostring(transport.loop_end) .. "-" .. tostring(transport.edit_pos)
-            end
-            if timeline.loopingrange ~= currentloopingrange then
-                timeline.loopingrange = currentloopingrange
-                module.refreshStates.refreshTimeline = true
-                module.refreshStates.refreshControls = true
-            end
+            refreshLoopState()
             --instrument scale obs
             if preferences.scaleHighlightingType.value == 4 and controls.currentInstrument and host.song.instruments[controls.currentInstrument + 1] then
                 local temp = tostring(host.song.instruments[controls.currentInstrument + 1].trigger_options.scale_key) ..
@@ -385,11 +428,6 @@ return function(modules)
             host.tool.app_idle_observable:add_notifier(appIdleEvent)
         end
 
-        if host.song.selected_track.type ~= renoise.Track.TRACK_TYPE_SEQUENCER then
-            controls.badTrackError()
-            return
-        end
-
         --only create pianoroll grid, when window is not created and not visible
         if not dialog.windowObj or not dialog.windowObj.visible then
             timeline.lastStepOn = nil
@@ -436,7 +474,7 @@ return function(modules)
             end
             --fill new created pianoroll, timeline and refresh controls
             controls.refreshNoteControls()
-            timeline.fillTimeline()
+            if host.canEditNotes() then timeline.fillTimeline() end
             grid.fillPianoRoll()
             --center note view
             if grid.lowestNote ~= nil and preferences.centerViewOnOpen.value then
@@ -452,6 +490,7 @@ return function(modules)
             dialog.windowObj = host.app:show_custom_dialog("Simple Pianoroll v" .. host.manifest:property("Version").value, dialog.windowContent,
                 function(_, key)
                     local handled
+                    if not host.canEditNotes() then return key end
                     --always disable edit mode because of side effects
                     host.song.transport.edit_mode = false
                     --process key shortcuts

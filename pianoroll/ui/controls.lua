@@ -30,13 +30,6 @@ return function(modules)
         host.app:show_status("Simple Pianoroll: " .. status)
     end
 
-    function module.badTrackError()
-        module.showStatus("Current selected track cant be edited with piano roll.")
-        if dialog.windowObj and dialog.windowObj.visible then
-            dialog.windowObj:close()
-        end
-    end
-
     --check mode
     function module.checkMode(mode)
         if mode == "preview" then
@@ -57,6 +50,19 @@ return function(modules)
     --refresh all controls
     function module.refreshNoteControls()
         local track = host.song.selected_track
+
+        local canEditNotes = host.canEditNotes()
+        dialog.setNoteControlsEnabled(canEditNotes)
+        if not canEditNotes then
+            dialog.vbw.trackcolor.text = track.name
+            dialog.vbw.trackcolor.color = track.color
+            dialog.vbw.trackcolor.tooltip = track.name
+            dialog.vbw.chorddetection.visible = false
+            dialog.vbw.playbutton.color = host.song.transport.playing and colors.colorStepOn or colors.colorDefault
+            dialog.vbw.loopbutton.color = (host.song.transport.loop_pattern or timeline.loopingrange) and colors.colorStepOn or colors.colorDefault
+            session.refreshStates.refreshControls = false
+            return
+        end
 
         dialog.vbw.note_len.value = module.currentNoteLength
 

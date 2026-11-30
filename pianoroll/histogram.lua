@@ -17,6 +17,7 @@ return function(modules)
 
     --refresh histogram / apply values
     function module.refreshHistogramWindow(apply)
+        if not host.canEditNotes() then return end
         local mode = auxiliaryUi.vbwp.histogrammode.value
         local sortMode = auxiliaryUi.vbwp.histogramasctype.value
         auxiliaryUi.vbwp.histogrampitchmode.visible = mode == 4
@@ -85,6 +86,7 @@ return function(modules)
 
     --histogram window
     function module.showHistogram()
+        if not host.canEditNotes() then return end
         if histogramContent == nil then
             histogramContent = auxiliaryUi.vbp:column {
                 spacing = -8,

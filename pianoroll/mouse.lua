@@ -17,46 +17,54 @@ return function(modules)
     local grid = modules.grid
 
     --mouse handling vars
-    module.xypadpos = {
-        x = 0,      --click pos x
-        y = 0,      --click pos y
-        lval_x = 0, --last val_x
-        lval_y = 0, --last val_y
-        nx = 0,     --note x pos
-        ny = 0,     --note y pos
-        nc = 0,     --note column
-        nlen = 0,   --note len
-        nvel = 0,
-        time = 0,   --click time
-        lastx = 0,
-        lastval = nil,
-        wasnewnote = false,
-        notemode = false,      --when note mode is active
-        previewmode = false,   --is scale mode active?
-        scalemode = false,     --is scale mode active?
-        removemode = false,    --is remove mode active
-        scaling = false,       --are we scaling currently?
-        duplicate = false,     --for duplicate shortcut state var
-        distanceblock = false, --some distance needed before process anything
-        mousepreview = false,  --state if note preview for new or changed notes via mouse is active
-        lastmousepreviewtime = 0,
-        resetscale = false,
-        pickuptiming = 0.025, --time before trackpad reacts
-        scalethreshold = 0.2,
-        selection_key = nil,
-        idx = nil,
-        leftClick = false,
-        disabled = {},
-        preview = {},
-        loopslider = nil,
-        dragging = false,
-        pointSet = {},
-        mouseCursor = nil,
-        keyboardCursor = nil
-    }
+    local function newMouseState()
+        return {
+            x = 0,      --click pos x
+            y = 0,      --click pos y
+            lval_x = 0, --last val_x
+            lval_y = 0, --last val_y
+            nx = 0,     --note x pos
+            ny = 0,     --note y pos
+            nc = 0,     --note column
+            nlen = 0,   --note len
+            nvel = 0,
+            time = 0,   --click time
+            lastx = 0,
+            lastval = nil,
+            wasnewnote = false,
+            notemode = false,      --when note mode is active
+            previewmode = false,   --is scale mode active?
+            scalemode = false,     --is scale mode active?
+            removemode = false,    --is remove mode active
+            scaling = false,       --are we scaling currently?
+            duplicate = false,     --for duplicate shortcut state var
+            distanceblock = false, --some distance needed before process anything
+            mousepreview = false,  --state if note preview for new or changed notes via mouse is active
+            lastmousepreviewtime = 0,
+            resetscale = false,
+            pickuptiming = 0.025, --time before trackpad reacts
+            scalethreshold = 0.2,
+            selection_key = nil,
+            idx = nil,
+            leftClick = false,
+            disabled = {},
+            preview = {},
+            loopslider = nil,
+            dragging = false,
+            pointSet = {},
+            mouseCursor = nil,
+            keyboardCursor = nil
+        }
+    end
+    module.xypadpos = newMouseState()
 
     --step preview
     local stepPreview = false
+
+    function module.cancelNoteInteraction()
+        module.xypadpos = newMouseState()
+        stepPreview = false
+    end
 
     --refresh mouse cursor in pianorollColumns
     function module.updateCursor()
@@ -374,6 +382,7 @@ return function(modules)
 
     --handle scrollwheel on timeline for zooming
     function module.handleTimelineMouse(event)
+        if not host.canEditNotes() then return event end
         local transport = host.song.transport
         local steps = host.song.selected_pattern.number_of_lines
         local dynMaxZoom = math.min(math.max(geometry.gridWidth, steps) / geometry.gridWidth, defaultPreferences.gridXZoomMax)
@@ -422,6 +431,7 @@ return function(modules)
 
     --handle scroll wheel value boxes
     function module.handleScrollWheel(event)
+        if not host.canEditNotes() then return event end
         local mouseXPosition
         --when a scroll event has occurred on canvas also send x position of the mouse to key handler for zooming
         if #event.hover_views > 0 then
@@ -445,6 +455,7 @@ return function(modules)
 
     --handle mouse events
     function module.handleMouse(event)
+        if not host.canEditNotes() then return event end
         local pianorollColumns = dialog.vbw["pianorollColumns"]
         local x, y, c, type, forceScaling, val_x, val_y, quickRefresh, forceFullRefresh
         local gridWidthScaled = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)

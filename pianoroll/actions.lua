@@ -12,6 +12,9 @@ return function(modules)
 
     --function to execute specific tool actions
     function module.executeToolAction(action, allWhenNothingSelected, param1, param2)
+        if action ~= "select_track_sequence_slot" and action ~= "force_refresh_pianoroll" and not host.canEditNotes() then
+            return false
+        end
         if allWhenNothingSelected == true and #selection.noteSelection == 0 then
             selection.updateNoteSelection("all", true)
         end

@@ -6,7 +6,7 @@ local writes = {}
 local modules = {
     editor = {}, selection = {}, grid = {}, mouse = {xypadpos = {}}, session = {refreshStates = {}},
     settings = {preferences = {setEditPosToSelectedNote = {value = false}}},
-    host = {song = {transport = {}, describe_undo = function() end}},
+    host = {canEditNotes = function() return true end, song = {transport = {}, describe_undo = function() end}},
     geometry = {noteValue2GridRowOffset = function(pitch) return pitch - 47 end},
     pattern = {
         removeNoteInPattern = function() return true end,

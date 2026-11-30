@@ -7,6 +7,11 @@ sequencer tracks.
 - Open the Piano Roll from the Pattern Editor and Pattern Matrix. Open
   preferences, change a visible setting, reopen the window, and switch songs.
   Check the scripting terminal for errors after each step.
+- Open the Piano Roll with the master track selected. Switch between master,
+  send, group, and sequencer tracks. Check the centered track label, inactive
+  note controls, and available transport and preferences. Switch away while
+  auditioning a note or while the histogram is open, then return to a
+  sequencer track and draw, move, and undo a note.
 - Draw, select, move, resize, transpose, copy, paste, and erase notes. Overlap
   notes to force a different note column. With a full track, check the result
   against the current column-limit behavior.
