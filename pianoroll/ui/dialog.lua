@@ -1,0 +1,849 @@
+return function(modules)
+    local toolbar = modules.toolbar
+    local toolPanel = modules.toolPanel
+    local editor = modules.editor
+    local geometry = modules.geometry
+    local histogram = modules.histogram
+    local host = modules.host
+    local input = modules.input
+    local mouse = modules.mouse
+    local preferences = modules.settings.preferences
+    local defaultPreferences = modules.settings.defaultPreferences
+    local preview = modules.preview
+    local scale = modules.scale
+    local selection = modules.selection
+    local session = modules.session
+    local colors = modules.colors
+    local module = modules.dialog
+    local grid = modules.grid
+    local preferencesDialog = modules.preferencesDialog
+    local scaleDialog = modules.scaleDialog
+    local timelineModule = modules.timeline
+
+    --scrollbar helpers
+    function module.setScrollbarValue(val, scrollbar)
+        scrollbar.value = geometry.clamp(val, scrollbar.min, scrollbar.max - scrollbar.pagestep)
+    end
+
+    function module.setScrollbarMax(max, pagestep, scrollbar)
+        if max < pagestep then
+            scrollbar.pagestep = 1
+            scrollbar.max = 1
+        else
+            scrollbar.pagestep = 1
+            scrollbar.max = max
+            scrollbar.pagestep = pagestep
+        end
+    end
+
+    --bring focus back to main dialog, when out of focus
+    function module.restoreFocus()
+        --dont set focus on note control refresh
+        if module.windowObj and module.windowObj.visible
+            and (not histogram.histogramObj or not histogram.histogramObj.visible)
+        then
+            module.windowObj:show()
+        end
+    end
+
+    --create main piano roll dialog
+    function module.createPianoRollDialog(gridWidth, gridHeight, gridStepSizeW, gridStepSizeH)
+        local playCursor = module.vb:stack {
+            width = gridStepSizeW * gridWidth,
+            height = gridStepSizeH,
+            autosize = false,
+        }
+        playCursor:add_child(module.vb:button {
+            id = "se",
+            height = gridStepSizeH - 3,
+            color = colors.colorStepOn,
+            active = false,
+            visible = true,
+            origin = {
+                x = -999,
+                y = 2
+            }
+        })
+        for x = 1, gridWidth * math.ceil(defaultPreferences.gridXZoomMax) do
+            playCursor:add_child(module.vb:button {
+                id = "s" .. tostring(x),
+                height = gridStepSizeH - 7,
+                color = colors.colorStepOff,
+                active = false,
+                notifier = function() timelineModule.setPlaybackPos(x) end,
+            })
+        end
+        playCursor:add_child(module.vb:canvas {
+            id = "sp",
+            height = gridStepSizeH - 11,
+            mode = "plain",
+            origin = {
+                x = -999,
+                y = 6
+            },
+            render = function(context)
+                context.fill_color = colors.colorStepOn
+                context:fill_rect(0, 0, context.size.width, context.size.height)
+            end
+        })
+        local pianorollColumns = module.vb:stack {
+            width = gridStepSizeW * gridWidth,
+            height = gridStepSizeH * gridHeight,
+            autosize = false,
+            module.vb:stack {
+                id = "pianorollColumns",
+                mouse_events = {
+                    "enter", "exit", "move", "drag", "down", "up", "wheel"
+                },
+                mouse_handler = mouse.handleMouse,
+                cursor = "default",
+                autosize = false,
+                width = gridStepSizeW * gridWidth,
+                height = gridStepSizeH * gridHeight,
+                module.vb:canvas {
+                    id = "canvas",
+                    width = gridStepSizeW * gridWidth,
+                    height = gridStepSizeH * (gridHeight + 12),
+                    mode = "plain", -- we do fill the entire canvas
+                    render = function(context)
+                        local gH = gridHeight + 12
+                        local gW = math.ceil(gridWidth * preferences.gridXZoom.value)
+                        local w = context.size.width / gW
+                        local h = context.size.height / gH
+                        local lpb = host.song.transport.lpb
+                        local steps = host.song.selected_pattern.number_of_lines
+                        local skipX = geometry.computeAlignedGridSkipX()
+
+                        --fill color
+                        context.fill_color = colors.colorBaseGridColor
+                        context:fill_rect(0, 0, context.size.width, context.size.height)
+
+                        --row coloring
+                        context.fill_color = colors.shadeColor(colors.colorBaseGridColor, preferences.outOfNoteScaleShadingAmount.value)
+                        for y = 0, gH do
+                            local yPLusOffMod12 = (gH - y - 1) % 12
+                            if not scale.noteInScale(yPLusOffMod12) then
+                                context:begin_path()
+                                context:move_to(0, y * h)
+                                context:line_to(w * gW, y * h)
+                                context:line_to(w * gW, (y + 1) * h)
+                                context:line_to(0, (y + 1) * h)
+                                context:fill()
+                            end
+                        end
+
+                        --base grid
+                        context.stroke_color = colors.shadeColor(colors.colorBaseGridColor,
+                            preferences.outOfNoteScaleShadingAmount.value + 0.2)
+                        for y = 0, gH do
+                            context:begin_path()
+                            context:move_to(0, y * h)
+                            context:line_to(w * gW, y * h)
+                            context:stroke()
+                        end
+
+                        for x = 0, gW do
+                            if (x + geometry.stepOffset) % skipX == 0 then
+                                context:begin_path()
+                                context:move_to(x * w, 0)
+                                context:line_to(x * w, h * gH)
+                                context:stroke()
+                            end
+                        end
+
+                        --simple 3d emboss effect
+                        if preferences.gridEmbossEffectAmount.value > 0 then
+                            context.stroke_color = { 255, 255, 255, 30 * preferences.gridEmbossEffectAmount.value }
+                            for x = 0, gW do
+                                context:begin_path()
+                                context:move_to((x * w) + 1, 0)
+                                context:line_to((x * w) + 1, h * gH)
+                                context:stroke()
+                            end
+                            for y = 0, gH do
+                                context:begin_path()
+                                context:move_to(0, ((y + 1) * h) + 1)
+                                context:line_to(w * gW, ((y + 1) * h) + 1)
+                                context:stroke()
+                            end
+                        end
+
+                        --octave lines
+                        context.stroke_color = colors.shadeColor(colors.colorBaseGridColor,
+                            preferences.outOfNoteScaleShadingAmount.value + 0.5)
+                        for y = 0, gH do
+                            if
+                                scale.currentScaleOffset and (
+                                    (preferences.gridHLines.value == 2 and (gH - y) % 12 == 1) or
+                                    (preferences.gridHLines.value == 3 and (gH - y - scale.currentScaleOffset) % 12 == 0))
+                            then
+                                context:begin_path()
+                                context:move_to(0, (y + 1) * h)
+                                context:line_to(w * gW, (y + 1) * h)
+                                context:stroke()
+                            end
+                        end
+
+                        --bar lines
+                        for x = 0, gW do
+                            if (preferences.gridVLines.value == 2 and (x + geometry.stepOffset) % (lpb * 4) == 0) or
+                                (preferences.gridVLines.value == 3 and (x + geometry.stepOffset) % lpb == 0)
+                            then
+                                context:begin_path()
+                                context:move_to(x * w, 0)
+                                context:line_to(x * w, h * gH)
+                                context:stroke()
+                            end
+                        end
+
+                        --beat lines
+                        context.stroke_color = colors.shadeColor(colors.colorBaseGridColor,
+                            preferences.outOfNoteScaleShadingAmount.value + 0.25)
+                        for x = 0, gW do
+                            if (preferences.gridVLines.value == 2 and (x + geometry.stepOffset) % lpb == 0)
+                            then
+                                context:begin_path()
+                                context:move_to(x * w, 0)
+                                context:line_to(x * w, h * gH)
+                                context:stroke()
+                            end
+                        end
+
+                        --bar/beat coloring
+                        context.fill_color = { 0, 0, 0, 100 * preferences.oddBarsShadingAmount.value }
+                        for x = lpb * -8, gW do
+                            if (preferences.gridVLines.value == 2 and (x + geometry.stepOffset + (lpb * 4)) % (lpb * 8) == 0) or
+                                (preferences.gridVLines.value == 3 and (x + geometry.stepOffset + lpb) % (lpb * 2) == 0)
+                            then
+                                context:begin_path()
+                                context:move_to(x * w, 0)
+                                if preferences.gridVLines.value == 3 then
+                                    context:line_to((x + lpb) * w, 0)
+                                    context:line_to((x + lpb) * w, h * gH)
+                                else
+                                    context:line_to((x + (lpb * 4)) * w, 0)
+                                    context:line_to((x + (lpb * 4)) * w, h * gH)
+                                end
+                                context:line_to(x * w, h * gH)
+                                context:fill()
+                            end
+                        end
+
+                        --Darken sections in the grid that cannot be used
+                        if steps < gW then
+                            context.fill_color = { 0, 0, 0, 125 }
+                            context:fill_rect(w * steps, 0, context.size.width, context.size.height)
+                        end
+                    end
+                },
+                module.vb:canvas {
+                    id = "canvas_ghosttrack",
+                    width = gridStepSizeW * gridWidth,
+                    height = gridStepSizeH * gridHeight,
+                    mode = "transparent",
+                    visible = false,
+                    render = function(context)
+                        local gW = math.ceil(gridWidth * preferences.gridXZoom.value)
+                        local trackIndex = grid.currentGhostTrack
+                        local track = host.song:track(trackIndex)
+                        local columns = track.visible_note_columns
+                        local steps = host.song.selected_pattern.number_of_lines
+                        local stepsCount = math.min(steps, gW)
+                        local lineValues = host.song.selected_pattern:track(trackIndex).lines
+                        local mirrorMode = preferences.mirroringGhostTrack.value
+                        local w = context.size.width / gW
+                        local h = context.size.height / gridHeight
+                        local note, note_column, rowoffset
+                        -- check if track is empty
+                        if not host.song.selected_pattern:track(trackIndex).is_empty then
+                            -- Set the fill color for the ghost track visualization
+                            context.fill_color = { 255, 255, 255, 100 }
+                            context:begin_path()
+                            for c = 1, columns do
+                                -- Skip muted columns
+                                if track:column_is_muted(c) then
+                                    goto continue
+                                end
+                                rowoffset = nil
+                                -- Search for the first valid note in the offset range
+                                if geometry.stepOffset > 0 then
+                                    for i = geometry.stepOffset, 1, -1 do
+                                        note_column = lineValues[i]:note_column(c)
+                                        note = note_column.note_value
+                                        if note < 120 then
+                                            rowoffset = geometry.noteValue2GridRowOffset(note, mirrorMode)
+                                            break
+                                        elseif note == 120 then
+                                            break
+                                        end
+                                    end
+                                end
+                                -- Process each step within the allowed step count
+                                for s = 1, stepsCount do
+                                    local lineIndex = s + geometry.stepOffset
+                                    note_column = lineValues[lineIndex]:note_column(c)
+                                    note = note_column.note_value
+                                    -- Update row offset based on the current note value
+                                    if note < 120 then
+                                        rowoffset = geometry.noteValue2GridRowOffset(note, mirrorMode)
+                                    elseif note == 120 then
+                                        rowoffset = nil
+                                    end
+
+                                    -- If a valid row offset exists, draw the ghost notes
+                                    if rowoffset then
+                                        local y_base = (gridHeight - rowoffset) * h
+                                        local x_start, x_end = (s - 1) * w, s * w
+
+                                        if mirrorMode then
+                                            -- Mirror mode: Draw repeated notes across octaves
+                                            for i = -108, 108, 12 do
+                                                local y_offset = y_base + (i * h)
+                                                context:move_to(x_start, y_offset)
+                                                context:line_to(x_end, y_offset)
+                                                context:line_to(x_end, y_offset + h)
+                                                context:line_to(x_start, y_offset + h)
+                                            end
+                                        else
+                                            -- Normal mode: Draw a single note
+                                            context:move_to(x_start, y_base)
+                                            context:line_to(x_end, y_base)
+                                            context:line_to(x_end, y_base + h)
+                                            context:line_to(x_start, y_base + h)
+                                        end
+                                    end
+                                end
+                                ::continue::
+                            end
+                            context:fill()
+                        end
+                    end
+                },
+            },
+            module.vb:canvas {
+                id = "canvas_selection",
+                width = gridStepSizeW * gridWidth,
+                height = gridStepSizeH * gridHeight,
+                mode = "transparent", -- we do fill the entire canvas
+                visible = false,
+                render = function(context)
+                    context.stroke_color = colors.colorStepOn
+                    context.line_width = mouse.xypadpos.previewmode and 4 or 2
+                    context:begin_path()
+                    if mouse.xypadpos.previewmode then
+                        -- Draws a vertical line in preview mode
+                        context:move_to(0, 0)
+                        context:line_to(0, context.size.height)
+                    else
+                        -- Calculate grid dimensions
+                        local gW = math.ceil(gridWidth * preferences.gridXZoom.value)
+                        local w, h = context.size.width / gW, context.size.height / gridHeight
+                        local rx, rx2 = math.min(mouse.xypadpos.nx, mouse.xypadpos.x) - 1, math.max(mouse.xypadpos.nx, mouse.xypadpos.x)
+                        local ry, ry2 = gridHeight - math.max(mouse.xypadpos.ny, mouse.xypadpos.y),
+                            gridHeight - math.min(mouse.xypadpos.ny, mouse.xypadpos.y) + 1
+                        -- Draws a rectangle based on the current xypadpos coordinates
+                        context:move_to(rx * w, ry * h)
+                        context:line_to(rx2 * w, ry * h)
+                        context:line_to(rx2 * w, ry2 * h)
+                        context:line_to(rx * w, ry2 * h)
+                        context:line_to(rx * w, ry * h)
+                    end
+                    context:stroke()
+                end
+            },
+        }
+
+        --horizontal scrollbar
+        module.stepSlider = module.vb:scrollbar {
+            width = gridStepSizeW * gridWidth,
+            height = math.max(16, gridStepSizeW / 2),
+            min = 0,
+            max = 1,
+            background = "plain",
+            pagestep = 1,
+            notifier = function(number)
+                number = math.floor(number)
+                if number ~= geometry.stepOffset then
+                    geometry.stepOffset = number
+                    session.refreshStates.updateGridCanvas = true
+                    session.refreshStates.refreshPianoRollNeeded = true
+                    session.refreshStates.refreshTimeline = true
+                end
+            end,
+        }
+
+        --vertical scrollbar
+        module.noteSlider = module.vb:scrollbar {
+            width = math.max(16, gridStepSizeW / 2),
+            height = "100%",
+            min = 0,
+            max = defaultPreferences.noteValueMax,
+            background = "plain",
+            pagestep = gridHeight,
+            notifier = function(number)
+                number = math.floor(number)
+                if number ~= geometry.noteOffset then
+                    geometry.noteOffset = defaultPreferences.noteValueMax - number - gridHeight
+                    session.refreshStates.refreshPianoRollNeeded = true
+                end
+            end,
+            value = 0
+        }
+
+        local whiteKeys = module.vb:stack {
+            id = "pianoKeys",
+            height = gridStepSizeH * gridHeight,
+            width = geometry.pianoKeyWidth,
+            mouse_events = {
+                "wheel"
+            },
+            mouse_handler = mouse.handleScrollWheel,
+            autosize = false
+        }
+        for y = gridHeight, 1, -1 do
+            whiteKeys:add_child(
+                module.vb:button {
+                    id = "k" .. tostring(y),
+                    height = gridStepSizeH,
+                    width = geometry.pianoKeyWidth,
+                    color = { 255, 255, 255 },
+                    pressed = function() input.keyClick(y, true) end,
+                    released = function() input.keyClick(y, false) end,
+                    visible = true,
+                    origin = {
+                        x = -1,
+                        y = (gridStepSizeH * (gridHeight - y)) - 2
+                    }
+                }
+            )
+        end
+
+        local timeline = module.vb:stack {
+            id = "timelinemousecontrol",
+            width = gridStepSizeW * gridWidth,
+            height = gridStepSizeH + 2,
+            autosize = false,
+            mouse_events = {
+                "wheel", "move", "double"
+            },
+            mouse_handler = mouse.handleTimelineMouse,
+            module.vb:minislider {
+                width = gridStepSizeW * gridWidth,
+                height = gridStepSizeH + 2,
+                min = 1,
+                max = defaultPreferences.sliderResolution,
+                value = 1,
+                notifier = function(n)
+                    local transport = host.song.transport
+                    local nScaled = math.ceil(n / defaultPreferences.sliderResolution * preferences.gridWidth.value *
+                        preferences.gridXZoom.value)
+                    local looppos = math.floor(nScaled + 0.4) + geometry.stepOffset
+                    local newloopset = false
+                    if input.modifier.keyControl and not input.modifier.keyShift then
+                        --first start, set new loop range
+                        if mouse.xypadpos.loopslider == nil then
+                            mouse.xypadpos.loopslider = looppos
+                        elseif looppos >= mouse.xypadpos.loopslider and looppos <= host.song.selected_pattern.number_of_lines then
+                            --set loop range
+                            host.song.transport.loop_range = {
+                                renoise.SongPos(transport.edit_pos.sequence, mouse.xypadpos.loopslider),
+                                renoise.SongPos(transport.edit_pos.sequence, looppos + 1)
+                            }
+                            newloopset = true
+                        elseif looppos < mouse.xypadpos.loopslider then
+                            --set loop range
+                            host.song.transport.loop_range = {
+                                renoise.SongPos(transport.edit_pos.sequence, looppos),
+                                renoise.SongPos(transport.edit_pos.sequence, mouse.xypadpos.loopslider + 1)
+                            }
+                            newloopset = true
+                        end
+                    elseif input.modifier.keyShift and not input.modifier.keyControl then
+                        --only when a looprange is set
+                        if timelineModule.loopingrange then
+                            local x = transport.loop_start.line
+                            local len = transport.loop_end.line - transport.loop_start.line
+                            if transport.loop_start.sequence ~= transport.loop_end.sequence then
+                                len = host.song.selected_pattern.number_of_lines + 1 - transport.loop_start.line
+                            end
+
+                            --move loop selection
+                            if (mouse.xypadpos.loopslider == nil and looppos >= x and looppos < x + len) or mouse.xypadpos.loopslider then
+                                if mouse.xypadpos.loopslider == nil then
+                                    mouse.xypadpos.loopslider = looppos - x
+                                end
+                                local newlooppos = math.min(host.song.selected_pattern.number_of_lines - len + 1,
+                                    math.max(looppos - mouse.xypadpos.loopslider, 1))
+                                host.song.transport.loop_range = {
+                                    renoise.SongPos(transport.edit_pos.sequence, newlooppos),
+                                    renoise.SongPos(transport.edit_pos.sequence, newlooppos + len)
+                                }
+                                newloopset = true
+                            end
+                        end
+                    else
+                        --no control key is holded, so reset loop slider state
+                        mouse.xypadpos.loopslider = nil
+                        editor.jumpToNoteInPattern(geometry.computeAlignedGridSkipX(math.floor(nScaled + 0.5) + geometry.stepOffset), true)
+                    end
+                    if newloopset then
+                        --when new end loop is before current playback pos, restart from loop start
+                        if host.song.transport.playing
+                            and host.song.transport.playback_pos.sequence == host.song.transport.loop_start.sequence
+                            and host.song.transport.playback_pos.sequence == host.song.transport.loop_end.sequence
+                            and host.song.transport.playback_pos.line >= host.song.transport.loop_end.line
+                        then
+                            preview.playPatternFromLine(host.song)
+                        end
+                    end
+                end
+            },
+            module.vb:button {
+                width = (gridStepSizeW * gridWidth) + 2,
+                height = gridStepSizeH + 4,
+                active = false,
+                color = colors.colorKeyBlack,
+                origin = {
+                    x = -1,
+                    y = 0
+                },
+            },
+            module.vb:column {
+                module.vb:space {
+                    width = gridStepSizeW * gridWidth - (geometry.gridSpacing * (gridWidth)) + 6,
+                },
+                module.vb:row {
+                    margin = -1,
+                    module.vb:space {
+                        id = "blockloopspc",
+                        width = gridStepSizeW * 1 - (geometry.gridSpacing * 1),
+                        height = 5,
+                    },
+                    module.vb:button {
+                        id = "blockloop",
+                        height = gridStepSizeH + 4,
+                        width = gridStepSizeW * 3 - (geometry.gridSpacing * 2),
+                        active = false,
+                        visible = false,
+                    },
+                },
+            },
+        }
+        for i = 1, math.ceil(gridWidth * defaultPreferences.gridXZoomMax) do
+            local temp = module.vb:text {
+                origin = {
+                    x = 0,
+                    y = 0
+                },
+                id = "timeline" .. i,
+                visible = false,
+                height = gridStepSizeH + 4,
+            }
+            timeline:add_child(temp)
+        end
+
+        module.windowContent = module.vb:column {
+            toolbar.createToolbar(),
+            module.vb:row {
+                module.vb:column {
+                    module.vb:row {
+                        module.vb:column {
+                            module.vb:column {
+                                spacing = -1,
+                                module.vb:row {
+                                    margin = -1,
+                                    module.vb:button {
+                                        id = "trackcolor",
+                                        height = (gridStepSizeH * 2) + 3,
+                                        color = { 44, 77, 66 },
+                                        active = true,
+                                        width = geometry.pianoKeyWidth + module.noteSlider.width,
+                                        notifier = function()
+                                            grid.switchGhostTrack()
+                                        end
+                                    }
+                                },
+                                module.vb:row {
+                                    spacing = -1,
+                                    module.vb:button {
+                                        id = "mute",
+                                        text = "M",
+                                        tooltip = "Mute/Unmute current track",
+                                        height = gridStepSizeH,
+                                        width = (geometry.pianoKeyWidth + module.noteSlider.width) / 3 + 1,
+                                        notifier = function()
+                                            if host.song.selected_track.mute_state == 3 or host.song.selected_track.mute_state == 2 then
+                                                host.song.selected_track:unmute()
+                                            else
+                                                host.song.selected_track:mute()
+                                            end
+                                            session.refreshStates.refreshControls = true
+                                        end
+                                    },
+                                    module.vb:button {
+                                        id = "solo",
+                                        text = "S",
+                                        height = gridStepSizeH,
+                                        tooltip = "Solo/Unsolo current track",
+                                        width = (geometry.pianoKeyWidth + module.noteSlider.width) / 3 + 1,
+                                        notifier = function()
+                                            host.song.selected_track:solo()
+                                            session.refreshStates.refreshControls = true
+                                        end
+                                    },
+                                    module.vb:button {
+                                        id = "notepreview",
+                                        bitmap = "Icons/Browser_AudioFile.bmp",
+                                        height = gridStepSizeH + 3,
+                                        tooltip = "Enable/Disable note preview",
+                                        width = (geometry.pianoKeyWidth + module.noteSlider.width) / 3 + 1,
+                                        notifier = function()
+                                            preferences.notePreview.value = not preferences.notePreview.value
+                                            session.refreshStates.refreshControls = true
+                                        end
+                                    },
+                                },
+                            },
+                            module.vb:column {
+                                spacing = -1,
+                                module.vb:row {
+                                    module.noteSlider,
+                                    whiteKeys,
+                                },
+                                module.vb:space {
+                                    height = 2
+                                },
+                                module.vb:row {
+                                    margin = -1,
+                                    module.vb:button {
+                                        id = "currentscale",
+                                        text = "",
+                                        width = geometry.pianoKeyWidth + module.noteSlider.width,
+                                        height = gridStepSizeH + 5,
+                                        tooltip = "Scale highlighting\nIf you hold down the Ctrl key while clicking, you switch to relative minor or major.",
+                                        notifier = function()
+                                            if input.modifier.keyControl then
+                                                scale.switchToRelativeScale()
+                                            else
+                                                scaleDialog.showSetScaleDialog()
+                                            end
+                                        end
+                                    },
+                                }
+                            }
+                        },
+                    },
+                },
+                module.vb:column {
+                    playCursor,
+                    module.stepSlider,
+                    module.vb:column {
+                        timeline,
+                        module.vb:row {
+                            spacing = -(gridStepSizeW * gridWidth - (geometry.gridSpacing * (gridWidth))),
+                            module.vb:row {
+                                spacing = -(gridStepSizeW * (gridWidth) - (geometry.gridSpacing * (gridWidth))) - 4,
+                                module.vb:space {
+                                    width = gridStepSizeW * gridWidth - (geometry.gridSpacing * (gridWidth)),
+                                },
+                            },
+                            module.vb:column {
+                                spacing = -1,
+                                pianorollColumns,
+                                module.vb:space {
+                                    height = 2
+                                },
+                                module.vb:row {
+                                    style = "panel",
+                                    width = gridStepSizeW * gridWidth,
+                                    module.vb:stack {
+                                        width = gridStepSizeW * gridWidth,
+                                        height = gridStepSizeH + 4,
+                                        autosize = false,
+                                        module.vb:column {
+                                            width = gridStepSizeW * gridWidth,
+                                            id = "key_state_panel",
+                                            visible = false,
+                                            origin = {
+                                                x = 2,
+                                                y = 0
+                                            },
+                                            module.vb:text {
+                                                id = "key_state",
+                                                text = "",
+                                                font = "bold",
+                                                style = "strong",
+                                            },
+                                        },
+                                        module.vb:horizontal_aligner {
+                                            width = gridStepSizeW * gridWidth,
+                                            mode = "right",
+                                            spacing = -2,
+                                            module.vb:row {
+                                                id = "chorddetection",
+                                                spacing = -2,
+                                                module.vb:row {
+                                                    style = "panel",
+                                                    margin = 1,
+                                                    module.vb:space {
+                                                        width = 2,
+                                                    },
+                                                    module.vb:vertical_aligner {
+                                                        mode = "center",
+                                                        module.vb:bitmap {
+                                                            bitmap = "Icons/Browser_RenoiseSongFile.bmp",
+                                                            mode = "transparent",
+                                                            tooltip = "Notes",
+                                                        },
+                                                    },
+                                                    module.vb:space {
+                                                        width = 2,
+                                                    },
+                                                    module.vb:text {
+                                                        id = "currentnotes",
+                                                        width = 122,
+                                                        text = "-",
+                                                        font = "bold",
+                                                        style = "strong",
+                                                        align = "center",
+                                                    },
+                                                    module.vb:space {
+                                                        width = 4,
+                                                    },
+                                                },
+                                                module.vb:row {
+                                                    style = "panel",
+                                                    margin = 1,
+                                                    module.vb:space {
+                                                        width = 2,
+                                                    },
+                                                    module.vb:vertical_aligner {
+                                                        mode = "center",
+                                                        module.vb:bitmap {
+                                                            bitmap = "Icons/Transport_ChordModeOff.bmp",
+                                                            mode = "transparent",
+                                                            tooltip = "Chord",
+                                                        },
+                                                    },
+                                                    module.vb:space {
+                                                        width = 2,
+                                                    },
+                                                    module.vb:text {
+                                                        id = "currentchord",
+                                                        width = 114,
+                                                        text = "-",
+                                                        font = "bold",
+                                                        style = "strong",
+                                                        align = "center",
+                                                    },
+                                                    module.vb:space {
+                                                        width = 4,
+                                                    },
+                                                },
+                                                module.vb:row {
+                                                    style = "panel",
+                                                    margin = 1,
+                                                    module.vb:space {
+                                                        width = 2,
+                                                    },
+                                                    module.vb:vertical_aligner {
+                                                        mode = "center",
+                                                        module.vb:bitmap {
+                                                            bitmap = "Icons/Mixer_ShowDelay.bmp",
+                                                            mode = "transparent",
+                                                            tooltip = "Scale degree and roman numeral\n\n" ..
+                                                                "Can help in creating chord progressions. Some common chord progressions used are:\n\n" ..
+                                                                "I V IV vi - Axis of Awesome\nvi IV I V - Axis of Awesome\n" ..
+                                                                "i bVII bVI V - Andalusian cadence\nI vi IV V - doo-wop progression\n" ..
+                                                                "I bVII IV I - Mixolydian Vamp\nIV V7 iii vi - Common japanese chords\n" ..
+                                                                "IV V7 vi - Common japanese chords\nii V I - Jazz chord progression / Changing key progression\n\n" ..
+                                                                "And there are more ... :)",
+                                                        },
+                                                    },
+                                                    module.vb:space {
+                                                        width = 2,
+                                                    },
+                                                    module.vb:text {
+                                                        id = "chordprog",
+                                                        width = 110,
+                                                        text = "-",
+                                                        font = "bold",
+                                                        style = "strong",
+                                                        align = "center",
+                                                    },
+                                                    module.vb:space {
+                                                        width = 4,
+                                                    },
+                                                },
+                                                module.vb:row {
+                                                    style = "panel",
+                                                    margin = 1,
+                                                    module.vb:space {
+                                                        width = 2,
+                                                    },
+                                                    module.vb:vertical_aligner {
+                                                        mode = "center",
+                                                        module.vb:bitmap {
+                                                            id = "gridresolutiontooltip",
+                                                            bitmap = "Icons/MiddleFrame_Phrases.bmp",
+                                                            mode = "transparent",
+                                                            tooltip = "Grid resolution",
+                                                        },
+                                                    },
+                                                    module.vb:space {
+                                                        width = 2,
+                                                    },
+                                                    module.vb:text {
+                                                        id = "gridresolution",
+                                                        width = 56,
+                                                        text = "-",
+                                                        font = "bold",
+                                                        style = "strong",
+                                                        align = "center",
+                                                    },
+                                                    module.vb:space {
+                                                        width = 4,
+                                                    },
+                                                },
+                                            },
+                                            module.vb:row {
+                                                style = "panel",
+                                                margin = 1,
+                                                module.vb:vertical_aligner {
+                                                    mode = "center",
+                                                    module.vb:row {
+                                                        module.vb:button {
+                                                            bitmap = "Icons/Options.bmp",
+                                                            width = 24,
+                                                            tooltip = "Preferences ...",
+                                                            notifier = function()
+                                                                preferencesDialog.showPreferences()
+                                                            end,
+                                                        },
+                                                        module.vb:button {
+                                                            id = "toolpanelbtn",
+                                                            bitmap = "Icons/Folder_tool.bmp",
+                                                            width = 24,
+                                                            tooltip = "Show/Hide tool panel ...",
+                                                            notifier = function()
+                                                                preferences.showToolPanel.value =
+                                                                    not preferences.showToolPanel.value
+                                                                module.vbw.toolpanel.visible = preferences.showToolPanel.value
+                                                                session.refreshStates.refreshControls = true
+                                                            end,
+                                                        },
+                                                    },
+                                                },
+                                            },
+                                        },
+                                    },
+                                }
+                            },
+                        },
+                    },
+                },
+                toolPanel.createToolPanel(),
+            }
+        }
+    end
+end

@@ -1,0 +1,641 @@
+return function(modules)
+    local geometry = modules.geometry
+    local host = modules.host
+    local music = modules.music
+    local pattern = modules.pattern
+    local preferences = modules.settings.preferences
+    local scale = modules.scale
+    local selection = modules.selection
+    local session = modules.session
+    local colors = modules.colors
+    local controls = modules.controls
+    local dialog = modules.dialog
+    local module = modules.grid
+    local timeline = modules.timeline
+
+    --table to save note indices per step for highlighting
+    module.noteOnStep = {}
+
+    --table for save used notes
+    module.noteButtons = {}
+
+    module.noteData = {}
+
+    --enable a note button, when its visible, set correct length of the button
+    function module.drawNotesToGrid(allNotes)
+        local l_song = host.song
+        local l_song_transport = l_song.transport
+        local l_song_st = l_song.selected_track
+        local l_vbw = dialog.vbw
+        local l_math_min = math.min
+        local l_math_max = math.max
+        local l_math_floor = math.floor
+        local l_table_insert = table.insert
+        local allNotes_length = #allNotes
+        local isInSelection
+        local isPlaying
+        local column
+        local current_note_line
+        local current_note_step
+        local current_note_rowIndex
+        local current_note
+        local current_note_len
+        local current_note_string
+        local current_note_vel
+        local current_note_end_vel
+        local current_note_pan
+        local current_note_dly
+        local current_note_end_dly
+        local current_note_ins
+        local noteoff
+        local buttonWidth
+        local spaceWidth
+        local retriggerWidth
+        local delayWidth
+        local addWidth
+        local cutValue
+        local rTpl
+        local n
+        local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
+        local gridStepSizeWScaled = geometry.gridStepSizeW / (gW / geometry.gridWidth)
+
+        --resort, left ones first, higest column
+        if allNotes_length > 1 then
+            table.sort(allNotes, function(a, b)
+                local v1 = a[2]
+                local v2 = b[2]
+                if a[11] then
+                    v1 = v1 + a[11] / 0x100
+                end
+                if b[11] then
+                    v2 = v2 + b[11] / 0x100
+                end
+                if v1 == v2 then
+                    v2 = a[6]
+                    v1 = b[6]
+                end
+                if v1 == v2 then
+                    v1 = a[1]
+                    v2 = b[1]
+                end
+                return v1 < v2
+            end)
+        end
+
+        for j = 1, allNotes_length do
+            isInSelection = false
+            isPlaying = false
+
+            column = allNotes[j][1]
+            current_note_line = allNotes[j][2]
+            current_note_step = allNotes[j][3]
+            current_note_rowIndex = allNotes[j][4]
+            current_note = allNotes[j][5]
+            current_note_len = allNotes[j][6]
+            current_note_string = allNotes[j][7]
+            current_note_vel = allNotes[j][8]
+            current_note_end_vel = allNotes[j][9]
+            current_note_pan = allNotes[j][10]
+            current_note_dly = allNotes[j][11]
+            current_note_end_dly = allNotes[j][12]
+            current_note_ins = allNotes[j][13]
+            noteoff = allNotes[j][14]
+
+            --save highest and lowest note
+            if module.lowestNote == nil then
+                module.lowestNote = current_note
+            end
+            if module.highestNote == nil then
+                module.highestNote = current_note
+            end
+
+            module.lowestNote = l_math_min(module.lowestNote, current_note)
+            module.highestNote = l_math_max(module.highestNote, current_note)
+
+            if current_note_rowIndex ~= nil then
+                local noteOnStepIndex = current_note_step
+                local current_note_index = tostring(current_note_step) ..
+                    "_" .. tostring(current_note_rowIndex) .. "_" .. tostring(column)
+                if current_note_vel == nil then
+                    current_note_vel = 255
+                end
+                if current_note_end_vel == nil then
+                    current_note_end_vel = 255
+                end
+                if current_note_pan == nil then
+                    current_note_pan = 255
+                end
+                if current_note_dly == nil then
+                    current_note_dly = 0
+                end
+                if current_note_end_dly == nil then
+                    current_note_end_dly = 0
+                end
+                module.noteData[current_note_index] = {
+                    ins = current_note_ins,
+                    idx = current_note_index,
+                    line = current_note_line,
+                    step = current_note_step,
+                    note = current_note,
+                    vel = current_note_vel,
+                    end_vel = current_note_end_vel,
+                    dly = current_note_dly,
+                    end_dly = current_note_end_dly,
+                    pan = current_note_pan,
+                    len = current_note_len,
+                    noteoff = noteoff,
+                    column = column
+                }
+                --check if note is in selection and refresh noteData
+                if #selection.noteSelection > 0 then
+                    local key = selection.noteInSelection(module.noteData[current_note_index])
+                    if key then
+                        selection.noteSelection[key] = module.noteData[current_note_index]
+                        isInSelection = true
+                    end
+                end
+
+                --fill noteOnStep not just note start, also the full length
+                if noteOnStepIndex then
+                    n = current_note_len - 1
+                    --when cut value is set, then change note length to 1
+                    if (l_song_st.volume_column_visible and current_note_vel >= 192 and current_note_vel <= 207) or
+                        (l_song_st.panning_column_visible and current_note_pan >= 192 and current_note_pan <= 207)
+                    then
+                        n = 0
+                    end
+                    for i = 0, n do
+                        --only when velocity is not 0 (muted)
+                        if current_note_vel > 0 then
+                            if module.noteOnStep[noteOnStepIndex + i] == nil then
+                                module.noteOnStep[noteOnStepIndex + i] = {}
+                            end
+                            l_table_insert(module.noteOnStep[noteOnStepIndex + i], {
+                                index = current_note_index,
+                                step = current_note_step,
+                                row = current_note_rowIndex,
+                                note = current_note,
+                                len = current_note_len - i,
+                                vel = current_note_vel,
+                                ins = current_note_ins
+                            })
+                            if not isPlaying and timeline.lastStepOn == noteOnStepIndex + i then
+                                isPlaying = true
+                            end
+                        end
+                    end
+                end
+
+                --only process notes on steps and visibility, when there is a valid row
+                if current_note_rowIndex >= 1 and current_note_rowIndex <= geometry.gridHeight then
+                    --change note display len and note step (x position)
+                    local s = current_note_step
+                    local e = current_note_step + current_note_len - 1
+                    -- outside grid?
+                    if e < 1 or s > gW or current_note_len <= 0 then
+                        current_note_len = 0
+                    else
+                        -- set xpos(step) and len so it stays in visible grid
+                        if s < 1 then s = 1 end
+                        if e > gW then e = gW end
+                        current_note_step = s
+                        current_note_len  = e - s + 1
+                    end
+                    --display note button, note len is greater 0 and when the row is visible
+                    if current_note_len > 0 then
+                        spaceWidth = 0
+                        retriggerWidth = 0
+                        delayWidth = 0
+                        addWidth = 0
+                        cutValue = nil
+
+                        if l_song_st.volume_column_visible and current_note_end_vel >= 192 and current_note_end_vel <= 207 then
+                            cutValue = current_note_end_vel
+                        end
+
+                        if l_song_st.volume_column_visible then
+                            if current_note_vel >= 192 and current_note_vel <= 207 then
+                                current_note_len = 1
+                                cutValue = current_note_vel
+                                --wenn note is cut and outside, dont render it
+                                if geometry.stepOffset >= current_note_line then
+                                    goto continue
+                                end
+                            elseif current_note_vel >= 416 and current_note_vel <= 431 then
+                                delayWidth = current_note_vel
+                            elseif current_note_vel >= 432 and current_note_vel <= 447 then
+                                retriggerWidth = current_note_vel
+                            end
+                        end
+
+                        if l_song_st.panning_column_visible then
+                            if current_note_pan >= 192 and current_note_pan <= 207 then
+                                current_note_len = 1
+                                if not cutValue or (cutValue > 0 and current_note_pan < cutValue) then
+                                    cutValue = current_note_pan
+                                end
+                            elseif current_note_pan >= 416 and current_note_pan <= 431 then
+                                delayWidth = current_note_pan
+                            elseif current_note_pan >= 432 and current_note_pan <= 447 then
+                                retriggerWidth = current_note_pan
+                            end
+                        end
+
+                        buttonWidth = (gridStepSizeWScaled * current_note_len)
+
+                        if delayWidth > 0 then
+                            delayWidth = delayWidth - 416
+                            if delayWidth < l_song_transport.tpl then
+                                delayWidth = l_math_floor(0x100 / l_song_transport.tpl * delayWidth)
+                            else
+                                delayWidth = 0
+                            end
+                        end
+
+                        if cutValue and cutValue > 0 then
+                            cutValue = cutValue - 192
+                            if cutValue < l_song_transport.tpl then
+                                buttonWidth = buttonWidth -
+                                    (gridStepSizeWScaled / 100 * (100 / l_song_transport.tpl * (l_song_transport.tpl - cutValue)))
+                            end
+                        end
+
+                        if l_song_st.delay_column_visible then
+                            if current_note_dly > 0 then
+                                delayWidth = l_math_max(current_note_dly, delayWidth)
+                            end
+                            if current_note_end_dly > 0 then
+                                addWidth = l_math_max(current_note_end_dly, addWidth)
+                            end
+                        end
+
+                        if delayWidth > 0 and geometry.stepOffset < current_note_line then
+                            delayWidth = l_math_max(l_math_floor(gridStepSizeWScaled / 0x100 * delayWidth), 1)
+                            spaceWidth = spaceWidth + delayWidth
+                            buttonWidth = buttonWidth - delayWidth
+                            if current_note_step < 2 then
+                                spaceWidth = spaceWidth + geometry.gridSpacing
+                            end
+                        end
+
+                        if addWidth > 0 and (current_note_step + current_note_len) - 1 < gW then
+                            addWidth = l_math_max(l_math_floor(gridStepSizeWScaled / 0x100 * addWidth), 1)
+                            buttonWidth = buttonWidth + addWidth
+                        end
+
+                        --recalc retrigger value, reset it to 0, when greater than tpl
+                        if retriggerWidth > 0 then
+                            retriggerWidth = retriggerWidth - 432
+                            if retriggerWidth >= l_song_transport.tpl then
+                                retriggerWidth = 0
+                            end
+                        end
+
+                        --recalc button width, so its not smaller than minSizeOfNoteButton
+                        buttonWidth = l_math_max(buttonWidth, l_math_max(1, preferences.minSizeOfNoteButton.value))
+
+                        --remove button text, when button width is smaller than 18
+                        if buttonWidth < 18 then
+                            current_note_string = ""
+                        end
+
+                        l_vbw["b" .. current_note_index] = nil
+                        local btn = dialog.vb:button {
+                            id = "b" .. current_note_index,
+                            height = geometry.gridStepSizeH + 2,
+                            width = buttonWidth + 2,
+                            text = current_note_string,
+                            origin = {
+                                x = delayWidth + ((current_note_step - 1) * gridStepSizeWScaled) - 1,
+                                y = (geometry.gridHeight - current_note_rowIndex) * geometry.gridStepSizeH - 1
+                            }
+                        }
+
+                        --set width / height again
+                        l_vbw["b" .. current_note_index].width = buttonWidth + 2
+                        l_vbw["b" .. current_note_index].height = geometry.gridStepSizeH + 2
+
+                        l_table_insert(module.noteButtons, btn);
+                        l_vbw["pianorollColumns"]:add_child(btn);
+
+                        --set color
+                        colors.setNoteColor(module.noteData[current_note_index], isPlaying, isInSelection)
+
+                        --display retrigger effect
+                        if retriggerWidth > 0 then
+                            rTpl = l_song_transport.tpl - 1
+                            if cutValue and cutValue > 0 and cutValue < l_song_transport.tpl and current_note_len == 1 then
+                                rTpl = rTpl + (cutValue - 0xf)
+                            end
+                            n = 1
+                            for spc = retriggerWidth, rTpl, retriggerWidth do
+                                l_vbw["br" .. current_note_index .. "_" .. n] = nil
+                                local retrigger = dialog.vb:button {
+                                    id = "br" .. current_note_index .. "_" .. n,
+                                    origin = {
+                                        x = btn.origin.x + (spc * 1.33),
+                                        y = btn.origin.y
+                                    },
+                                    height = geometry.gridStepSizeH + 2,
+                                    width = 3,
+                                    active = false,
+                                }
+                                l_table_insert(module.noteButtons, retrigger);
+                                l_vbw["pianorollColumns"]:add_child(retrigger)
+                                n = n + 1
+                            end
+                        end
+                    end
+                end
+                ::continue::
+            end
+        end
+    end
+
+    --switch to current selected ghost if possible
+    function module.switchGhostTrack()
+        if module.currentGhostTrack and module.currentGhostTrack ~= host.song.selected_track_index then
+            local temp = module.currentGhostTrack
+            dialog.vbw.ghosttracks.value = host.song.selected_track_index
+            host.song.selected_track_index = temp
+        else
+            controls.showStatus("Info: Can't switch to ghost track, please select a ghost track first.")
+        end
+    end
+
+    --update canvas, set new offsets
+    local function updateCanvas()
+        if session.refreshStates.updateGhostTrackCanvas then
+            if not module.currentGhostTrack or host.song.selected_pattern:track(module.currentGhostTrack).is_empty then
+                dialog.vbw["canvas_ghosttrack"].visible = false
+            else
+                dialog.vbw["canvas_ghosttrack"]:update()
+                if not dialog.vbw["canvas_ghosttrack"].visible then
+                    dialog.vbw["canvas_ghosttrack"].visible = true
+                end
+                session.refreshStates.updateGhostTrackCanvas = false
+            end
+            session.refreshStates.updateGhostTrackCanvas = false
+        end
+        if session.refreshStates.updateGridCanvas then
+            dialog.vbw["canvas"]:update()
+            session.refreshStates.updateGridCanvas = false
+            --refresh grid resolution value
+            local lpb = host.song.transport.lpb
+            local skipX = geometry.computeAlignedGridSkipX()
+            if lpb > 0 and skipX > 0 then
+                dialog.vbw["gridresolution"].text = "1/" .. tostring(lpb * 4 / skipX)
+                dialog.vbw["gridresolutiontooltip"].tooltip =
+                    string.format("Grid resolution: 1/%d\n", lpb * 4 / skipX) ..
+                    string.format("Zoom: %.2fx", 1 / preferences.gridXZoom.value)
+            end
+        end
+        --offset y of canvas
+        dialog.vbw["canvas"].origin = { 0, ((geometry.noteOffset % 12) - 12) * (dialog.vbw["canvas"].height / (geometry.gridHeight + 12)) }
+    end
+
+    --reset pianoroll and enable notes
+    function module.fillPianoRoll(quickRefresh)
+        local l_vbw = dialog.vbw
+        local l_song = host.song
+        local l_math_floor = math.floor
+        local track = l_song.selected_track
+        local steps = l_song.selected_pattern.number_of_lines
+        local lpb = l_song.transport.lpb
+
+        local columns = track.visible_note_columns
+        local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
+        local stepsCount = math.min(steps, gW)
+        local noffset = geometry.noteOffset - 1
+        local blackKey
+        local temp
+        local noteIndexCache = {}
+
+        --hide all elements, so renoise doesn't render it instant
+        l_vbw["pianoKeys"].visible = false
+        l_vbw["pianorollColumns"].visible = false
+
+        --set auto ghost track
+        if preferences.setLastEditedTrackAsGhost.value and module.lastTrackIndex and module.lastTrackIndex ~= l_song.selected_track_index and module.lastTrackIndex <= host.song.sequencer_track_count then
+            l_vbw.ghosttracks.value = module.lastTrackIndex
+            session.refreshStates.updateGhostTrackCanvas = true
+        end
+
+        --set track index
+        module.lastTrackIndex = l_song.selected_track_index
+
+        --disable line modifier block and force a quick refresh
+        if session.refreshStates.blockLineModifier then
+            quickRefresh = true
+            session.refreshStates.blockLineModifier = false
+        end
+
+        --remove old notes
+        for _, el in pairs(module.noteButtons) do
+            l_vbw["pianorollColumns"]:remove_child(el)
+        end
+
+        --reset vars
+        module.noteButtons = {}
+        module.noteOnStep = {}
+        module.noteData = {}
+
+        if not quickRefresh then
+            scale.usedNoteIndices = {}
+            colors.defaultColor = {}
+            timeline.lastStepOn = nil
+            timeline.lastEditPos = nil
+            session.refreshStates.refreshPianoRollNeeded = false
+            --show keyboard info bar
+            l_vbw["key_state_panel"].visible = preferences.enableKeyInfo.value
+            --set scale for piano roll
+            scale.setScaleHighlighting()
+        end
+
+        --check if stepoffset is inside the grid, also setup stepSlider if needed
+        if steps > gW then
+            dialog.setScrollbarMax(steps, gW, dialog.stepSlider)
+            if geometry.stepOffset >= dialog.stepSlider.max - dialog.stepSlider.pagestep then
+                dialog.setScrollbarValue(9999, dialog.stepSlider)
+            end
+        else
+            dialog.setScrollbarMax(1, 1, dialog.stepSlider)
+            geometry.stepOffset = 0
+        end
+
+        if not quickRefresh and columns > 0 then
+            for line = geometry.stepOffset + 1, math.min(steps, geometry.stepOffset + gW) do
+                local s = line - geometry.stepOffset
+                local stepString = tostring(s)
+                local bar = geometry.calculateBarBeat(s + geometry.stepOffset, false, lpb)
+                local beat = geometry.calculateBarBeat(s + geometry.stepOffset, true, lpb)
+                local bb = (bar - 1) * 4 + (beat - 1)
+
+                for y = 1, geometry.gridHeight do
+                    local ystring = tostring(y)
+                    local index = stepString .. "_" .. ystring
+                    --local ps = l_vbw["ps" .. index]
+                    local color = colors.colorWhiteKey[bb % 8 + 1]
+                    local yPLusOffMod12 = (y + noffset) % 12
+
+                    if noteIndexCache[yPLusOffMod12] == nil then
+                        noteIndexCache[yPLusOffMod12] = scale.noteInScale(yPLusOffMod12)
+                    end
+                    blackKey = not noteIndexCache[yPLusOffMod12]
+                    --color black notes
+                    if blackKey then
+                        color = colors.colorBlackKey[bb % 8 + 1]
+                    end
+                    if s <= stepsCount then
+                        colors.defaultColor["p" .. index] = color
+                        --refresh step indicator
+                        if y == 1 then
+                            l_vbw["s" .. stepString].active = true
+                        end
+                        --refresh keyboard
+                        if s == 1 then
+                            local idx = "k" .. ystring
+                            local key = l_vbw[idx]
+                            local isRootKey = false
+                            local outOfPentatnicScale = false
+                            local nIdx
+                            if preferences.scaleHighlightingType.value ~= 5 then
+                                nIdx = scale.noteIndexInScale(yPLusOffMod12)
+                                if nIdx == 5 or nIdx == 11 then
+                                    outOfPentatnicScale = true
+                                end
+                                if scale.currentScale == 2 then
+                                    if nIdx == 0 then
+                                        isRootKey = true
+                                    end
+                                elseif scale.currentScale == 3 then
+                                    if nIdx == 9 then
+                                        isRootKey = true
+                                    end
+                                end
+                            elseif preferences.scaleHighlightingType.value == 5 and scale.currentScale == 2 and scale.noteIndexInScale(yPLusOffMod12) == 0 then
+                                isRootKey = true
+                            end
+                            if preferences.keyboardStyle.value == 2 then
+                                colors.defaultColor[idx] = colors.colorList
+                            elseif scale.noteInScale(yPLusOffMod12, true) then
+                                colors.defaultColor[idx] = colors.colorKeyWhite
+                            else
+                                colors.defaultColor[idx] = colors.colorKeyBlack
+                            end
+                            if isRootKey then
+                                colors.defaultColor[idx] = colors.shadeColor(colors.defaultColor[idx], preferences.rootKeyShadingAmount.value)
+                            elseif outOfPentatnicScale then
+                                colors.defaultColor[idx] = colors.alphablendColors(colors.defaultColor[idx], colors.colorNoteHighlight2,
+                                    preferences.outOfPentatonicScaleHighlightingAmount.value)
+                            end
+                            if timeline.notesPlaying[y + noffset] then
+                                key.color = colors.colorStepOn
+                            else
+                                key.color = colors.defaultColor[idx]
+                            end
+                            --set root label
+                            if preferences.keyLabels.value == 4 or
+                                (preferences.keyLabels.value == 2 and (
+                                    ((scale.currentScale == 1 or (preferences.scaleHighlightingType.value == 5 and scale.currentScale == 1)) and scale.noteIndexInScale(yPLusOffMod12, true) == 0) or
+                                    isRootKey))
+                                or
+                                (preferences.keyLabels.value == 3 and
+                                    scale.noteInScale(yPLusOffMod12))
+                            then
+                                local note = music.notesTable[yPLusOffMod12 + 1]
+                                if string.len(note) == 1 then
+                                    note = note .. "-"
+                                end
+                                key.text = note .. tostring(l_math_floor((y + noffset) / 12))
+                                if preferences.keyboardStyle.value == 2 then
+                                    key.align = "left"
+                                else
+                                    key.align = "right"
+                                end
+                            else
+                                key.text = ""
+                            end
+                            key.width = geometry.pianoKeyWidth
+                        end
+                    end
+                end
+            end
+        end
+
+        local newNotes, newNotes_length, usedInstruments, firstInstrument =
+            pattern.readPatternNotes(l_song, geometry.stepOffset, geometry.noteValue2GridRowOffset, scale.usedNoteIndices, controls.currentInstrument)
+        if controls.currentInstrument ~= firstInstrument then
+            controls.currentInstrument = firstInstrument
+            session.refreshStates.refreshControls = true
+        end
+        --search for the most used instrument in pattern
+        if module.patternInstrument == nil or not usedInstruments[module.patternInstrument] then
+            temp = 0
+            for key, value in pairs(usedInstruments) do
+                if value > temp then
+                    module.patternInstrument = key
+                    temp = value
+                end
+            end
+            --no notes? try to set pattern instrument via current instrument
+            if module.patternInstrument == nil then
+                module.patternInstrument = controls.currentInstrument
+            end
+        end
+
+        --add note buttons
+        if newNotes_length > 0 then
+            module.drawNotesToGrid(newNotes)
+        end
+
+        --nothing else to do in quick refresh
+        if quickRefresh then
+            --show all with one call
+            updateCanvas()
+            l_vbw["pianoKeys"].visible = true
+            l_vbw["pianorollColumns"].visible = true
+            return
+        end
+
+        --set current instrument, when no instrument is used
+        if controls.currentInstrument == nil then
+            controls.currentInstrument = l_song.selected_instrument_index - 1
+            session.refreshStates.refreshControls = true
+        end
+
+        --for automatic mode or empty patterns, set scale highlighting again, if needed
+        if scale.setScaleHighlighting(true) then
+            session.refreshStates.updateGridCanvas = true
+            session.refreshStates.refreshPianoRollNeeded = true
+        else
+            --just refresh selection also values of controls, when enabled
+            selection.updateNoteSelection()
+        end
+
+        --render ghost notes, only when index is not the current track
+        if module.currentGhostTrack and module.currentGhostTrack ~= l_song.selected_track_index then
+            if l_song:track(module.currentGhostTrack).type == renoise.Track.TRACK_TYPE_SEQUENCER then
+                session.refreshStates.updateGhostTrackCanvas = true
+            elseif l_song:track(module.currentGhostTrack).type ~= renoise.Track.TRACK_TYPE_SEQUENCER then
+                module.currentGhostTrack = l_song.selected_track_index
+                dialog.vbw.ghosttracks.value = module.currentGhostTrack
+                dialog.vbw["canvas_ghosttrack"].visible = false
+                controls.showStatus("Current selected track cant be a ghost track.")
+            end
+        else
+            dialog.vbw["canvas_ghosttrack"].visible = false
+        end
+
+        --refresh playback pos indicator
+        timeline.refreshPlaybackPosIndicator()
+
+        --refresh histogram if needed
+        session.refreshStates.refreshHistogram = true
+
+        --show all with one call
+        updateCanvas()
+        l_vbw["pianoKeys"].visible = true
+        l_vbw["pianorollColumns"].visible = true
+    end
+end

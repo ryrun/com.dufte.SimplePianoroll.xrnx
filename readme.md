@@ -54,6 +54,7 @@
       * [Show / Hide Waveform Analyzer](#show--hide-waveform-analyzer)
     * [Other tools via main menu](#other-tools-via-main-menu)
       * [Upgrade filters of all instruments](#upgrade-filters-of-all-instruments)
+  * [Developer guide](#developer-guide)
 <!-- TOC -->
 
 ## Videos on Youtube
@@ -86,7 +87,7 @@ https://forum.renoise.com/t/simple-pianoroll-com-duftetools-simplepianoroll-xrnx
 * Mouse scroll wheel support for scrolling through grid or change the velocity of selected notes
 * Follows Renoise user interface scaling option
 * Polyphony support (automatically adds and remove note columns, if needed)
-* Note preview via Renoise inbuild OSC Server
+* Note preview using the Renoise Song API
 * Ghost Track
 * Many useful mouse and keyboard shortcuts (inspired by FL, Bitwig, Ableton and Reason)
 * Show several tracker related effects like note cut, note retrigger, delay
@@ -105,8 +106,6 @@ https://forum.renoise.com/t/simple-pianoroll-com-duftetools-simplepianoroll-xrnx
 * To improve mouse handling, please disable mouse warping in Renoise preferences. This also fix the jumping mouse
   cursor. There is an option called "Mouse warping compatibility mode", if you still want to use mouse warping in
   Renoise. It will disable some internal functions, where disabled mouse warping is needed.
-* For note preview, you need to enable the OSC server in the Renoise preferences. Be sure, that protocol and port are
-  correctly set for both the OSC server and the piano roll.
 * The key combination <kbd>alt + shift</kbd> is a default shortcut to change the keyboard layout on Windows OS. It is
   recommended to switch this off or change the keyboard shortcut to avoid problems. <br>See following for more
   details: https://answers.microsoft.com/en-us/windows/forum/all/how-to-disable-the-windows-10-language-shortcut/030016c9-bfed-48d9-8e4f-7d1030ced338
@@ -183,13 +182,9 @@ pane and also via main menu.
 
 ### Note preview
 
-With the help of Renoise's OSC server it is possible to play the drawn as well as selected notes. You can also use your
-computer keyboard to play notes. The keys are the same as on the Renoise Tracker. With the preview tool you can scroll
-through the pattern and play all notes at the respective position.
-By default, the OSC server is turned off, so you have to activate it first. Furthermore, the protocol and the port
-number must match the settings of the Pianoroll tool. After that it should work immediately.
-
-<img src="https://github.com/ryrun/com.dufte.SimplePianoroll.xrnx/blob/master/docs/images/oscserver.png?raw=true" alt="OSC Server settings in Renoise" width="400">
+You can preview drawn or selected notes directly. You can also play notes using the same computer keyboard keys as in
+the Renoise Pattern Editor. With the preview tool, you can scroll through the pattern and hear all notes at the current
+position.
 
 ### Timeline bar
 
@@ -481,3 +476,23 @@ Supported plugins currently are:
 
 A small tool to upgrade old Renoise filters in instruments to the new one.
 Can also be used to enable anti aliasing in all samples.
+
+## Developer guide
+
+Renoise loads `main.lua` from the tool bundle. It initializes one set of modules
+and registers the menu entries and keybindings. The first lines of each module
+show which other modules it uses.
+
+| To change | Start here |
+| --- | --- |
+| Pattern reading, Note-Offs, or note column allocation | [pattern.lua](pianoroll/pattern.lua) |
+| Note operations or selection | [editor.lua](pianoroll/editor.lua), [selection.lua](pianoroll/selection.lua) |
+| Mouse, keyboard, or MIDI input | [mouse.lua](pianoroll/mouse.lua), [input.lua](pianoroll/input.lua) |
+| Histogram controls or value calculations | [histogram.lua](pianoroll/histogram.lua), [histogram_values.lua](pianoroll/histogram_values.lua) |
+| Note preview or voice cleanup | [preview.lua](pianoroll/preview.lua) |
+| Grid, timeline, toolbar, or settings dialogs | [ui/](pianoroll/ui/) |
+| Window lifecycle, song changes, and Renoise observers | [session.lua](pianoroll/session.lua) |
+
+Use `make install` to copy the source to the configured Renoise tools folder,
+`make watch` to copy changes as you edit, or `make package` to create a single
+installable XRNX. Set `TARGET_DIR` to install into a different tools folder.

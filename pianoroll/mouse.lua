@@ -1,0 +1,955 @@
+return function(modules)
+    local chordStamping = modules.chordStamping
+    local editor = modules.editor
+    local geometry = modules.geometry
+    local host = modules.host
+    local input = modules.input
+    local module = modules.mouse
+    local pattern = modules.pattern
+    local preferences = modules.settings.preferences
+    local defaultPreferences = modules.settings.defaultPreferences
+    local previewModule = modules.preview
+    local selection = modules.selection
+    local session = modules.session
+    local colors = modules.colors
+    local controls = modules.controls
+    local dialog = modules.dialog
+    local grid = modules.grid
+
+    --mouse handling vars
+    module.xypadpos = {
+        x = 0,      --click pos x
+        y = 0,      --click pos y
+        lval_x = 0, --last val_x
+        lval_y = 0, --last val_y
+        nx = 0,     --note x pos
+        ny = 0,     --note y pos
+        nc = 0,     --note column
+        nlen = 0,   --note len
+        nvel = 0,
+        time = 0,   --click time
+        lastx = 0,
+        lastval = nil,
+        wasnewnote = false,
+        notemode = false,      --when note mode is active
+        previewmode = false,   --is scale mode active?
+        scalemode = false,     --is scale mode active?
+        removemode = false,    --is remove mode active
+        scaling = false,       --are we scaling currently?
+        duplicate = false,     --for duplicate shortcut state var
+        distanceblock = false, --some distance needed before process anything
+        mousepreview = false,  --state if note preview for new or changed notes via mouse is active
+        lastmousepreviewtime = 0,
+        resetscale = false,
+        pickuptiming = 0.025, --time before trackpad reacts
+        scalethreshold = 0.2,
+        selection_key = nil,
+        idx = nil,
+        leftClick = false,
+        disabled = {},
+        preview = {},
+        loopslider = nil,
+        dragging = false,
+        pointSet = {},
+        mouseCursor = nil,
+        keyboardCursor = nil
+    }
+
+    --step preview
+    local stepPreview = false
+
+    --refresh mouse cursor in pianorollColumns
+    function module.updateCursor()
+        local pianorollColumns = dialog.vbw["pianorollColumns"]
+        local setCursor = nil
+
+        --cursor per mode
+        if controls.checkMode("pen") then
+            setCursor = "pencil"
+        elseif controls.checkMode("preview") then
+            setCursor = "play"
+        else
+            setCursor = "default"
+        end
+
+        if module.xypadpos.mouseCursor then
+            setCursor = module.xypadpos.mouseCursor
+        end
+
+        pianorollColumns.cursor = setCursor
+    end
+
+    --will be called, when a note was clicked
+    local function noteClick(x, y, c, released, forceScaling)
+        local index = tostring(x) .. "_" .. tostring(y) .. "_" .. tostring(c)
+        local note_data = grid.noteData[index]
+
+        --mouse drag support, very very hacky
+        if not released and not controls.checkMode("preview") then
+            module.xypadpos.disabled = {}
+            module.xypadpos.leftClick = true
+            module.xypadpos.selection_key = selection.noteInSelection(note_data)
+            module.xypadpos.idx = note_data.idx
+            module.xypadpos.lastx = -1
+            module.xypadpos.nx = x
+            module.xypadpos.ny = y
+            module.xypadpos.nvel = note_data.vel
+            module.xypadpos.nc = c
+            module.xypadpos.nlen = note_data.len
+            module.xypadpos.previewmode = false
+            module.xypadpos.scaling = false
+            module.xypadpos.dragging = false
+            if forceScaling then
+                module.xypadpos.scalemode = true
+            else
+                module.xypadpos.scalemode = false
+            end
+            module.xypadpos.resetscale = false
+            module.xypadpos.notemode = true
+            module.xypadpos.lastval = nil
+            module.xypadpos.duplicate = (input.modifier.keyShift or input.modifier.keyControl) and not input.modifier.keyAlt
+            module.xypadpos.time = os.clock()
+
+            if not controls.checkMode("pen") then
+                previewModule.triggerNoteOfCurrentInstrument(host.song, note_data.note, true, note_data.vel, true, note_data.ins, "mousepreview")
+                module.xypadpos.mousepreview = true
+            end
+            return
+        end
+
+        if released then
+            if note_data ~= nil then
+                previewModule.triggerNoteOfCurrentInstrument(host.song, note_data.note, true, note_data.vel, true, note_data.ins, "mousepreview")
+                module.xypadpos.mousepreview = true
+                if not controls.checkMode("preview") then
+                    --clear selection, when ctrl is not holded
+                    if #selection.noteSelection > 0 and input.modifier.keyControl and not forceScaling then
+                        selection.updateNoteSelection(note_data, note_data)
+                    else
+                        selection.updateNoteSelection(note_data, "note")
+                    end
+                end
+            end
+        end
+    end
+
+    --will be called, when an empty grid button was clicked
+    local function pianoGridClick(x, y, released)
+        local outside = false
+        local noteDrawn = {}
+
+        --just allow selection, deselect notes, when pos is outside the grid
+        if x + geometry.stepOffset > host.song.selected_pattern.number_of_lines then
+            outside = true
+        end
+
+        if not released then
+            --deselect current notes, when outside was clicked
+            if outside and #selection.noteSelection > 0 then
+                selection.updateNoteSelection(nil, true)
+            end
+            module.xypadpos.nx = x
+            module.xypadpos.ny = y
+            module.xypadpos.nvel = controls.currentNoteVelocity
+            module.xypadpos.nc = nil
+            module.xypadpos.preview = {}
+            module.xypadpos.previewmode = false
+            module.xypadpos.removemode = false
+            module.xypadpos.scalemode = false
+            module.xypadpos.resetscale = false
+            module.xypadpos.notemode = false
+            module.xypadpos.dragging = false
+            module.xypadpos.time = os.clock()
+            if controls.checkMode("preview") then
+                module.xypadpos.previewmode = true
+                module.xypadpos.leftClick = true
+                session.refreshStates.refreshChordDetection = true
+            elseif controls.checkMode("pen") then
+                module.xypadpos.scalemode = true
+                module.xypadpos.wasnewnote = true
+                if preferences.resetNoteSizeOnNoteDraw.value then
+                    module.xypadpos.resetscale = true
+                else
+                    module.xypadpos.resetscale = false
+                    module.xypadpos.nx = module.xypadpos.nx - controls.currentNoteLength
+                end
+                module.xypadpos.notemode = true
+                module.xypadpos.previewmode = false
+            else
+                module.xypadpos.notemode = false
+                module.xypadpos.leftClick = true
+            end
+            return
+        end
+
+        --dont do anything, when position is outside pattern
+        if outside then
+            return
+        end
+
+        if controls.checkMode("preview") or (stepPreview and released) then
+            local line = x + geometry.stepOffset
+            stepPreview = not released
+            for key in pairs(grid.noteData) do
+                local note_data = grid.noteData[key]
+                if line >= note_data.line and line < note_data.line + note_data.len then
+                    previewModule.triggerNoteOfCurrentInstrument(host.song, note_data.note, not released, note_data.vel, false, note_data.ins)
+                    local row = geometry.noteValue2GridRowOffset(note_data.note)
+                    if row ~= nil then
+                        colors.setKeyboardKeyColor(row, not released, false)
+                    end
+                end
+            end
+            return
+        end
+        if released then
+            --set paste cursor
+            editor.pasteCursor = { x + geometry.stepOffset, geometry.gridOffset2NoteValue(y) }
+
+            if controls.checkMode("pen") then
+                local steps = host.song.selected_pattern.number_of_lines
+                local last_note_value
+                local column
+                local note_value
+                local noteoff
+                local notesOnLine
+                local note_data
+                local new_note_data
+                --move x by stepoffset, aligned to the grid
+                x = geometry.computeAlignedGridSkipX(x + geometry.stepOffset)
+                --check if current note length is too long for pattern size, reduce len if needed
+                if x + controls.currentNoteLength > steps then
+                    controls.currentNoteLength = steps - x + 1
+                    session.refreshStates.refreshControls = true
+                end
+                --disable edit mode because of side effects
+                host.song.transport.edit_mode = false
+                --when currentNoteDelay or currentNoteEndDelay is used, recalculate them
+                if controls.currentNoteDelay > 0 and controls.currentNoteEndDelay == 0 then
+                    controls.currentNoteEndDelay = 0x100 - controls.currentNoteDelay
+                    controls.currentNoteLength = controls.currentNoteLength - 1
+                    controls.currentNoteDelay = 0
+                elseif controls.currentNoteDelay > 0 and controls.currentNoteEndDelay > 0 then
+                    controls.currentNoteEndDelay = controls.currentNoteEndDelay - controls.currentNoteDelay
+                    controls.currentNoteDelay = 0
+                    if controls.currentNoteEndDelay < 0 then
+                        controls.currentNoteEndDelay = 0x100 + controls.currentNoteEndDelay
+                        controls.currentNoteLength = controls.currentNoteLength - 1
+                    end
+                end
+                --fix, when note gets shorter than one
+                if controls.currentNoteLength < 1 then
+                    controls.currentNoteLength = 1
+                    controls.currentNoteEndDelay = 0
+                    controls.currentNoteDelay = 0
+                end
+                for cidx = 1, #chordStamping.chordPainter do
+                    notesOnLine = {}
+                    note_value = geometry.gridOffset2NoteValue(y + chordStamping.chordPainter[cidx])
+                    note_value = editor.modifyNoteValueChord(note_value, last_note_value)
+                    if note_value >= 0 and note_value <= 120 and not noteDrawn[note_value] then
+                        last_note_value = note_value
+                        --prevent duplicate notes
+                        noteDrawn[note_value] = true
+                        --pre check if there is enough space
+                        column = pattern.returnColumnWhenEnoughSpaceForNote(host.song, x, controls.currentNoteLength, controls.currentNoteDelay,
+                            controls.currentNoteEndDelay)
+                        --no column found
+                        if column == nil then
+                            --no space for this note
+                            return false
+                        end
+                        --
+                        editor.setUndoDescription("Draw a note ...")
+                        --new note on first column, only when only 1 note will being drawn
+                        if preferences.sortNewNotesMode.value == 2 and #chordStamping.chordPainter == 1 then
+                            --save all notes on current line and remove them
+                            for key in pairs(grid.noteData) do
+                                note_data = grid.noteData[key]
+                                if note_data.line == x then
+                                    table.insert(notesOnLine, key)
+                                    editor.removeNoteInPattern(host.song, note_data.column, note_data.line, note_data.len)
+                                end
+                            end
+                            --sort notes by column
+                            table.sort(notesOnLine, function(a, b)
+                                return grid.noteData[a].column < grid.noteData[b].column
+                            end)
+                        end
+                        --add new note, so its the first one on line, better for legato porta
+                        column = pattern.returnColumnWhenEnoughSpaceForNote(host.song, x, controls.currentNoteLength, controls.currentNoteDelay,
+                            controls.currentNoteEndDelay)
+                        --
+                        if not module.xypadpos.nc then
+                            module.xypadpos.nc = column
+                        end
+                        --
+                        noteoff = pattern.addNoteToPattern(
+                            host.song, column,
+                            x,
+                            controls.currentNoteLength,
+                            note_value,
+                            controls.currentNoteVelocity,
+                            controls.currentNoteEndVelocity,
+                            controls.currentNotePan,
+                            controls.currentNoteDelay,
+                            controls.currentNoteEndDelay,
+                            controls.currentInstrument
+                        )
+                        --create note data table
+                        new_note_data = {
+                            idx = tostring(x - geometry.stepOffset) .. "_" .. tostring(y) .. "_" .. tostring(column),
+                            line = x,
+                            step = x - geometry.stepOffset,
+                            note = note_value,
+                            vel = controls.currentNoteVelocity,
+                            end_vel = controls.currentNoteEndVelocity,
+                            dly = controls.currentNoteDelay,
+                            end_dly = controls.currentNoteEndDelay,
+                            pan = controls.currentNotePan,
+                            len = controls.currentNoteLength,
+                            noteoff = noteoff,
+                            column = column,
+                            ins = controls.currentInstrument
+                        }
+                        grid.noteData[new_note_data.idx] = new_note_data
+                        if preferences.sortNewNotesMode.value == 3 then
+                            --save all notes on current line and remove them
+                            for key in pairs(grid.noteData) do
+                                note_data = grid.noteData[key]
+                                if note_data.line == x then
+                                    table.insert(notesOnLine, key)
+                                    editor.removeNoteInPattern(host.song, note_data.column, note_data.line, note_data.len)
+                                end
+                            end
+                            --sort notes by pitch
+                            table.sort(notesOnLine, function(a, b)
+                                return grid.noteData[a].note < grid.noteData[b].note
+                            end)
+                        end
+                        --clear selection and add new note as new selection
+                        if cidx > 1 then
+                            selection.updateNoteSelection(new_note_data, false)
+                        else
+                            selection.updateNoteSelection(new_note_data, true)
+                        end
+                        --add other notes on this line back
+                        for i = 1, #notesOnLine do
+                            note_data = grid.noteData[notesOnLine[i]]
+                            column = pattern.returnColumnWhenEnoughSpaceForNote(
+                                host.song, note_data.line,
+                                note_data.len,
+                                note_data.dly,
+                                note_data.end_dly
+                            )
+                            if column then
+                                note_data.column = column
+                            end
+                            note_data.noteoff = pattern.addNoteToPattern(
+                                host.song, note_data.column,
+                                note_data.line,
+                                note_data.len,
+                                note_data.note,
+                                note_data.vel,
+                                note_data.end_vel,
+                                note_data.pan,
+                                note_data.dly,
+                                note_data.end_dly,
+                                note_data.ins
+                            )
+                            grid.noteData[notesOnLine[i]] = note_data
+                        end
+                    else
+                        controls.showStatus(
+                            "Some notes are outside the valid range or have already been drawn. These notes were skipped.")
+                    end
+                end
+                --trigger new notes
+                previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", true)
+                --
+                session.refreshStates.refreshPianoRollNeeded = true
+                session.refreshStates.refreshChordDetection = true
+            else
+                --deselect selected notes
+                if #selection.noteSelection > 0 then
+                    if not input.modifier.keyShift then
+                        selection.updateNoteSelection(nil, true)
+                        editor.jumpToNoteInPattern(x + geometry.stepOffset)
+                    end
+                elseif preferences.resetVolPanDlyControlOnClick.value then
+                    editor.jumpToNoteInPattern(x + geometry.stepOffset)
+                    --nothing selected reset vol, pan and dly
+                    controls.currentNoteVelocity = 255
+                    controls.currentNotePan = 255
+                    controls.currentNoteDelay = 0
+                    controls.currentNoteEndDelay = 0
+                    previewModule.currentNoteVelocityPreview = 127
+                    controls.currentNoteEndVelocity = 255
+                    session.refreshStates.refreshControls = true
+                else
+                    editor.jumpToNoteInPattern(x + geometry.stepOffset)
+                end
+            end
+        end
+    end
+
+    --handle scrollwheel on timeline for zooming
+    function module.handleTimelineMouse(event)
+        local transport = host.song.transport
+        local steps = host.song.selected_pattern.number_of_lines
+        local dynMaxZoom = math.min(math.max(geometry.gridWidth, steps) / geometry.gridWidth, defaultPreferences.gridXZoomMax)
+        local amount = 0.05
+        local oldgW = math.ceil(preferences.gridXZoom.value * geometry.gridWidth)
+        if event.type == "double" then
+            if transport.loop_pattern == true then
+                transport.loop_pattern = false
+            else
+                if not dialog.vbw.blockloop.visible then
+                    if preferences.gridXZoom.value ~= 1 then
+                        preferences.gridXZoom.value = 1
+                    else
+                        preferences.gridXZoom.value = dynMaxZoom
+                    end
+                    session.refreshStates.refreshAfterPreferencesClose = true
+                else
+                    module.xypadpos.loopslider = nil
+                    transport.loop_block_enabled = false
+                    if transport.loop_sequence_start > 0 then
+                        transport.loop_sequence_range = {}
+                    end
+                end
+            end
+        elseif event.direction == "down" or (type(event.direction) == "number" and event.direction > 0) then
+            preferences.gridXZoom.value = geometry.clamp(preferences.gridXZoom.value + amount, defaultPreferences.gridXZoomMin,
+                dynMaxZoom)
+            session.refreshStates.refreshAfterPreferencesClose = true
+            --end
+        elseif event.direction == "up" or (type(event.direction) == "number" and event.direction < 0) then
+            preferences.gridXZoom.value = geometry.clamp(preferences.gridXZoom.value - amount, defaultPreferences.gridXZoomMin,
+                dynMaxZoom)
+            session.refreshStates.refreshAfterPreferencesClose = true
+        end
+        --set new max for stepslider
+        if session.refreshStates.refreshAfterPreferencesClose then
+            local gW = math.ceil(preferences.gridXZoom.value * geometry.gridWidth)
+            local mouseRel = event.position.x / dialog.vbw.timelinemousecontrol.width
+            local oldHoverDisplayIndex = math.floor(mouseRel * oldgW)
+            local cellIndex = geometry.stepOffset + oldHoverDisplayIndex
+            local newStepOffset = cellIndex - math.floor(mouseRel * gW)
+            dialog.setScrollbarMax(steps, gW, dialog.stepSlider)
+            dialog.setScrollbarValue(newStepOffset, dialog.stepSlider)
+        end
+    end
+
+    --handle scroll wheel value boxes
+    function module.handleScrollWheel(event)
+        local mouseXPosition
+        --when a scroll event has occurred on canvas also send x position of the mouse to key handler for zooming
+        if #event.hover_views > 0 then
+            for _, hoverView in ipairs(event.hover_views) do
+                if hoverView.id == "canvas" then
+                    mouseXPosition = event.position.x
+                    break
+                end
+            end
+        end
+        if event.direction == "up" then
+            input.handleKeyEvent({ name = "scrollup" }, mouseXPosition)
+        elseif event.direction == "down" then
+            input.handleKeyEvent({ name = "scrolldown" }, mouseXPosition)
+        elseif event.direction == "left" then
+            input.handleKeyEvent({ name = "scrollup" }, mouseXPosition)
+        elseif event.direction == "right" then
+            input.handleKeyEvent({ name = "scrolldown" }, mouseXPosition)
+        end
+    end
+
+    --handle mouse events
+    function module.handleMouse(event)
+        local pianorollColumns = dialog.vbw["pianorollColumns"]
+        local x, y, c, type, forceScaling, val_x, val_y, quickRefresh, forceFullRefresh
+        local gridWidthScaled = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
+        local minGridStep = geometry.computeAlignedGridSkipX()
+
+        --filter out bad move events from modifier keys, bug 3.5.4
+        if module.xypadpos.last_x
+            and (event.type == "move" or event.type == "drag")
+            and event.modifier_flags.control == false
+            and event.modifier_flags.shift == false
+            and event.modifier_flags.super == false
+            and event.modifier_flags.alt == false
+        then
+            local dist = math.sqrt((module.xypadpos.last_x - event.position.x) ^ 2 + (module.xypadpos.last_y - event.position.y) ^ 2)
+            if dist > 100 then
+                module.xypadpos.last_x = event.position.x
+                module.xypadpos.last_y = event.position.y
+                return
+            end
+        end
+        module.xypadpos.last_x = event.position.x
+        module.xypadpos.last_y = event.position.y
+
+        --no special cursor
+        module.xypadpos.mouseCursor = nil
+
+        --change macos specific mouse handling with control key
+        if input.modifier.keyControl and event.button == "right" then
+            event.button = "left"
+        end
+        if input.modifier.keyControl and not event.button_flags["left"] and event.button_flags["right"] then
+            event.button_flags["left"] = true
+            event.button_flags["right"] = false
+        end
+
+        --stop preview notes when mouse button is released in notemode
+        if module.xypadpos.notemode and event.type == "up" and (event.button == "left" or event.button == "right" or event.button == "middle") then
+            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
+        end
+
+        --when in dragmode reset
+        if module.xypadpos.dragging and event.type == "up" and (event.button == "left" or event.button == "right" or event.button == "middle") then
+            module.xypadpos.dragging = false
+            module.xypadpos.wasnewnote = false
+            dialog.vbw["canvas_selection"].visible = false
+            --stop removemode
+            module.xypadpos.removemode = false
+            module.xypadpos.scalemode = false
+            session.refreshStates.refreshControls = true
+            session.refreshStates.refreshChordDetection = true
+            --stop old notes
+            if module.xypadpos.previewmode then
+                for key in pairs(module.xypadpos.preview) do
+                    local note_data = module.xypadpos.preview[key]
+                    module.xypadpos.preview[note_data.note .. "_" .. note_data.column .. "_" .. note_data.ins] = nil
+                    previewModule.triggerNoteOfCurrentInstrument(host.song, note_data.note, false, false, note_data.vel, note_data.ins)
+                    local row = geometry.noteValue2GridRowOffset(note_data.note)
+                    if row ~= nil then
+                        colors.setKeyboardKeyColor(row, false, false)
+                    end
+                end
+                module.xypadpos.previewmode = false
+            end
+            --refresh cursor via just recall itself in a different type
+            event.type = "move"
+            return module.handleMouse(event)
+        else
+            --calculate grid pos
+            val_x = (gridWidthScaled / pianorollColumns.width * event.position.x) + 1
+            val_y = geometry.gridHeight - (geometry.gridHeight / pianorollColumns.height * event.position.y) + 1
+
+            --special note selection method via invisible lasso
+            if preferences.enableInvisibleLasso.value then
+                selection.handleInvisibleLasso(event, input.modifier.keyShift)
+            end
+
+            if event.type == "drag" and (event.button_flags["left"] or event.button_flags["right"] or event.button_flags["middle"]) then
+                if event.button_flags["right"] and
+                    not event.button_flags["left"] and
+                    not event.button_flags["middle"] then
+                    if controls.checkMode("pen") and not module.xypadpos.removemode then
+                        module.xypadpos.removemode = true
+                        if module.xypadpos.mousepreview then
+                            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
+                        end
+                        selection.updateNoteSelection(nil, true)
+                    else
+                        module.xypadpos.previewmode = true
+                    end
+                elseif event.button_flags["middle"] and
+                    not event.button_flags["left"] and
+                    not event.button_flags["right"] then
+                    if controls.checkMode("pen") and not module.xypadpos.previewmode then
+                        module.xypadpos.previewmode = true
+                    end
+                end
+                if module.xypadpos.removemode then
+                    --check which notes are hit
+                    for key in pairs(grid.noteData) do
+                        local note_data = grid.noteData[key]
+                        if selection.posInNoteRange(val_x + geometry.stepOffset, note_data) and #selection.noteSelection == 0
+                            and note_data.note == math.floor((val_y - 1.1) + geometry.noteOffset)
+                            and not selection.noteInSelection(note_data) then
+                            selection.updateNoteSelection(note_data, true, true)
+                            break
+                        elseif selection.noteInSelection(note_data) then
+                            session.refreshStates.blockLineModifier = true
+                            editor.removeNoteInPattern(host.song, note_data.column, note_data.line, note_data.len)
+                            previewModule.stopInstrumentNoteIfPlaying(host.song, note_data)
+                            selection.noteSelection = {}
+                            forceFullRefresh = true
+                            break
+                        end
+                    end
+                    module.xypadpos.dragging = true
+                    module.xypadpos.mouseCursor = "erase"
+                elseif module.xypadpos.previewmode then
+                    local playNotes = {}
+                    if module.xypadpos.mousepreview then
+                        previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
+                    end
+                    --stop old notes
+                    for key in pairs(module.xypadpos.preview) do
+                        local note_data = module.xypadpos.preview[key]
+                        if not selection.posInNoteRange(val_x + geometry.stepOffset, note_data) then
+                            module.xypadpos.preview[note_data.note .. "_" .. note_data.column .. "_" .. note_data.ins] = nil
+                            previewModule.triggerNoteOfCurrentInstrument(host.song, note_data.note, false, note_data.vel, false, note_data.ins)
+                            local row = geometry.noteValue2GridRowOffset(note_data.note)
+                            if row ~= nil then
+                                colors.setKeyboardKeyColor(row, false, false)
+                            end
+                        end
+                    end
+                    --play new notes
+                    for key in pairs(grid.noteData) do
+                        local note_data = grid.noteData[key]
+                        if selection.posInNoteRange(val_x + geometry.stepOffset, note_data) and module.xypadpos.preview[note_data.note .. "_" .. note_data.column .. "_" .. note_data.ins] == nil then
+                            module.xypadpos.preview[note_data.note .. "_" .. note_data.column .. "_" .. note_data.ins] = note_data
+                            table.insert(playNotes, note_data)
+                        end
+                    end
+                    --resort notes
+                    table.sort(playNotes, selection.sortFunc.sortLeftOneFirst)
+                    --play notes, but first column first
+                    for i = 1, #playNotes do
+                        previewModule.triggerNoteOfCurrentInstrument(host.song, playNotes[i].note, true, playNotes[i].vel, false, playNotes[i].ins)
+                        local row = geometry.noteValue2GridRowOffset(playNotes[i].note)
+                        if row ~= nil then
+                            colors.setKeyboardKeyColor(row, true, false)
+                        end
+                    end
+                    --draw cursor
+                    if not dialog.vbw["canvas_selection"].visible then
+                        dialog.vbw["canvas_selection"]:update()
+                        dialog.vbw["canvas_selection"].visible = true
+                    end
+                    dialog.vbw["canvas_selection"].origin = { x = event.position.x, y = 0 }
+                    module.xypadpos.dragging = true
+                    module.xypadpos.mouseCursor = "play"
+                elseif module.xypadpos.notemode then
+                    if not module.xypadpos.dragging then
+                        module.xypadpos.dragging = true
+                        module.xypadpos.distanceblock = true
+                        module.xypadpos.x = val_x
+                        module.xypadpos.y = val_y
+                    end
+
+                    --disable distant block
+                    if module.xypadpos.distanceblock then
+                        --some distance is needed
+                        if math.max(math.abs(module.xypadpos.x - val_x), math.abs(module.xypadpos.y - val_y)) > 0.69 then
+                            module.xypadpos.distanceblock = false
+                        end
+                    end
+
+                    --mouse dragging and scaling
+                    local max = math.min(host.song.selected_pattern.number_of_lines, gridWidthScaled) + 1
+
+                    --prevent moving and scaling outside the grid
+                    if val_x > max then
+                        val_x = max
+                    end
+                    --when scale mode is active, scale notes
+                    if module.xypadpos.scalemode then
+                        if module.xypadpos.wasnewnote then
+                            module.xypadpos.mouseCursor = "pencil"
+                        else
+                            module.xypadpos.mouseCursor = "resize_horizontal"
+                        end
+                        if not module.xypadpos.distanceblock then
+                            if #selection.noteSelection == 1 and module.xypadpos.resetscale then
+                                --when a new len will be drawn, then reset len to 1
+                                editor.changeSizeSelectedNotes(minGridStep)
+                                --and remove delay
+                                editor.changePropertiesOfSelectedNotes(nil, nil, 0, 0, nil, nil, nil, "removecut")
+                                --switch to scale mode, when note was resettet
+                                module.xypadpos.scaling = true
+                                module.xypadpos.resetscale = false
+                            end
+                            local v = 0
+                            local note_data = selection.noteSelection[module.xypadpos.selection_key]
+                            if not note_data and selection.noteSelection[1] then
+                                note_data = selection.noteSelection[1]
+                            end
+                            if note_data then
+                                if input.modifier.keyAlt and controls.isDelayColumnActive(host.song) then
+                                    v = math.floor((val_x - (module.xypadpos.nx + note_data.len + (note_data.end_dly / 0x100))) *
+                                        0x100)
+                                    --calculate snap
+                                    local delay = (note_data.end_dly + v) % 0x100
+                                    local len = math.floor((note_data.end_dly + v) / 0x100)
+                                    local scalesnapsize = math.floor(0x100 / 100 * preferences.snapToGridSize.value)
+                                    if delay > 0x100 - scalesnapsize then
+                                        v = v - delay + 0x100
+                                    elseif delay < scalesnapsize then
+                                        v = v - delay
+                                    end
+                                    --no scaling when target len < 1, then no scaling
+                                    if note_data.len + len < minGridStep then
+                                        v = 0
+                                    end
+                                else
+                                    --when current note len doesn't fit to grid, then use step size of 1
+                                    if note_data.len % minGridStep ~= 0 then
+                                        minGridStep = 1
+                                    end
+                                    v = geometry.snapDown(math.floor((val_x - (module.xypadpos.nx + note_data.len)) * 0x100 - note_data
+                                        .end_dly) / 0x100 + (0.5 * minGridStep), minGridStep) * 0x100
+                                    if note_data.len + math.floor((note_data.end_dly + v) / 0x100) < minGridStep then
+                                        v = 0
+                                    end
+                                end
+                            end
+                            if v ~= 0 then
+                                session.refreshStates.blockLineModifier = true
+                                quickRefresh = true
+                                if editor.changeSizeSelectedNotesByMicroSteps(v) then
+                                    module.xypadpos.scaling = true
+                                    module.xypadpos.resetscale = false
+                                end
+                            elseif not module.xypadpos.scaling then
+                                if math.floor(module.xypadpos.y) - math.floor(val_y + 0.5) > 0 then
+                                    module.xypadpos.scalemode = false
+                                elseif math.floor(module.xypadpos.y) - math.floor(val_y - 0.5) < 0 then
+                                    module.xypadpos.scalemode = false
+                                end
+                            end
+                            --set velocity while drawing feature
+                            if preferences.setVelocityWhenDrawingNotes.value and module.xypadpos.wasnewnote and not module.xypadpos.resetscale then
+                                local newvel = geometry.clamp(
+                                    math.floor(math.min(128, module.xypadpos.nvel) + ((val_y - module.xypadpos.ny) * geometry.gridStepSizeH)),
+                                    0, 128)
+                                if newvel == 128 then
+                                    newvel = 255
+                                end
+                                if note_data.vel ~= newvel then
+                                    --for velocity change, reduce trigger note calls
+                                    if os.clock() - module.xypadpos.lastmousepreviewtime < (preferences.triggerTime.value / 1000) then
+                                        editor.changePropertiesOfSelectedNotes(newvel)
+                                    else
+                                        previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
+                                        editor.changePropertiesOfSelectedNotes(newvel)
+                                        previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", true)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    --when move note is active, move notes
+                    if not module.xypadpos.scalemode then
+                        module.xypadpos.mouseCursor = "move"
+                        if input.modifier.keyAlt and controls.isDelayColumnActive(host.song, true) then
+                            local v = math.floor((val_x - module.xypadpos.x) * 0x100)
+                            if v ~= 0 then
+                                session.refreshStates.blockLineModifier = true
+                                quickRefresh = true
+                                v = editor.moveSelectedNotesByMicroSteps(v, input.modifier.keyShift)
+                                if v ~= false then
+                                    module.xypadpos.x = module.xypadpos.x + (v / 0x100)
+                                end
+                            end
+                        else
+                            module.xypadpos.x = math.floor(module.xypadpos.x)
+                            module.xypadpos.y = math.floor(module.xypadpos.y)
+                            if module.xypadpos.x - math.floor(val_x) > (minGridStep - 1) and math.floor(val_x) ~= module.xypadpos.lastx then
+                                if module.xypadpos.duplicate then
+                                    if input.modifier.keyControl and module.xypadpos.idx then
+                                        if selection.noteInSelection(grid.noteData[module.xypadpos.idx]) then
+                                            selection.noteSelection = {}
+                                        end
+                                        table.insert(selection.noteSelection, grid.noteData[module.xypadpos.idx])
+                                        module.xypadpos.idx = nil
+                                    end
+                                    editor.duplicateSelectedNotes(0)
+                                    forceFullRefresh = true
+                                    module.xypadpos.duplicate = false
+                                end
+                                for d = geometry.snapDown(math.abs(module.xypadpos.x - math.floor(val_x)), minGridStep), 1, -1 do
+                                    session.refreshStates.blockLineModifier = true
+                                    quickRefresh = true
+                                    if editor.moveSelectedNotes(-d) then
+                                        module.xypadpos.x = module.xypadpos.x - d
+                                        break
+                                    end
+                                end
+                                module.xypadpos.lastx = math.floor(val_x)
+                            elseif module.xypadpos.x - math.floor(val_x) < -(minGridStep - 1) and math.floor(val_x) ~= module.xypadpos.lastx then
+                                if module.xypadpos.duplicate then
+                                    if input.modifier.keyControl and module.xypadpos.idx then
+                                        if selection.noteInSelection(grid.noteData[module.xypadpos.idx]) then
+                                            selection.noteSelection = {}
+                                        end
+                                        table.insert(selection.noteSelection, grid.noteData[module.xypadpos.idx])
+                                        module.xypadpos.idx = nil
+                                    end
+                                    editor.duplicateSelectedNotes(0)
+                                    forceFullRefresh = true
+                                    module.xypadpos.duplicate = false
+                                end
+                                for d = geometry.snapDown(math.abs(module.xypadpos.x - math.floor(val_x)), minGridStep), 1, -1 do
+                                    session.refreshStates.blockLineModifier = true
+                                    quickRefresh = true
+                                    if editor.moveSelectedNotes(d) then
+                                        module.xypadpos.x = module.xypadpos.x + d
+                                        break
+                                    end
+                                end
+                                module.xypadpos.lastx = math.floor(val_x)
+                            end
+                        end
+                        if math.floor(module.xypadpos.y) - math.floor(val_y + 0.1) > 0 then
+                            if module.xypadpos.duplicate then
+                                if input.modifier.keyControl and module.xypadpos.idx then
+                                    if selection.noteInSelection(grid.noteData[module.xypadpos.idx]) then
+                                        selection.noteSelection = {}
+                                    end
+                                    table.insert(selection.noteSelection, grid.noteData[module.xypadpos.idx])
+                                    module.xypadpos.idx = nil
+                                end
+                                editor.duplicateSelectedNotes(0)
+                                forceFullRefresh = true
+                                module.xypadpos.duplicate = false
+                            end
+                            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
+                            for d = math.abs(math.floor(module.xypadpos.y) - math.floor(val_y + 0.1)), 1, -1 do
+                                session.refreshStates.blockLineModifier = true
+                                quickRefresh = true
+                                if editor.transposeSelectedNotes(-d, nil, true) then
+                                    module.xypadpos.y = math.floor(module.xypadpos.y) - d
+                                    break
+                                end
+                            end
+                            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", true)
+                        elseif math.floor(module.xypadpos.y) - math.floor(val_y - 0.1) < 0 then
+                            if module.xypadpos.duplicate then
+                                if input.modifier.keyControl and module.xypadpos.idx then
+                                    if selection.noteInSelection(grid.noteData[module.xypadpos.idx]) then
+                                        selection.noteSelection = {}
+                                    end
+                                    table.insert(selection.noteSelection, grid.noteData[module.xypadpos.idx])
+                                    module.xypadpos.idx = nil
+                                end
+                                editor.duplicateSelectedNotes(0)
+                                forceFullRefresh = true
+                                module.xypadpos.duplicate = false
+                            end
+                            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
+                            for d = math.abs(math.floor(module.xypadpos.y) - math.floor(val_y - 0.1)), 1, -1 do
+                                session.refreshStates.blockLineModifier = true
+                                quickRefresh = true
+                                if editor.transposeSelectedNotes(d, nil, true) then
+                                    module.xypadpos.y = math.floor(module.xypadpos.y) + d
+                                    break
+                                end
+                            end
+                            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", true)
+                        end
+                        --y-scroll through, when note hits border
+                        if module.xypadpos.y > geometry.gridHeight and dialog.noteSlider.value > 0 then
+                            local delta = math.ceil(module.xypadpos.y - geometry.gridHeight)
+                            module.xypadpos.y = module.xypadpos.y - delta
+                            dialog.setScrollbarValue(dialog.noteSlider.value - delta, dialog.noteSlider)
+                            forceFullRefresh = true
+                        elseif module.xypadpos.y < 1 and dialog.noteSlider.value < dialog.noteSlider.max then
+                            local delta = math.ceil(1 - module.xypadpos.y)
+                            module.xypadpos.y = module.xypadpos.y + delta
+                            dialog.setScrollbarValue(dialog.noteSlider.value + delta, dialog.noteSlider)
+                            forceFullRefresh = true
+                        end
+                        --TODO x-scroll through, when note hits border
+                        --[[
+                        if val_x == 1 and stepSlider.value > 0 then
+                            stepSlider.value = clamp(stepSlider.value - 1, stepSlider.min, stepSlider.max - 1)
+                            xypadpos.x = xypadpos.x + 1
+                            xypadpos.lastx = xypadpos.lastx + 1
+                            forceFullRefresh = true
+                        elseif val_x - 1 == gridWidth and stepSlider.value <= stepSlider.max - 1 then
+                            stepSlider.value = clamp(stepSlider.value + 1, stepSlider.min, stepSlider.max - 1)
+                            xypadpos.x = xypadpos.x - 1
+                            xypadpos.lastx = xypadpos.lastx - 1
+                            forceFullRefresh = true
+                        end
+                        ]] --
+                    end
+                else
+                    if module.xypadpos.x ~= math.floor(val_x) or module.xypadpos.y ~= math.floor(val_y) then
+                        module.xypadpos.x = math.floor(val_x)
+                        module.xypadpos.y = math.floor(val_y)
+                        if not dialog.vbw["canvas_selection"].visible then
+                            dialog.vbw["canvas_selection"].origin = { x = 0, y = 0 }
+                        end
+                        dialog.vbw["canvas_selection"]:update()
+                        dialog.vbw["canvas_selection"].visible = true
+                        selection.selectRectangle(module.xypadpos.x, module.xypadpos.y, module.xypadpos.nx, module.xypadpos.ny, input.modifier.keyShift)
+                        module.xypadpos.dragging = true
+                    end
+                end
+            else
+                if event.direction then
+                    return module.handleScrollWheel(event)
+                end
+                if #event.hover_views > 0 then
+                    local el = dialog.vbw[event.hover_views[1]['id']]
+                    if event.hover_views[1]['id'] == 'canvas' or
+                        event.hover_views[1]['id'] == 'canvas_ghosttrack' then
+                        type = "g"
+                        x = math.floor(val_x)
+                        y = math.floor(val_y)
+                    else
+                        type, x, y, c = string.match(event.hover_views[1]['id'],
+                            '^([br]+)([-0-9]+)_([0-9]+)_([0-9]+)[_]?[0-9]?[0-9]?$')
+                        if type and x and y and c then
+                            if type == "b" or type == "br" then
+                                local index = tostring(x) .. "_" .. tostring(y) .. "_" .. tostring(c)
+                                local note_data = grid.noteData[index]
+                                module.xypadpos.mouseCursor = "move"
+                                forceScaling = false
+                                if type == "b"
+                                    and note_data.step + note_data.len - 1 <= gridWidthScaled
+                                    and event.position['x'] >= el.origin.x + el.width - preferences.clickAreaSizeForScalingPx.value
+                                then
+                                    module.xypadpos.mouseCursor = "resize_horizontal"
+                                    forceScaling = true
+                                end
+                                type = "b"
+                            end
+                        end
+                    end
+                end
+
+                if event.type == "down" and (
+                        (controls.checkMode("pen") and event.button == "middle") or
+                        controls.checkMode("preview")
+                    ) then
+                    module.xypadpos.previewmode = true
+                    event.type = "drag"
+                    return module.handleMouse(event)
+                else
+                    if type == "g" then
+                        if event.type == "down" and event.button == "left" then
+                            pianoGridClick(x, y, false)
+                            pianoGridClick(x, y, true)
+                        elseif controls.checkMode("pen") and event.type == "down" and event.button == "right" then
+                            event.type = "drag"
+                            return module.handleMouse(event)
+                        end
+                    elseif type == "b" then
+                        if controls.checkMode("pen") and event.type == "down" and event.button == "right" then
+                            event.type = "drag"
+                            return module.handleMouse(event)
+                        elseif event.type == "down" and event.button == "left" then
+                            noteClick(x, y, c, false, forceScaling)
+                            noteClick(x, y, c, true, forceScaling)
+                        end
+                    end
+                end
+            end
+        end
+        module.updateCursor()
+        if forceFullRefresh then
+            session.refreshStates.blockLineModifier = false
+            grid.fillPianoRoll()
+        elseif quickRefresh then
+            selection.refreshSelectedNotes()
+        end
+    end
+end

@@ -3,11 +3,7 @@ max_line_length = 200
 
 --define needed globals of the piano roll tool for luacheck
 globals = {
-    "renoise",
-    "keyClick",
-    "noteClick",
-    "pianoGridClick",
-    "setPlaybackPos"
+    "renoise"
 }
 
 --define renoise special table function for luacheck

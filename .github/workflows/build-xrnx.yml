@@ -7,6 +7,7 @@ on:
     paths:
       - manifest.xml
       - main.lua
+      - "pianoroll/**"
       - thumbnail.png
       - cover.png
       - LICENSE
@@ -44,7 +45,7 @@ jobs:
       - name: Build .xrnx
         run: |
           zip -r "site/com.duftetools.SimplePianoroll.xrnx" \
-            manifest.xml main.lua thumbnail.png cover.png LICENSE
+            manifest.xml main.lua pianoroll thumbnail.png cover.png LICENSE -x '*/.DS_Store'
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

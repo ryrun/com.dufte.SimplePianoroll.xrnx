@@ -1,0 +1,769 @@
+return function(modules)
+    local actions = modules.actions
+    local chordStamping = modules.chordStamping
+    local editor = modules.editor
+    local geometry = modules.geometry
+    local host = modules.host
+    local module = modules.input
+    local mouse = modules.mouse
+    local preferences = modules.settings.preferences
+    local preview = modules.preview
+    local scale = modules.scale
+    local selection = modules.selection
+    local sequencing = modules.sequencing
+    local session = modules.session
+    local colors = modules.colors
+    local controls = modules.controls
+    local dialog = modules.dialog
+    local grid = modules.grid
+    local penDialog = modules.penDialog
+    local preferencesDialog = modules.preferencesDialog
+    local timeline = modules.timeline
+    local lastKeyPress
+
+    --key states
+    module.modifier = {
+        keyControl = false,
+        keyRControl = false,
+        keyShift = false,
+        keyRShift = false,
+        keyAlt = false
+    }
+
+    --pen mode
+    module.penMode = false
+
+    module.audioPreviewMode = false
+
+    --table to save last playing note for qwerty playing
+    local lastKeyboardNote = {}
+
+    --keyboard preview
+    function module.keyClick(y, pressed)
+        local note = geometry.gridOffset2NoteValue(y)
+        --disable edit mode
+        host.song.transport.edit_mode = false
+        --select all note events which have the specific note
+        if module.modifier.keyControl then
+            if not pressed then
+                local newNoteSelection = {}
+                for key in pairs(grid.noteData) do
+                    local note_data = grid.noteData[key]
+                    if note_data.note == note and selection.noteInSelection(note_data) == nil then
+                        table.insert(newNoteSelection, note_data)
+                    end
+                end
+                selection.updateNoteSelection(newNoteSelection, not module.modifier.keyShift)
+            end
+        else
+            preview.triggerNoteOfCurrentInstrument(host.song, note, pressed)
+        end
+    end
+
+    --convert some keys to qwerty layout
+    local function azertyMode(key)
+        key = table.copy(key)
+        if key.name == "&" then
+            key.name = "1"
+        elseif key.name == "é" then
+            key.name = "2"
+        elseif key.name == "\"" then
+            key.name = "3"
+        elseif key.name == "'" then
+            key.name = "4"
+        elseif key.name == "(" then
+            key.name = "5"
+        elseif key.name == "-" then
+            key.name = "6"
+        elseif key.name == "è" then
+            key.name = "7"
+        elseif key.name == "_" then
+            key.name = "8"
+        elseif key.name == "ç" then
+            key.name = "9"
+        elseif key.name == "à" then
+            key.name = "0"
+        end
+        return key
+    end
+
+    --function for all keyboard shortcuts
+    function module.handleKeyEvent(keyEvent, mouseXPosition)
+        local handled = false
+        local keyInfoText
+        local isModifierKey = false
+        local key
+        local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
+
+        if preferences.disableKeyHandler.value then
+            return false
+        end
+
+        --convert number keys from azerty to qwerty
+        if preferences.azertyMode.value then
+            key = azertyMode(keyEvent)
+        else
+            key = keyEvent
+        end
+
+        --swap left ctrl and alt key
+        if preferences.swapCtrlAlt.value then
+            if key.name == "lalt" then
+                key.name = "lcontrol"
+            elseif key.name == "lcontrol" then
+                key.name = "lalt"
+            end
+            if key.modifiers == "alt" then
+                key.modifiers = "control"
+            elseif key.modifiers == "control" then
+                key.modifiers = "alt"
+            end
+        end
+
+        --check if current key is a modifier
+        if key.name == "lalt" or key.name == "lshift" or key.name == "lcontrol" or key.name == "ralt" or key.name == "rshift" or key.name == "rcontrol" then
+            isModifierKey = true
+        end
+
+        --ignore press events from last key event with modifiers
+        if lastKeyPress and lastKeyPress == key.name and key.state == "pressed" and key.modifiers == "" then
+            return false
+        end
+
+        --focus pattern editor - https://forum.renoise.com/t/set-focus-from-lua-code/42281/3
+        host.app.window.lock_keyboard_focus = false
+        host.app.window.active_middle_frame = renoise.ApplicationWindow.MIDDLE_FRAME_PATTERN_EDITOR
+        host.app.window.lock_keyboard_focus = true
+
+        if key.name == "lcontrol" and key.state == "pressed" then
+            module.modifier.keyControl = true
+            handled = true
+            session.refreshStates.refreshControls = true
+        elseif key.name == "lcontrol" and key.state == "released" then
+            module.modifier.keyControl = false
+            --reset loop mini slider state
+            mouse.xypadpos.loopslider = nil
+            handled = true
+            session.refreshStates.refreshControls = true
+        end
+        if key.name == "rcontrol" and key.state == "pressed" then
+            module.modifier.keyRControl = true
+            handled = true
+            session.refreshStates.refreshControls = true
+        elseif key.name == "rcontrol" and key.state == "released" then
+            module.modifier.keyRControl = false
+            handled = true
+            session.refreshStates.refreshControls = true
+        end
+        if key.name == "lalt" and key.state == "pressed" then
+            module.modifier.keyAlt = true
+            handled = true
+            session.refreshStates.refreshControls = true
+        elseif key.name == "lalt" and key.state == "released" then
+            module.modifier.keyAlt = false
+            handled = true
+            session.refreshStates.refreshControls = true
+        end
+        if key.name == "lshift" and key.state == "pressed" then
+            module.modifier.keyShift = true
+            handled = true
+            session.refreshStates.refreshControls = true
+        elseif key.name == "lshift" and key.state == "released" then
+            module.modifier.keyShift = false
+            handled = true
+            --reset loop mini slider state
+            mouse.xypadpos.loopslider = nil
+            session.refreshStates.refreshControls = true
+        end
+        if key.name == "rshift" and key.state == "pressed" then
+            module.modifier.keyRShift = true
+            handled = true
+        elseif key.name == "rshift" and key.state == "released" then
+            module.modifier.keyRShift = false
+            handled = true
+        end
+
+        --prepare midi in events
+        if key.name == "midi in" then
+            key.repeated = false
+            key.modifiers = ""
+            key.isMidi = true
+            handled = true
+            --extend key name
+            key.name = key.name .. " - Note " .. tostring(key.note)
+        end
+
+        --convert scrollwheel events
+        if key.name == "scrollup" or key.name == "scrolldown" then
+            key.state = "pressed"
+            key.modifiers = ""
+            if module.modifier.keyShift or module.modifier.keyRShift then
+                key.modifiers = "shift"
+            end
+            if module.modifier.keyAlt then
+                if key.modifiers ~= "" then
+                    key.modifiers = key.modifiers .. " + "
+                end
+                key.modifiers = key.modifiers .. "alt"
+            end
+            if module.modifier.keyControl then
+                if key.modifiers ~= "" then
+                    key.modifiers = key.modifiers .. " + "
+                end
+                key.modifiers = key.modifiers .. "control"
+            end
+            dialog.restoreFocus()
+        end
+
+        if key.name == "del" or key.name == "back" then
+            if key.state == "pressed" then
+                if actions.executeToolAction("delete") then
+                    keyInfoText = "Delete selected notes"
+                end
+            end
+            handled = true
+        end
+        if key.name == "esc" then
+            if key.state == "pressed" then
+                keyInfoText = "Deselect current note selection"
+                if #selection.noteSelection > 0 then
+                    selection.updateNoteSelection(nil, true)
+                end
+            end
+            handled = true
+        end
+        if key.name == "f1" then
+            if key.state == "pressed" then
+                if module.modifier.keyControl then
+                    keyInfoText = "Open Pen mode settings."
+                    penDialog.showPenSettingsDialog()
+                else
+                    keyInfoText = "Pen mode"
+                    module.penMode = true
+                    module.audioPreviewMode = false
+                    session.refreshStates.refreshControls = true
+                end
+            end
+            handled = true
+        end
+        if key.name == "f2" then
+            if key.state == "pressed" then
+                keyInfoText = "Select mode"
+                module.penMode = false
+                module.audioPreviewMode = false
+                session.refreshStates.refreshControls = true
+            end
+            handled = true
+        end
+        if key.name == "f3" then
+            if key.state == "pressed" then
+                keyInfoText = "Audio preview mode"
+                module.penMode = false
+                module.audioPreviewMode = true
+                session.refreshStates.refreshControls = true
+            end
+            handled = true
+        end
+        if key.name == "r" and key.modifiers == "shift + control" then
+            if key.state == "pressed" then
+                if actions.executeToolAction("random_deselection") then
+                    keyInfoText = "Randomly deselect some of the selected notes"
+                end
+            end
+            handled = true
+        end
+        if key.name == "i" and key.modifiers == "shift" then
+            if key.state == "pressed" then
+                if actions.executeToolAction("invert_selection") then
+                    keyInfoText = "Invert note selection"
+                end
+            end
+            handled = true
+        end
+        if key.modifiers == "control" and (
+                key.name == "1" or
+                key.name == "2" or
+                key.name == "3" or
+                key.name == "4" or
+                key.name == "5" or
+                key.name == "6" or
+                key.name == "7" or
+                key.name == "8" or
+                key.name == "9"
+            ) then
+            if key.state == "pressed" and not key.repeated then
+                keyInfoText = "Change note length to " .. key.name
+                if #selection.noteSelection > 0 then
+                    controls.currentNoteLength = tonumber(key.name)
+                    editor.changeSizeSelectedNotes(controls.currentNoteLength)
+                    session.refreshStates.refreshControls = true
+                else
+                    dialog.vbw.note_len.value = tonumber(key.name)
+                end
+            end
+            handled = true
+        end
+
+        if key.name == "0" then
+            if key.state == "pressed" then
+                if key.modifiers == "control" then
+                    if actions.executeToolAction("scale_selected_notes") then
+                        keyInfoText = "Scale selected notes"
+                    end
+                elseif key.modifiers == "shift + control" then
+                    if actions.executeToolAction("shrink_selected_notes") then
+                        keyInfoText = "Shrink selected notes"
+                    end
+                end
+            end
+            handled = true
+        end
+        if key.name == "u" and key.modifiers == "control" then
+            if key.state == "pressed" then
+                if actions.executeToolAction("chop_selected_notes", true) then
+                    keyInfoText = "Chop selected notes"
+                end
+            end
+            handled = true
+        end
+        if key.name == "h" and key.modifiers == "alt" then
+            if key.state == "pressed" then
+                if actions.executeToolAction("histogram", true) then
+                    keyInfoText = "Open histogram ..."
+                end
+            end
+            handled = true
+        end
+        if key.name == "m" and key.modifiers == "alt" then
+            if key.state == "pressed" then
+                local selectall = false
+                if #selection.noteSelection == 0 then
+                    for k in pairs(grid.noteData) do
+                        local note_data = grid.noteData[k]
+                        table.insert(selection.noteSelection, note_data)
+                    end
+                    selectall = true
+                end
+                if #selection.noteSelection > 0 then
+                    editor.changePropertiesOfSelectedNotes("mute")
+                    keyInfoText = "Mute selected notes"
+                    controls.showStatus(#selection.noteSelection .. " notes was muted.")
+                    --when all was automatically selected, deselect it
+                    if selectall then
+                        selection.noteSelection = {}
+                        keyInfoText = "Mute all notes"
+                    end
+                end
+            end
+            handled = true
+        end
+        if key.name == "n" and key.modifiers == "alt" then
+            if key.state == "pressed" then
+                if actions.executeToolAction("flatten_selected_notes") then
+                    keyInfoText = "Flatten notes"
+                end
+            end
+            handled = true
+        end
+        if key.name == "m" and key.modifiers == "shift + alt" then
+            if key.state == "pressed" then
+                local selectall = false
+                if #selection.noteSelection == 0 then
+                    for k in pairs(grid.noteData) do
+                        local note_data = grid.noteData[k]
+                        table.insert(selection.noteSelection, note_data)
+                    end
+                    selectall = true
+                end
+                if #selection.noteSelection > 0 then
+                    editor.changePropertiesOfSelectedNotes("unmute")
+                    keyInfoText = "Unmute selected notes"
+                    controls.showStatus(#selection.noteSelection .. " notes was unmuted.")
+                    --when all was automatically selected, deselect it
+                    if selectall then
+                        selection.noteSelection = {}
+                        keyInfoText = "Unmute all notes"
+                    end
+                end
+            end
+            handled = true
+        end
+        if (key.name == "b" or key.name == "d") and key.modifiers == "control" then
+            if key.state == "pressed" then
+                if actions.executeToolAction("duplicate_selected_notes", true) then
+                    keyInfoText = "Duplicate notes"
+                end
+            end
+            handled = true
+        end
+        if key.name == "c" and key.modifiers == "control" then
+            if key.state == "pressed" and not key.repeated then
+                if actions.executeToolAction("copy", true) then
+                    keyInfoText = "Copy selected notes"
+                end
+            end
+            handled = true
+        end
+        if key.name == "x" and key.modifiers == "control" then
+            if key.state == "pressed" and not key.repeated then
+                if actions.executeToolAction("cut", true) then
+                    keyInfoText = "Cut selected notes"
+                end
+            end
+            handled = true
+        end
+        if key.name == "p" and key.modifiers == "control" then
+            if key.state == "pressed" then
+                keyInfoText = "Show preferences ..."
+                preferencesDialog.showPreferences()
+            end
+        end
+        if key.name == "v" and key.modifiers == "control" then
+            if key.state == "pressed" then
+                if actions.executeToolAction("paste") then
+                    keyInfoText = "Paste notes"
+                end
+            end
+            handled = true
+        end
+        if key.name == "a" and key.modifiers == "control" then
+            if key.state == "pressed" then
+                if actions.executeToolAction("select_all") then
+                    keyInfoText = "Select all notes"
+                    controls.showStatus(#selection.noteSelection .. " notes selected.", true)
+                end
+            end
+            handled = true
+        end
+        if (key.name == "scrollup" or key.name == "scrolldown") then
+            if key.state == "pressed" then
+                local steps = preferences.scrollWheelSpeed.value
+                if key.name == "scrollup" then
+                    steps = steps * -1
+                end
+                if (module.modifier.keyAlt or module.modifier.keyShift or module.modifier.keyRShift) and not module.modifier.keyControl then
+                    if #selection.noteSelection > 0 and module.modifier.keyAlt and not module.modifier.keyShift and not module.modifier.keyControl then
+                        if steps < 0 then
+                            keyInfoText = "Increase velocity of selected notes"
+                        else
+                            keyInfoText = "Decrease velocity of selected notes"
+                        end
+                        editor.changePropertiesOfSelectedNotes(-steps, nil, nil, nil, nil, nil, nil, "add")
+                        --play new velocity
+                        preview.triggerNoteOfCurrentInstrument(host.song, selection.noteSelection[1].note, nil, selection.noteSelection[1].vel, true,
+                            selection.noteSelection[1].ins)
+                    elseif #selection.noteSelection > 0 and module.modifier.keyShift and not module.modifier.keyAlt and not module.modifier.keyControl then
+                        steps = -steps
+                        keyInfoText = "Move notes by " .. steps .. " micro steps"
+                        if controls.isDelayColumnActive(host.song, true) then
+                            editor.moveSelectedNotesByMicroSteps(steps)
+                        end
+                    else
+                        keyInfoText = "Move through the grid"
+                        dialog.setScrollbarValue(dialog.stepSlider.value + steps, dialog.stepSlider)
+                    end
+                elseif not module.modifier.keyAlt and module.modifier.keyControl and not module.modifier.keyShift and not module.modifier.keyRShift then
+                    --got mouse x position so special we will zoom
+                    if mouseXPosition then
+                        --fake scroll event on timeline for zoom
+                        mouse.handleTimelineMouse({
+                            direction = steps,
+                            position = {
+                                x = mouseXPosition,
+                                y = 0
+                            }
+                        })
+                    else
+                        keyInfoText = "Move through the grid"
+                        dialog.setScrollbarValue(dialog.stepSlider.value + steps, dialog.stepSlider)
+                    end
+                elseif not module.modifier.keyAlt and not module.modifier.keyControl and not module.modifier.keyShift and not module.modifier.keyRShift then
+                    keyInfoText = "Move through the grid"
+                    dialog.setScrollbarValue(dialog.noteSlider.value + steps, dialog.noteSlider)
+                end
+            end
+            handled = true
+        end
+        if (key.name == "next" or key.name == "prior") then
+            if key.state == "pressed" and key.modifiers == "" then
+                local steps = 16
+                if key.name == "next" then
+                    steps = steps * -1
+                end
+                keyInfoText = "Move through the grid"
+                dialog.setScrollbarValue(dialog.noteSlider.value + steps, dialog.noteSlider)
+            end
+            handled = true
+        end
+        if (key.name == "up" or key.name == "down") then
+            if key.state == "pressed" then
+                local transpose = 1
+                if module.modifier.keyShift or module.modifier.keyRShift then
+                    transpose = 12
+                end
+                if (module.modifier.keyShift or module.modifier.keyRShift) and module.modifier.keyControl then
+                    transpose = 7
+                end
+                if key.name == "down" then
+                    transpose = transpose * -1
+                end
+                if #selection.noteSelection > 0 and not module.modifier.keyAlt then
+                    editor.transposeSelectedNotes(transpose,
+                        (module.modifier.keyControl or module.modifier.keyRControl) and not (module.modifier.keyShift or module.modifier.keyRShift))
+                    keyInfoText = "Transpose selected notes"
+                    if (module.modifier.keyControl or module.modifier.keyRControl) and not (module.modifier.keyShift or module.modifier.keyRShift) then
+                        keyInfoText = keyInfoText .. ", keep in scale"
+                    end
+                else
+                    if module.modifier.keyAlt then
+                        selection.moveSelectionThroughNotes(0, transpose, module.modifier.keyShift)
+                        if module.modifier.keyShift then
+                            keyInfoText = "Add a note from above/below to selection"
+                        else
+                            keyInfoText = "Move note selection " .. key.name
+                        end
+                    else
+                        keyInfoText = "Move through the grid"
+                        dialog.setScrollbarValue(dialog.noteSlider.value - transpose, dialog.noteSlider)
+                    end
+                end
+            end
+            handled = true
+        end
+        if (key.name == "left" or key.name == "right") then
+            if key.state == "pressed" then
+                local steps = geometry.computeAlignedGridSkipX()
+                if module.modifier.keyShift or module.modifier.keyRShift then
+                    steps = steps * 4
+                end
+                if key.name == "left" then
+                    steps = steps * -1
+                end
+                if #selection.noteSelection > 0 and not module.modifier.keyAlt then
+                    if module.modifier.keyControl then
+                        steps = steps / math.abs(steps)
+                        if module.modifier.keyShift or module.modifier.keyRShift then
+                            if controls.isDelayColumnActive(host.song, true) then
+                                editor.changeSizeSelectedNotesByMicroSteps(steps)
+                            end
+                            keyInfoText = "Change note length of selected notes by microsteps"
+                        else
+                            editor.changeSizeSelectedNotes(steps, true)
+                            keyInfoText = "Change note length of selected notes"
+                        end
+                    else
+                        editor.moveSelectedNotes(steps)
+                        keyInfoText = "Move selected notes"
+                    end
+                else
+                    if module.modifier.keyAlt then
+                        if module.modifier.keyControl then
+                            if controls.isDelayColumnActive(host.song, true) then
+                                editor.moveSelectedNotesByMicroSteps(steps)
+                            end
+                            keyInfoText = "Move note selection by microsteps to the " .. key.name
+                        else
+                            selection.moveSelectionThroughNotes(steps, 0, module.modifier.keyShift)
+                            if module.modifier.keyShift then
+                                keyInfoText = "Add a note from left/right to selection"
+                            else
+                                keyInfoText = "Move note selection to the " .. key.name
+                            end
+                        end
+                    else
+                        keyInfoText = "Move edit cursor position"
+                        --move cursor
+                        if timeline.currentEditPos + steps >= 1 and timeline.currentEditPos + steps <= host.song.selected_pattern.number_of_lines + 1 then
+                            --do step sequencing
+                            if not host.song.transport.playing and math.abs(steps) == geometry.computeAlignedGridSkipX() then
+                                if sequencing.stepSequencing(timeline.currentEditPos, steps) then
+                                    keyInfoText = keyInfoText .. ", do step sequencing ..."
+                                end
+                            end
+                            --move
+                            if timeline.currentEditPos + steps <= host.song.selected_pattern.number_of_lines then
+                                local npos = renoise.SongPos()
+                                npos.line = timeline.currentEditPos + steps
+                                npos.sequence = host.song.transport.edit_pos.sequence
+                                host.song.transport.edit_pos = npos
+                                if npos.line > gW + geometry.stepOffset or npos.line <= geometry.stepOffset then
+                                    if npos.line - gW >= dialog.stepSlider.min then
+                                        dialog.setScrollbarValue(npos.line - gW, dialog.stepSlider)
+                                    elseif npos.line <= geometry.stepOffset then
+                                        dialog.setScrollbarValue(npos.line - 1, dialog.stepSlider)
+                                    end
+                                end
+                            end
+                            timeline.currentEditPos = timeline.currentEditPos + steps
+                        end
+                    end
+                end
+            end
+            handled = true
+        end
+        --play selection
+        if key.name == "space" and not key.repeated then
+            if (key.modifiers == "control" or key.modifiers == "shift") then
+                if key.state == "pressed" then
+                    if timeline.lastEditPos then
+                        if host.song.transport.follow_player then
+                            session.wasFollowPlayer = host.song.transport.follow_player
+                            host.song.transport.follow_player = false
+                        end
+                        preview.playPatternFromLine(host.song, host.song.transport.edit_pos.line)
+                        keyInfoText = "Start song from cursor position"
+                    else
+                        preview.playPatternFromLine(host.song)
+                    end
+                end
+            elseif key.state == "pressed" then
+                if host.song.transport.playing then
+                    host.song.transport:stop()
+                else
+                    preview.playPatternFromLine(host.song)
+                end
+            end
+            handled = true
+        end
+        --loving tracker computer keyboard note playing <3 (returning it back to host is buggy, so do your own)
+        if key.note then
+            local row
+            local chord = { 0 }
+            local othernote
+            local note
+            local last_note
+            --force note to scale
+            if preferences.restrictNotesToScale.value then
+                if not scale.noteInScale(key.note) then
+                    if key.note == 0 then
+                        key.note = key.note + 1
+                    else
+                        key.note = key.note - 1
+                    end
+                end
+            end
+            --use chord stamping chord as preview, too
+            if preferences.useChordStampingForNotePreview.value then
+                chord = chordStamping.chordPainter
+            end
+            for i = 1, #chord do
+                othernote = false
+                if not key.repeated and key.state == "released" and lastKeyboardNote[key.name .. i] ~= nil then
+                    note = lastKeyboardNote[key.name .. i]
+                    lastKeyboardNote[key.name .. i] = nil
+                    --check if other key playing this note
+                    for k in pairs(lastKeyboardNote) do
+                        if lastKeyboardNote[k] == note then
+                            othernote = true
+                            break
+                        end
+                    end
+                    if not othernote then
+                        row = geometry.noteValue2GridRowOffset(note)
+                        preview.triggerNoteOfCurrentInstrument(host.song, note, false)
+                        if row ~= nil then
+                            colors.setKeyboardKeyColor(row, false, false)
+                        end
+                    end
+                    if key.modifiers == "" then
+                        handled = true
+                    end
+                elseif not key.repeated and key.state == "pressed" and key.modifiers == "" then
+                    note = key.note
+                    if not key.isMidi then
+                        note = note + (12 * host.song.transport.octave)
+                    end
+                    note = note + chord[i]
+                    note = editor.modifyNoteValueChord(note, last_note)
+                    last_note = note
+                    --check if other key playing this note
+                    for k in pairs(lastKeyboardNote) do
+                        if lastKeyboardNote[k] == note then
+                            othernote = true
+                            break
+                        end
+                    end
+                    lastKeyboardNote[key.name .. i] = note
+                    row = geometry.noteValue2GridRowOffset(lastKeyboardNote[key.name .. i])
+                    if not othernote then
+                        preview.triggerNoteOfCurrentInstrument(host.song, lastKeyboardNote[key.name .. i], true, key.velocity)
+                    end
+                    if row ~= nil then
+                        colors.setKeyboardKeyColor(row, true, false)
+                    end
+                    if #chord > 1 then
+                        keyInfoText = "Play a chord"
+                    else
+                        keyInfoText = "Play a note"
+                    end
+                    handled = true
+                end
+            end
+        end
+
+        if keyEvent.state == "pressed" then
+            module.lastKeyInfoTime = nil
+            local keystatetext = ""
+            if keyEvent.modifiers ~= "" then
+                keystatetext = keyEvent.modifiers
+            end
+            if not isModifierKey then
+                if keystatetext ~= "" then
+                    keystatetext = keystatetext .. " + "
+                end
+                keystatetext = keystatetext .. keyEvent.name
+                module.lastKeyInfoTime = os.clock()
+                --save last key nmame, when modifier was used
+                if keyEvent.modifiers ~= "" then
+                    lastKeyPress = keyEvent.name
+                end
+            end
+            dialog.vbw["key_state"].text = string.upper(keystatetext)
+            if keyInfoText then
+                dialog.vbw["key_state"].text = dialog.vbw["key_state"].text .. "   ⵈ   " .. keyInfoText
+            end
+            if preferences.azertyMode.value then
+                dialog.vbw["key_state"].text = dialog.vbw["key_state"].text .. " (AZERTY)"
+            end
+        elseif keyEvent.state == "released" then
+            if lastKeyPress and not isModifierKey then
+                --reset last key press, when release event was received
+                lastKeyPress = nil
+            end
+            if not module.lastKeyInfoTime then
+                dialog.vbw["key_state"].text = ""
+            end
+        end
+        return handled
+    end
+
+    --process incoming midi data
+    function module.midiInCallback(message)
+        --only handle note events
+        if message[1] >= 0x90 and message[1] <= 0x9f then
+            --pass them as key events
+            if message[3] > 0 then
+                module.handleKeyEvent({
+                    name = "midi in",
+                    note = message[2],
+                    velocity = message[3],
+                    state = "pressed",
+                })
+            else
+                module.handleKeyEvent({
+                    name = "midi in",
+                    note = message[2],
+                    velocity = message[3],
+                    state = "released",
+                })
+            end
+        elseif message[1] >= 0x80 and message[1] <= 0x8f then
+            module.handleKeyEvent({
+                name = "midi in",
+                note = message[2],
+                velocity = message[3],
+                state = "released",
+            })
+        end
+    end
+end
