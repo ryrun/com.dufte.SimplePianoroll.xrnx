@@ -9,6 +9,17 @@ return function(modules)
     local controls = modules.controls
     local dialog = modules.dialog
     local preferencesDialog = modules.preferencesDialog
+    local grid = modules.grid
+
+    local function showPatternHistogram()
+        if host.isPhraseMode() then session.main_function(true) end
+        if not host.canEditNotes(renoise.song()) then return end
+        session.main_function(true)
+        -- An open Piano Roll defers its refresh to idle, but this command reads the selection now.
+        if dialog.windowObj.visible then grid.fillPianoRoll() end
+        selection.updateNoteSelection("renoise_selection", true)
+        histogram.showHistogram()
+    end
 
     function module.registerCommands()
         host.tool:add_menu_entry {
@@ -27,14 +38,7 @@ return function(modules)
         --add histogram to context menu of pattern editor
         host.tool:add_menu_entry {
             name = "Pattern Editor:Edit with Histogram ...",
-            invoke = function()
-                if host.isPhraseMode() then session.main_function(true) end
-                if not host.canEditNotes(renoise.song()) then return end
-                --init piano roll, refresh noteData if needed
-                session.main_function(true)
-                selection.updateNoteSelection("renoise_selection", true)
-                histogram.showHistogram()
-            end
+            invoke = showPatternHistogram,
         }
 
         --add main function to context menu of pattern editor
@@ -208,15 +212,7 @@ return function(modules)
         --add key shortcut for histogram
         host.tool:add_keybinding {
             name = "Pattern Editor:Tools:Edit with Histogram ...",
-            invoke = function()
-                if host.isPhraseMode() then session.main_function(true) end
-                if not host.canEditNotes(renoise.song()) then return end
-                if not dialog.vb then
-                    session.main_function(true)
-                end
-                selection.updateNoteSelection("renoise_selection", true)
-                histogram.showHistogram()
-            end
+            invoke = showPatternHistogram,
         }
 
         --add global key shortcut
