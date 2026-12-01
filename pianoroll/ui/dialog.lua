@@ -772,7 +772,7 @@ return function(modules)
                                         bitmap = "Icons/Transport_PatternJumpOn.bmp",
                                         width = module.noteSlider.width,
                                         height = gridStepSizeH + 5,
-                                        tooltip = "Show only the pitch classes used in the current pattern track or phrase",
+                                        tooltip = "Fold: Off",
                                         notifier = grid.toggleFold,
                                     }, true),
                                     module.noteControl("button", {

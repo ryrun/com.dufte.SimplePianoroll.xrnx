@@ -32,10 +32,26 @@ return function(modules)
     module.noteButtons = {}
 
     module.noteData = {}
-    local foldEnabled, foldWaiting, foldRefreshPending = false, false, false
+    local foldMode, foldRefreshPending = "off", false
     local foldClasses
-    local foldSong, foldPhrase, foldPatternIndex, foldTrackIndex
+    local automaticFoldScaleLocked = false
+    local foldSong, foldPhrase, foldTrackIndex, foldPatternIndex
     local pitchToReveal
+
+    local foldIcons = {
+        off = "Icons/Transport_PatternJumpOn.bmp",
+        used = "Icons/Transport_PatternJumpOn.bmp",
+        scale = "Icons/Transport_ChordModeOn.bmp",
+    }
+    local foldTooltips = {
+        off = "Fold: Off",
+        used = "Fold: Used Notes",
+        scale = "Fold: Scale",
+    }
+
+    local function hasActiveScale()
+        return scale.currentScale == 2 or scale.currentScale == 3
+    end
 
     function module.revealNotePitch(pitch)
         pitchToReveal = pitch
@@ -43,9 +59,15 @@ return function(modules)
     end
 
     function module.toggleFold()
-        foldEnabled = not foldEnabled
-        foldWaiting = false
+        if foldMode == "off" and next(module.noteData or {}) then
+            foldMode = "used"
+        elseif foldMode ~= "scale" and hasActiveScale() then
+            foldMode = "scale"
+        else
+            foldMode = "off"
+        end
         foldClasses = nil
+        automaticFoldScaleLocked = foldMode == "scale" and preferences.scaleHighlightingType.value == 5
         session.refreshStates.refreshPianoRollNeeded = true
     end
 
@@ -53,37 +75,59 @@ return function(modules)
         if foldRefreshPending then session.refreshStates.refreshPianoRollNeeded = true end
     end
 
-    local function refreshFold(target, notes)
+    local function refreshFold(target, notes, usedNoteIndices)
         local song, phrase = host.song, host.phraseContext
-        local patternIndex = not phrase and song.selected_pattern_index
         local trackIndex = not phrase and song.selected_track_index
+        local patternIndex = not phrase and song.selected_pattern_index
+        local patternChanged = patternIndex ~= foldPatternIndex
+        foldPatternIndex = patternIndex
         local targetChanged = not rawequal(song, foldSong) or not rawequal(phrase, foldPhrase)
-            or patternIndex ~= foldPatternIndex or trackIndex ~= foldTrackIndex
+            or trackIndex ~= foldTrackIndex
         if targetChanged then
-            foldSong, foldPhrase, foldPatternIndex, foldTrackIndex = song, phrase, patternIndex, trackIndex
-            foldWaiting = false
+            foldSong, foldPhrase, foldTrackIndex = song, phrase, trackIndex
             foldClasses = nil
+            automaticFoldScaleLocked = false
             pitchToReveal = nil
         end
-        local button = dialog.vbw.foldnotes
-        if button then button.color = foldEnabled and colors.colorStepOn or colors.colorDefault end
-        if foldEnabled and target and not targetChanged and modules.mouse.noteGestureActive() then
+        if target and not targetChanged and not patternChanged and (foldMode ~= "off" or geometry.foldedRows())
+            and modules.mouse.noteGestureActive() then
             foldRefreshPending = true
             return false
         end
         foldRefreshPending = false
-        local classes
-        if foldEnabled and target and not foldWaiting then
-            if not foldClasses and #notes == 0 then
-                foldWaiting = true
-            else
-                foldClasses = foldClasses or {}
-                classes = foldClasses
-                for _, note in ipairs(notes) do classes[note.note % 12] = true end
+        local classes, extraPitches, scaleChanged
+        if target and foldMode == "used" then
+            foldClasses = foldClasses or {}
+            classes = foldClasses
+            for _, note in ipairs(notes) do classes[note.note % 12] = true end
+        elseif target and foldMode == "scale" then
+            local scaleType = preferences.scaleHighlightingType.value
+            if scaleType ~= 5 then automaticFoldScaleLocked = false end
+            if not automaticFoldScaleLocked then
+                scale.usedNoteIndices = usedNoteIndices
+                scaleChanged = scale.setScaleHighlighting(true)
+                automaticFoldScaleLocked = scaleType == 5 and hasActiveScale()
+            elseif dialog.vbw.currentscale.text == "" then
+                scale.refreshScaleLabel()
+            end
+            if hasActiveScale() then
+                classes, extraPitches = {}, {}
+                for pitchClass = 0, 11 do
+                    if scale.noteInScale(pitchClass) then classes[pitchClass] = true end
+                end
+                for _, note in ipairs(notes) do extraPitches[note.note] = true end
+            elseif scaleType ~= 5 then
+                foldMode = "off"
             end
         end
-        local changed = geometry.setFoldClasses(classes)
-        if foldEnabled and target and pitchToReveal then
+        local button = dialog.vbw.foldnotes
+        if button then
+            button.color = foldMode == "off" and colors.colorDefault or colors.colorStepOn
+            if button.bitmap ~= foldIcons[foldMode] then button.bitmap = foldIcons[foldMode] end
+            if button.tooltip ~= foldTooltips[foldMode] then button.tooltip = foldTooltips[foldMode] end
+        end
+        local changed = geometry.setFoldClasses(classes, extraPitches)
+        if foldMode ~= "off" and target and pitchToReveal then
             local row = geometry.noteValue2GridRowOffset(pitchToReveal, true)
             if row then
                 local offset = geometry.noteOffset + row - geometry.clamp(row, 1, geometry.visibleNoteRows())
@@ -94,14 +138,14 @@ return function(modules)
             end
         end
         pitchToReveal = nil
-        if changed then
+        if changed or scaleChanged then
             session.refreshStates.updateGridCanvas = true
             if target then
                 session.refreshStates.updateGhostTrackCanvas = not target.isPhrase
             end
-            dialog.syncNoteScrollbar()
+            if changed then dialog.syncNoteScrollbar() end
         end
-        return changed
+        return changed or scaleChanged
     end
 
     local hiddenNoteRow = -120
@@ -651,7 +695,7 @@ return function(modules)
 
     --reset pianoroll and enable notes
     local function refreshPianoKeys()
-        local showAllLabels = foldEnabled and host.canEditNotes()
+        local showAllLabels = foldMode ~= "off" and host.canEditNotes()
         for y = 1, geometry.gridHeight do
             local idx = "k" .. y
             local key = dialog.vbw[idx]
@@ -822,7 +866,11 @@ return function(modules)
         local usedNoteIndices = {}
         local newNotes, newNotes_length, usedInstruments, firstInstrument =
             pattern.readPatternNotes(l_song, geometry.stepOffset, usedNoteIndices, controls.currentInstrument)
-        if refreshFold(target, newNotes) then quickRefresh = false end
+        if not target.isPhrase and controls.currentInstrument ~= firstInstrument then
+            controls.currentInstrument = firstInstrument
+            session.refreshStates.refreshControls = true
+        end
+        if refreshFold(target, newNotes, usedNoteIndices) then quickRefresh = false end
         for _, note in ipairs(newNotes) do note.rowIndex = module.noteRowForIndex(note.note) end
 
         if not quickRefresh then
@@ -834,7 +882,7 @@ return function(modules)
             --show keyboard info bar
             l_vbw["key_state_panel"].visible = preferences.enableKeyInfo.value
             --set scale for piano roll
-            scale.setScaleHighlighting()
+            if foldMode ~= "scale" then scale.setScaleHighlighting() end
             refreshPianoKeys()
         end
 
@@ -846,10 +894,6 @@ return function(modules)
         end
 
         scale.usedNoteIndices = usedNoteIndices
-        if not target.isPhrase and controls.currentInstrument ~= firstInstrument then
-            controls.currentInstrument = firstInstrument
-            session.refreshStates.refreshControls = true
-        end
         --search for the most used instrument in pattern
         if module.patternInstrument == nil or not usedInstruments[module.patternInstrument] then
             temp = 0
@@ -891,7 +935,7 @@ return function(modules)
         end
 
         --for automatic mode or empty patterns, set scale highlighting again, if needed
-        if scale.setScaleHighlighting(true) then
+        if foldMode ~= "scale" and scale.setScaleHighlighting(true) then
             session.refreshStates.updateGridCanvas = true
             session.refreshStates.refreshPianoRollNeeded = true
         else

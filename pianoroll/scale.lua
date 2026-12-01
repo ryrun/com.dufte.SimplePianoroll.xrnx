@@ -42,6 +42,15 @@ return function(modules)
         return false
     end
 
+    function module.refreshScaleLabel()
+        local label = "None"
+        if module.currentScale == 2 or module.currentScale == 3 then
+            local mode = module.currentScale == 2 and " Major" or " Minor"
+            label = music.notesTable[module.currentScaleOffset] .. mode
+        end
+        dialog.vbw["currentscale"].text = label
+    end
+
     --set scale highlighting, none, manual modes, instrument scale, automatic mode
     function module.setScaleHighlighting(afterPianoRollRefresh)
         local ret = false
@@ -143,15 +152,7 @@ return function(modules)
                 end
             end
         end
-        if ret then
-            if module.currentScale == 1 then
-                dialog.vbw["currentscale"].text = "None"
-            elseif module.currentScale == 2 then
-                dialog.vbw["currentscale"].text = music.notesTable[module.currentScaleOffset] .. " Major"
-            elseif module.currentScale == 3 then
-                dialog.vbw["currentscale"].text = music.notesTable[module.currentScaleOffset] .. " Minor"
-            end
-        end
+        if ret then module.refreshScaleLabel() end
         return ret
     end
 

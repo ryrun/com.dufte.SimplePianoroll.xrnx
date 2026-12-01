@@ -304,14 +304,14 @@ local function testRedraw()
     assert(geometry.noteValue2GridRowOffset(43, true) and geometry.noteValue2GridRowOffset(40, true))
     local firstPatternNotes = patternNotes
 
-    -- A new, empty target stays open to all pitches until the next toggle.
+    -- Pattern changes in the same track retain the collected pitch classes.
     song.selected_pattern_index = 2
     patternNotes = {}
     grid.fillPianoRoll()
-    assert(geometry.noteRowCount() == 120 and views.k24.visible)
+    assert(geometry.noteRowCount() == 30 and geometry.noteValue2GridRowOffset(40, true))
     patternNotes[1] = {note = 48, len = 1, line = 3, step = 3, column = 1, ins = 0}
     grid.fillPianoRoll()
-    assert(geometry.noteRowCount() == 120)
+    assert(geometry.noteRowCount() == 30)
     grid.toggleFold()
     grid.fillPianoRoll()
     assert(views.k6.text == "" and views.k24.origin.y == -2)
@@ -319,14 +319,14 @@ local function testRedraw()
     grid.fillPianoRoll()
     assert(geometry.noteRowCount() == 10)
 
-    -- Returning to a pattern uses its current notes instead of remembered classes.
+    -- After re-enabling, patterns can expand the collected classes again.
     local secondPatternNotes = patternNotes
     song.selected_pattern_index, patternNotes = 1, firstPatternNotes
     grid.fillPianoRoll()
     assert(geometry.noteRowCount() == 20 and geometry.noteValue2GridRowOffset(40, true) == nil)
     song.selected_pattern_index, patternNotes = 2, secondPatternNotes
     grid.fillPianoRoll()
-    assert(geometry.noteRowCount() == 10)
+    assert(geometry.noteRowCount() == 20)
 
     local phraseTarget = {isPhrase = true, columns = {visible_note_columns = 0}, numberOfLines = 48, tpl = 12, lpb = 4}
     modules.host.phraseContext = {}
@@ -354,7 +354,76 @@ local function testRedraw()
     grid.fillPianoRoll()
     grid.toggleFold()
     grid.fillPianoRoll()
-    assert(geometry.noteRowCount() == 120 and views.foldnotes.color == modules.colors.colorStepOn)
+    assert(geometry.noteRowCount() == 120 and views.foldnotes.color == modules.colors.colorDefault)
+
+    -- Exercise the scale mode using the same scale detection as Renoise.
+    require("pianoroll.scale")(modules)
+    views.currentscale = {text = ""}
+    prefs.keyForSelectedScale = {value = 1}
+    prefs.rootKeyShadingAmount = {value = 0}
+    prefs.outOfPentatonicScaleHighlightingAmount = {value = 0}
+    modules.colors.shadeColor = function(color) return color end
+    modules.colors.alphablendColors = function(color) return color end
+    modules.pattern.readPatternNotes = function(_, _, usedNoteIndices)
+        for i, note in ipairs(patternNotes) do usedNoteIndices[i] = note.note % 12 end
+        return patternNotes, #patternNotes, {}, 0
+    end
+    local function note(pitch, line)
+        return {note = pitch, len = 1, line = line, step = line, column = 1, ins = 0}
+    end
+    prefs.scaleHighlightingType.value = 2
+    grid.fillPianoRoll()
+    grid.toggleFold()
+    grid.fillPianoRoll()
+    assert(geometry.noteRowCount() == 70 and views.foldnotes.bitmap == "Icons/Transport_ChordModeOn.bmp")
+    patternNotes = {note(42, 3)}
+    gestureActive = true
+    grid.fillPianoRoll()
+    assert(geometry.noteRowCount() == 70)
+    gestureActive = false
+    grid.finishFoldGesture()
+    grid.fillPianoRoll()
+    assert(geometry.noteRowCount() == 71 and geometry.noteValue2GridRowOffset(42, true))
+    assert(not geometry.noteValue2GridRowOffset(30, true))
+    prefs.keyForSelectedScale.value = 8 -- G major includes F sharp in every octave.
+    grid.fillPianoRoll()
+    assert(geometry.noteRowCount() == 70 and geometry.noteValue2GridRowOffset(30, true))
+    grid.toggleFold()
+    grid.fillPianoRoll()
+    assert(geometry.noteRowCount() == 120 and views.foldnotes.tooltip == "Fold: Off")
+
+    modules.host.phraseContext = nil
+    modules.host.noteTarget = function() return require("pianoroll.note_target").forSong(song) end
+    local originalCount = table.count
+    table.count = function(items)
+        local count = 0
+        for _ in pairs(items) do count = count + 1 end
+        return count
+    end
+    prefs.scaleHighlightingType.value = 5
+    patternNotes = {note(24, 2), note(28, 3), note(31, 4)}
+    grid.fillPianoRoll()
+    grid.toggleFold()
+    grid.fillPianoRoll()
+    assert(views.foldnotes.tooltip == "Fold: Used Notes" and geometry.noteRowCount() == 30)
+    grid.toggleFold()
+    grid.fillPianoRoll()
+    assert(views.currentscale.text == "C Major" and geometry.noteRowCount() == 70)
+    song.selected_pattern_index = 3
+    patternNotes = {note(25, 2), note(29, 3), note(32, 4)}
+    views.currentscale.text = ""
+    grid.fillPianoRoll()
+    assert(views.currentscale.text == "C Major" and geometry.noteRowCount() == 72)
+    song.selected_track_index = 2
+    grid.fillPianoRoll()
+    assert(views.currentscale.text == "C# Major" and geometry.noteRowCount() == 70)
+    song.selected_track_index, patternNotes = 3, {}
+    grid.fillPianoRoll()
+    assert(views.currentscale.text == "None" and geometry.noteRowCount() == 120)
+    patternNotes = {note(24, 2), note(28, 3), note(31, 4)}
+    grid.fillPianoRoll()
+    assert(views.currentscale.text == "C Major" and geometry.noteRowCount() == 70)
+    table.count = originalCount
 end
 
 testRedraw()

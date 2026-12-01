@@ -56,12 +56,12 @@ return function(modules)
             0, module.noteRowCount() - module.visibleNoteRows())
     end
 
-    function module.setFoldClasses(classes)
+    function module.setFoldClasses(classes, extraPitches)
         local pitches, indices
         if classes and next(classes) then
             pitches, indices = {}, {}
             for pitch = 0, pitchCount - 1 do
-                if classes[pitch % 12] then
+                if classes[pitch % 12] or (extraPitches and extraPitches[pitch]) then
                     pitches[#pitches + 1] = pitch
                     indices[pitch] = #pitches - 1
                 end
