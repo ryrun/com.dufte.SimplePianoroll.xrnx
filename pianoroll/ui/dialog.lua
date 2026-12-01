@@ -465,11 +465,7 @@ return function(modules)
                             local left, right = geometry.songView.appendBounds(context.size.width)
                             if left < right then
                                 context.fill_color = colors.shadeColor(colors.colorBaseGridColor, 0.44)
-                                context:fill_rect(left, 0, right - left, context.size.height)
-                                if right < context.size.width then
-                                    context.fill_color = colors.shadeColor(colors.colorBaseGridColor, 0.64)
-                                    context:fill_rect(right, 0, context.size.width - right, context.size.height)
-                                end
+                                context:fill_rect(left, 0, context.size.width - left, context.size.height)
                             end
                             drawPatternBoundaries(context, w, activeRows * h)
                         end
