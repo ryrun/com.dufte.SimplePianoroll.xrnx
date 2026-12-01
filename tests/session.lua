@@ -678,6 +678,99 @@ song.selected_pattern.number_of_lines = 67
 song.selected_pattern.number_of_lines_observable:notify()
 assert(offB.note_value == 121)
 
+-- A native undo/redo updates both the real grid and its selection through the line notifier.
+require("pianoroll.pattern")(modules)
+require("pianoroll.selection")(modules)
+trackA.visible_note_columns = 2
+trackA.column_is_muted = function() return false end
+preferences.minSizeOfNoteButton = {value = 4}
+song.selected_track, song.selected_track_index = trackA, 1
+modules.geometry.noteOffset = 0
+dialog.vb, dialog.vbw = vb, views
+views.pianorollColumns.add_child = function(_, button) button.visible = true end
+modules.colors.setNoteColor = function(note, _, selected) note.highlighted = selected end
+local function testColumn(pitch)
+    return {note_value = pitch, note_string = "C-0", instrument_value = pitch == 0 and 0 or 255,
+        volume_string = "..", panning_string = "..", delay_string = ".."}
+end
+local patternLines = {}
+for line = 1, song.selected_pattern.number_of_lines do
+    local columns = {testColumn(121), testColumn(121)}
+    patternLines[line] = {note_column = function(_, column) return columns[column] end}
+end
+song.selected_pattern_track.lines = patternLines
+local function placeNote(column)
+    for candidate = 1, 2 do
+        patternLines[2]:note_column(candidate).note_value = candidate == column and 0 or 121
+        patternLines[3]:note_column(candidate).note_value = candidate == column and 120 or 121
+    end
+end
+placeNote(1)
+modules.grid.fillPianoRoll()
+local row = assert(modules.geometry.noteValue2GridRowOffset(0))
+local selectedNote = assert(modules.grid.findNoteAt(2, row, 1))
+modules.selection.noteSelection = {selectedNote}
+modules.mouse.xypadpos.selection_key = 1
+for _, column in ipairs({2, 1, 2}) do -- Native move, Undo, then Redo.
+    states.refreshPianoRollNeeded = false
+    placeNote(column)
+    currentLines:notify({pattern = song.selected_pattern_index, track = 1, line = 2})
+    assert(states.refreshPianoRollNeeded)
+    modules.grid.fillPianoRoll()
+    local note = assert(modules.grid.findNoteAt(2, row, column))
+    assert(not modules.grid.findNoteAt(2, row, 3 - column))
+    assert(modules.selection.noteSelection[1] == note and modules.mouse.xypadpos.selection_key == 1)
+    local button = modules.grid.getNoteButtons(note.idx)
+    assert(note.highlighted and modules.grid.findNoteByButtonId(button.id) == note)
+end
+
+-- A real held scrub voice is released once when the session is interrupted.
+preferences.songSequenceView = {value = true}
+song.selected_pattern.track = function() return song.selected_pattern_track end
+song.selected_pattern_track.alias_pattern_index = 0
+song.selected_pattern_track.alias_pattern_index_observable = observable()
+song.selected_sequence_index = 1
+song.patterns = {song.selected_pattern}
+song.patterns_observable = observable()
+song.sequencer = {pattern_sequence = {1}, pattern_sequence_observable = observable()}
+views.pianorollColumns.width = 1024
+views.canvas_selection.update = function() end
+local audio = {}
+function song:trigger_instrument_note_on(instrument, trackIndex, pitch)
+    assert(instrument == 1 and trackIndex == 1 and pitch == 0)
+    audio[#audio + 1] = "on"
+end
+function song:trigger_instrument_note_off(instrument, trackIndex, pitch)
+    assert(instrument == 1 and trackIndex == 1 and pitch == 0)
+    audio[#audio + 1] = "off"
+end
+modules.input.setNoteEditMode("preview")
+local function startScrub()
+    modules.geometry.songView.sync()
+    modules.geometry.songView.setStart(0)
+    modules.mouse.handleMouse({type = "down", button = "left", position = {x = 20, y = 5}})
+    assert(audio[#audio] == "on" and modules.mouse.songScrubActive() and views.canvas_selection.visible)
+end
+startScrub()
+song.transport.playing = true
+song.transport.playing_observable:notify()
+song.transport.playing_observable:notify()
+assert(table.concat(audio, " ") == "on off" and not views.canvas_selection.visible)
+song.transport.playing = false
+startScrub()
+song.selected_track_index = 2
+switchTrack(trackB)
+assert(table.concat(audio, " ") == "on off on off" and not views.canvas_selection.visible)
+song.selected_track_index = 1
+switchTrack(trackA)
+startScrub()
+dialog.windowObj:close()
+tool.app_idle_observable:notify()
+tool.app_idle_observable:notify()
+assert(table.concat(audio, " ") == "on off on off on off")
+assert(not views.canvas_selection.visible and not modules.mouse.songScrubActive())
+preferences.songSequenceView.value = false
+
 local previousSongTransport = song.transport
 local nextSong = {transport = {follow_player = false}}
 previousSongTransport.follow_player = true
@@ -809,6 +902,33 @@ do
     assert(sourceLines.count == 0)
     layer.reset()
     assert(ghostTrack.visible_note_columns_observable.count == 0)
+
+    -- Deleting the selected ghost track must clear its canvas and subscriptions.
+    ghostModules.grid, ghostModules.controls = {}, {showStatus = function() end}
+    ghostModules.dialog.vbw.ghosttracks = {value = 2}
+    require("pianoroll.ui.grid")(ghostModules)
+    local ghostGrid = ghostModules.grid
+    selectedColumn.is_empty, selectedColumn.alias_pattern_index = false, 2
+    ghostGrid.currentGhostTrack = 2
+    ghostGrid.refreshGhostLayer()
+    assert(ghostCanvas.visible and sourceLines.count == 1)
+
+    ghostSong.tracks[2] = nil
+    ghostSong.tracks_observable:notify({type = "remove", index = 2})
+    ghostGrid.refreshGhostLayer()
+    assert(not ghostCanvas.visible and ghostModules.dialog.vbw.ghosttracks.value == 1)
+    assert(sourceLines.count == 0 and ghostTrack.visible_note_columns_observable.count == 0)
+    assert(ghostSong.tracks_observable.count == 0)
+
+    local replacement = track()
+    replacement.visible_note_columns = 1
+    replacement.column_is_muted = function() return false end
+    replacement.visible_note_columns_observable = observable()
+    ghostSong.tracks[2] = replacement
+    ghostGrid.currentGhostTrack = 2
+    ghostGrid.refreshGhostLayer()
+    assert(ghostCanvas.visible and replacement.visible_note_columns_observable.count == 1)
+    ghostGrid.resetGhostLayer()
 end
 
 renoise = savedRenoise

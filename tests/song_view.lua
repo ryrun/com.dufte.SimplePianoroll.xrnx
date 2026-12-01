@@ -436,6 +436,40 @@ middleClick("up", 81)
 assert(audio[#audio] == "-2:60" and not mouse.songScrubActive() and not scrubCursor.visible)
 assert(modules.dialog.vbw.pianorollColumns.cursor == "pencil")
 
+-- A line change in the source invalidates the alias used by the canvas and the scrub gesture.
 view.reset()
+require("pianoroll.pattern")(modules)
+local aliasTrack, sourceTrack = first:track(1), last:track(1)
+local sourceNote = {note_value = 55, note_string = "G-4", instrument_value = 0,
+    volume_string = "..", panning_string = "..", delay_string = ".."}
+local empty = {note_value = 121, instrument_value = 255,
+    volume_string = "..", panning_string = "..", delay_string = ".."}
+sourceTrack.lines = {{note_column = function() return sourceNote end}}
+for line = 2, first.number_of_lines do
+    sourceTrack.lines[line] = {note_column = function() return empty end}
+end
+aliasTrack.lines, aliasTrack.alias_pattern_index = sourceTrack.lines, 3
+song.selected_sequence_index = 1
+geometry.stepOffset = 0
+view.sync()
+view.refreshPreviews()
+local aliasSlot = view.slots[2]
+assert(view.previewNotes(aliasSlot)[1].note == 55 and last.linesChanged:count() == 1)
+
+sourceNote.note_value = 56
+last.linesChanged:notify({pattern = 3, track = 1, line = 1})
+view.refreshPreviews()
+assert(view.previewNotes(aliasSlot)[1].note == 56)
+middleClick("down", 81)
+assert(song.selected_sequence_index == 2 and audio[#audio] == "+1:56")
+sourceNote.note_value = 57
+last.linesChanged:notify({pattern = 3, track = 1, line = 1})
+middleClick("drag", 82)
+assert(audio[#audio - 1] == "-1:56" and audio[#audio] == "+1:57")
+middleClick("up", 82)
+assert(audio[#audio] == "-1:57")
+
+view.reset()
+assert(last.linesChanged:count() == 0)
 modules.host.phraseContext = {}
 assert(not view.enabled())

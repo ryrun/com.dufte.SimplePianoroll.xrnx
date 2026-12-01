@@ -439,6 +439,40 @@ local function testRedraw()
     song.selected_track_index, patternNotes = 4, {note(24, 2), note(25, 3), note(26, 4), note(27, 5)}
     grid.fillPianoRoll()
     assert(views.currentscale.text == "C# Major" and geometry.noteRowCount() == 71)
+
+    -- Renoise forum #478: a panning R1 must survive decoding and the full grid build.
+    require("pianoroll.pattern")(modules)
+    for _ = 1, 3 do
+        if not geometry.foldedRows() then break end
+        grid.toggleFold()
+        grid.fillPianoRoll(true)
+    end
+    geometry.noteOffset = 48
+    song.selected_track.visible_note_columns = 1
+    song.selected_track.column_is_muted = function() return false end
+    for line = 1, song.selected_pattern.number_of_lines do
+        local column = {note_value = line == 2 and 60 or (line == 4 and 120 or 121),
+            instrument_value = line == 2 and 0 or 255, note_string = "C-4",
+            volume_string = "..", panning_string = line == 2 and "R1" or "..", delay_string = ".."}
+        lines[line] = {note_column = function() return column end}
+    end
+    grid.fillPianoRoll(true)
+    local rawR1
+    for _, data in pairs(grid.noteData) do
+        if data.line == 2 then rawR1 = data end
+    end
+    assert(rawR1 and rawR1.pan == modules.pattern.fromRenoiseHex("R1"))
+    local marker
+    for _, view in ipairs(grid.noteButtons) do
+        local owner, isRetrigger = grid.findNoteByButtonId(view.id)
+        if isRetrigger and owner == rawR1 then marker = view break end
+    end
+    assert(marker and marker.visible)
+    local oldX = marker.origin.x
+    rawR1.line, rawR1.step = 3, 3
+    grid.redrawNotes({rawR1})
+    assert(marker.visible and marker.origin.x > oldX)
+    assert(grid.findNoteByButtonId(marker.id).line == 3)
     table.count = originalCount
 end
 

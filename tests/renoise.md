@@ -19,6 +19,8 @@ sequencer tracks.
   commands, a muted column, and overlapping notes. Scroll or zoom to force a
   full redraw, then drag selected notes to exercise the quick redraw. Check
   labels, clipping, segment positions, and selection highlighting.
+  Enter `R1` in the native Panning column before opening the Piano Roll.
+  Confirm that the editor opens and the Retrigger marker follows the note when dragged.
 - On a 256-line pattern, zoom in several steps and then out as far as
   possible. Check that the start of short and delayed notes aligns with
   the faint line grid and that short notes fit within their line. Switch
@@ -76,8 +78,30 @@ sequencer tracks.
 - Open the histogram from both entry points. For volume, pan, delay, and
   pitch, check preview, Chaos, Reset, Apply, and Undo. Preview and Reset
   leave the underlying pattern alone. Apply writes the displayed changes.
-- Preview notes with mouse and keyboard. Check release, polyphony,
-  playback highlighting, the timeline and ghost tracks. Check step
-  sequencing and MIDI input if a MIDI device is available.
+  With the Piano Roll open, switch pattern and track in Renoise and immediately
+  invoke the Pattern Editor's Histogram menu or shortcut. Check the note count
+  and that Apply modifies only the new native selection.
+- In Song Sequence view, place notes on either side of a boundary between
+  patterns of different lengths. Scrub across it in both directions in Preview
+  mode and with the middle button in Pen mode. The edit pattern should follow
+  the pointer. Scrub over gaps and past the window edge, then re-enter with the
+  button held. Check for silence outside the grid and clean release when
+  letting go outside. Repeat while interrupting the gesture with transport
+  start, a track switch, or window close.
+- Drag the timeline with the left and middle buttons. Check horizontal scrolling,
+  vertical zoom, the zoom cursor and release outside the window. Confirm that a
+  short left click still sets the edit cursor and that Ctrl/Shift loop gestures work.
+  On a trackpad, check two-finger scrolling and the horizontal scroll modifier.
+- Preview notes with mouse and computer keyboard. Check release, polyphony,
+  and playback highlighting. With a MIDI device, preview a chord and advance
+  the edit cursor to enter a step. Release all keys and check that sound and
+  highlighting clear. Repeat in a phrase with a different LPB from the song.
+- On Windows with display scaling above 100%, select a Ghost Track with notes
+  across several octaves. On a Dev build, scroll vertically with the Ghost Track
+  on and compare to scrolling with it off. Check smoothness and confirm vertical
+  scrolling alone produces zero ghost renders after the layer has been built.
+  Delete the last sequencer track while it is displayed as the Ghost Track.
+  Check that its layer disappears, the scripting terminal stays clear, and a
+  new Ghost Track can be selected.
 - To check the development watcher, run `make watch` and save a nested Lua
   file. Verify the corresponding file in the Renoise tool folder was updated.
