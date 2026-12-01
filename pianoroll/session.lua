@@ -32,12 +32,23 @@ return function(modules)
         refreshAfterPreferencesClose = false
     }
 
+    local pausedFollowTransport
+
     --function to pause follow player for editing
-    function module.pauseFollowPlayerWhileEditing()
-        if preferences.pauseFollowPlayerWhileEditing.value then
-            module.wasFollowPlayer = host.song.transport.follow_player
-            host.song.transport.follow_player = false
+    function module.pauseFollowPlayerWhileEditing(force)
+        local transport = host.song.transport
+        if transport.follow_player and (force or preferences.pauseFollowPlayerWhileEditing.value) then
+            pausedFollowTransport = transport
+            module.wasFollowPlayer = true
+            transport.follow_player = false
         end
+    end
+
+    local function restoreFollowPlayer()
+        if not pausedFollowTransport then return end
+        local transport, previous = pausedFollowTransport, module.wasFollowPlayer
+        pausedFollowTransport, module.wasFollowPlayer = nil, nil
+        transport.follow_player = previous
     end
 
     local dragRefreshPending = false
@@ -114,6 +125,7 @@ return function(modules)
     end
 
     local function observeTrack(track)
+        if track.visible_note_columns_observable then observeColumnRefresh(track.visible_note_columns_observable) end
         observeColumnRefresh(track.volume_column_visible_observable)
         observeColumnRefresh(track.panning_column_visible_observable)
         observeColumnRefresh(track.delay_column_visible_observable)
@@ -215,10 +227,7 @@ return function(modules)
         for _, window in pairs({histogram.histogramObj, auxiliaryUi.dialogVars.setScaleObj, auxiliaryUi.dialogVars.penSettingsObj}) do
             if window.visible then window:close() end
         end
-        if module.wasFollowPlayer ~= nil then
-            host.song.transport.follow_player = module.wasFollowPlayer
-            module.wasFollowPlayer = nil
-        end
+        restoreFollowPlayer()
     end
 
     local function detachPhrase()
@@ -312,7 +321,9 @@ return function(modules)
 
     --on each new song, reset piano roll and setup locals
     local function appNewDoc()
+        restoreFollowPlayer()
         detachPattern()
+        if geometry.songView then geometry.songView.reset() end
         grid.resetGhostLayer()
         cancelNoteDrag()
         detachPhrase()
@@ -357,16 +368,30 @@ return function(modules)
             input.clearHeldNotes()
             obsPianoRefresh()
             editor.pasteCursor = {}
-            if dialog.stepSlider then dialog.stepSlider.value = 0 end
+            if dialog.stepSlider and not (geometry.songView and geometry.songView.enabled()) then dialog.stepSlider.value = 0 end
             module.refreshStates.updateGridCanvas = true
             module.refreshStates.refreshPianoRollNeeded = true
             module.refreshStates.refreshTimeline = true
         end)
+        if host.song.selected_sequence_index_observable then
+            host.song.selected_sequence_index_observable:add_notifier(function()
+                if not geometry.songView.enabled() then return end
+                mouse.cancelNoteInteraction()
+                obsPianoRefresh()
+                editor.pasteCursor = {}
+                module.refreshStates.updateGridCanvas = true
+                module.refreshStates.refreshTimeline = true
+            end)
+        end
         observeSelectedPattern()
         host.song.selected_track_observable:add_notifier(function()
             observeTrack(host.song.selected_track)
             if host.isPhraseMode() then return end
             cancelNoteDrag()
+            if geometry.songView and geometry.songView.enabled() then
+                mouse.cancelNoteInteraction()
+                module.refreshStates.updateGridCanvas = true
+            end
             input.clearHeldNotes()
             obsPianoRefresh()
             if not host.canEditNotes() then
@@ -603,17 +628,14 @@ return function(modules)
             end
         else
             cancelNoteDrag()
+            if geometry.songView and geometry.songView.total > 0 then geometry.songView.reset() end
             grid.resetGhostLayer()
             input.clearHeldNotes()
             if host.isPhraseMode() then
                 preview.stopPhraseNotePreviews()
                 preview.stopPhrase()
             end
-            --set follow player back
-            if module.wasFollowPlayer ~= nil then
-                host.song.transport.follow_player = module.wasFollowPlayer
-                module.wasFollowPlayer = nil
-            end
+            restoreFollowPlayer()
             --close editing windows
             if auxiliaryUi.dialogVars.setScaleObj and auxiliaryUi.dialogVars.setScaleObj.visible then
                 auxiliaryUi.dialogVars.setScaleObj:close()
@@ -634,8 +656,12 @@ return function(modules)
         if not host.tool.app_new_document_observable:has_notifier(appNewDoc) then
             host.tool.app_new_document_observable:add_notifier(appNewDoc)
             if host.tool.app_release_document_observable then
+                host.tool.app_release_document_observable:add_notifier(restoreFollowPlayer)
                 host.tool.app_release_document_observable:add_notifier(detachPattern)
                 host.tool.app_release_document_observable:add_notifier(function() grid.resetGhostLayer() end)
+                host.tool.app_release_document_observable:add_notifier(function()
+                    if geometry.songView then geometry.songView.reset() end
+                end)
                 host.tool.app_release_document_observable:add_notifier(mouse.cancelPianoKeys)
                 host.tool.app_release_document_observable:add_notifier(function() input.clearHeldNotes() end)
             end
@@ -734,6 +760,7 @@ return function(modules)
         editor.pasteCursor = {}
         cancelNoteDrag()
         suspendNoteEditing()
+        if geometry.songView then geometry.songView.reset() end
         if dialog.windowObj and dialog.windowObj.visible then dialog.windowObj:close() end
         module.refreshStates.rebuildWindowDialog = true
     end

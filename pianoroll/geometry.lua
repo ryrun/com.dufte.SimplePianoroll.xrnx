@@ -5,6 +5,7 @@ return function(modules)
     local dialog = modules.dialog
 
     module.stepOffset = 0
+    module.songView = require("pianoroll.song_view")(modules)
     local pitchCount = 120
     local foldedPitches, foldedIndices
 

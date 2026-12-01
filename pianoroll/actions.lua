@@ -34,8 +34,7 @@ return function(modules)
                         host.app.window.active_middle_frame = renoise.ApplicationWindow.MIDDLE_FRAME_PATTERN_EDITOR
                         --when current sequnce not the editing one, disable follow player, when playing
                         if host.song.transport.playing and host.song.transport.follow_player and host.song.selected_sequence_index ~= s then
-                            session.wasFollowPlayer = host.song.transport.follow_player
-                            host.song.transport.follow_player = false
+                            session.pauseFollowPlayerWhileEditing(true)
                         end
                         --switch to sequence and track
                         host.song.selected_sequence_index = s

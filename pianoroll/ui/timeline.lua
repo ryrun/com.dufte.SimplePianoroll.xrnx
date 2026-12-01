@@ -55,6 +55,16 @@ return function(modules)
         local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
         local gridStepSizeWScaled = geometry.gridStepSizeW / (gW / geometry.gridWidth)
         local se = dialog.vbw["se"]
+        local songView = geometry.songView
+        if songView and songView.enabled() then
+            local edit = host.song.transport.edit_pos
+            local step = eP - geometry.stepOffset
+            if edit.sequence ~= host.song.selected_sequence_index or step < 1 or step > gW then
+                se.origin = {x = -999, y = se.origin.y}
+                module.lastEditPos = nil
+                return
+            end
+        end
 
         if (module.currentEditPos < pattern_end or module.currentEditPos > pattern_end) and module.currentEditPos ~= eP then
             module.currentEditPos = eP
@@ -89,6 +99,9 @@ return function(modules)
         local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
         local gridStepSizeWScaled = geometry.gridStepSizeW / (gW / geometry.gridWidth)
         local stepsCount = math.min(steps, gW)
+        local songView = geometry.songView
+        local songMode = songView and songView.enabled()
+        if songMode then stepsCount = math.min(gW, songView.total - songView.start) end
         local math_ceil = math.ceil
         --setup timeline
         local timestep = 1
@@ -97,16 +110,24 @@ return function(modules)
         local start_i = 1
         local skipX = geometry.computeAlignedGridSkipX()
         local startOffset = -gridStepSizeWScaled * (geometry.stepOffset % skipX)
+        if songMode then startOffset = 0 end
 
         -- refresh visibility of step indicators
         for i = 1, geometry.gridWidth * math.ceil(defaultPreferences.gridXZoomMax) do
-            if i <= steps then
-                if (i - 1) % skipX == 0 then
+            if i <= (songMode and stepsCount or steps) then
+                local offset, span = i - 1, skipX
+                if songMode then
+                    local position = songView.start + i - 1
+                    local slot = songView.slotAt(position)
+                    offset = position - slot.start
+                    span = math.min(skipX, slot.length - offset)
+                end
+                if offset % skipX == 0 then
                     dialog.vbw["s" .. i].origin = {
                         x = startOffset + ((i - 1) * gridStepSizeWScaled),
                         y = 4
                     }
-                    dialog.vbw["s" .. i].width = math.max(gridStepSizeWScaled * skipX, 6)
+                    dialog.vbw["s" .. i].width = math.max(gridStepSizeWScaled * span, 6)
                     dialog.vbw["s" .. i].visible = true
                 else
                     dialog.vbw["s" .. i].visible = false
@@ -134,14 +155,24 @@ return function(modules)
 
         for i = start_i, stepsCount do
             local line = i + geometry.stepOffset
+            local boundary, sequence
+            if songMode then
+                local position = songView.start + i - 1
+                local slot = songView.slotAt(position)
+                line = position - slot.start + 1
+                boundary = line == 1
+                sequence = slot.index
+            end
             local beat = math_ceil((line - lpb) / lpb) % 4 + 1
             local bar = geometry.calculateBarBeat(line, false, lpb)
 
-            if lastbeat ~= beat then
+            if boundary or lastbeat ~= beat then
                 timeslot = dialog.vbw["timeline" .. timestep]
                 timeslot.origin = { (gridStepSizeWScaled * (i - 1)) - 4, 0 }
                 timeslot.text = ""
-                if line % lpb == 1 then
+                if boundary then
+                    timeslot.text = tostring(sequence)
+                elseif line % lpb == 1 then
                     if beat == 1 or
                         ((beat == 2 or beat == 4) and showOdd) or
                         (beat == 3 and showHalf)
@@ -199,8 +230,17 @@ return function(modules)
             if transport.edit_pos.sequence >= transport.loop_start.sequence and transport.edit_pos.sequence < transport.loop_end.sequence then
                 loop_length = host.song.selected_pattern.number_of_lines + 1 - loop_start
             end
-            -- Adjust the start position based on stepOffset
             local start_pos = loop_start - geometry.stepOffset
+            if songMode then
+                local startSlot = songView.slots[transport.loop_range[1].sequence]
+                local endSlot = songView.slots[transport.loop_range[2].sequence]
+                if startSlot and endSlot then
+                    start_pos = startSlot.start + loop_start - songView.start
+                    loop_length = endSlot.start + loop_end - startSlot.start - loop_start
+                else
+                    loop_length = 0
+                end
+            end
             if start_pos < 1 then
                 loop_length = loop_length + (start_pos - 1)
                 start_pos = 1
@@ -266,9 +306,40 @@ return function(modules)
     end
 
     --refresh playback pos indicator
-    function module.refreshPlaybackPosIndicator()
+    function module.refreshPlaybackPosIndicator(follow)
         if host.isPhraseMode() then
             dialog.vbw.sp.visible = false
+            return
+        end
+        local songView = geometry.songView
+        if songView and songView.enabled() then
+            local transport = host.song.transport
+            local playback = transport.playback_pos
+            local slot = songView.slots[playback.sequence]
+            local sp = dialog.vbw.sp
+            local gW = songView.visibleLines()
+            local step, activeStep
+            if transport.playing and slot then
+                local position = slot.start + playback.line - 1
+                step = position - songView.start + 1
+                if follow ~= false and (step < 1 or step > gW) and preferences.followPlayCursor.value and transport.follow_player then
+                    dialog.setScrollbarValue(math.min(position, math.max(0, songView.total - gW)), dialog.stepSlider)
+                    step = position - songView.start + 1
+                end
+                if slot.index == host.song.selected_sequence_index and step >= 1 and step <= gW then
+                    activeStep = step
+                end
+            end
+            if module.lastStepOn ~= activeStep then
+                if module.lastStepOn then highlightNotesOnStep(module.lastStepOn, false) end
+                module.lastStepOn = activeStep
+                if activeStep then highlightNotesOnStep(activeStep, true) end
+            end
+            local width = geometry.gridStepSizeW * geometry.gridWidth / gW
+            local x = step and step >= 1 and step <= gW and (step - 1) * width + 2 or -999
+            if sp.origin.x ~= x then sp.origin = {x = x, y = sp.origin.y} end
+            local markerWidth = math.max(width - 4, 6)
+            if sp.width ~= markerWidth then sp.width = markerWidth end
             return
         end
         local line = host.song.transport.playback_pos.line
@@ -320,6 +391,12 @@ return function(modules)
     --set playback pos via playback pos indicator
     function module.setPlaybackPos(pos)
         if not host.canEditNotes() then return end
+        local songView = geometry.songView
+        if songView and songView.enabled() then
+            local position = songView.start + pos - 1
+            local slot = songView.slotAt(position)
+            if not slot or songView.activateAt(position) then return end
+        end
         --select all note events which are on specific pos
         if input.modifier.keyControl then
             local newNotes = {}

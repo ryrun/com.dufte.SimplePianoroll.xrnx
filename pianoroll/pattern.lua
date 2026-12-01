@@ -301,12 +301,12 @@ return function(modules)
         return false
     end
 
-    function module.readPatternNotes(song, stepOffset, usedNoteIndices, currentInstrument)
-        local target = host.noteTarget(song)
+    function module.readPatternNotes(song, stepOffset, usedNoteIndices, currentInstrument, target, range)
+        target = target or host.noteTarget(song)
         if not target then return {}, 0, {}, currentInstrument end
         local track = target.columns
         local columns = track.visible_note_columns
-        local steps = target.numberOfLines
+        local steps = range and range.last or target.numberOfLines
         local lineValues = target.sequence.lines
         local newNotes = {}
         local newNotes_length = 0
@@ -348,7 +348,18 @@ return function(modules)
                 }
             end
 
-            for line = 1, steps do
+            local first = range and range.first or 1
+            if first > 1 and not column_is_muted and lineValues[first]:note_column(c).note_value >= 120 then
+                -- A held note can begin before the preview. Stop searching at the most recent note-off.
+                for line = first - 1, 1, -1 do
+                    local pitch = lineValues[line]:note_column(c).note_value
+                    if pitch <= 120 then
+                        if pitch < 120 then first = line end
+                        break
+                    end
+                end
+            end
+            for line = first, steps do
                 local s = line - stepOffset
                 --skip muted columns
                 if not column_is_muted then

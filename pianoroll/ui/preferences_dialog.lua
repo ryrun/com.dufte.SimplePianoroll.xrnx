@@ -37,6 +37,20 @@ return function(modules)
                             },
                             auxiliaryUi.vbp:horizontal_aligner {
                                 mode = "justify",
+                                auxiliaryUi.vbp:text {text = "Pattern view:", width = "50%"},
+                                auxiliaryUi.vbp:popup {
+                                    id = "song_sequence_view",
+                                    items = {"Single Pattern", "Song Sequence"},
+                                    value = preferences.songSequenceView.value and 2 or 1,
+                                    width = "50%",
+                                    notifier = function(value)
+                                        preferences.songSequenceView.value = value == 2
+                                        session.refreshStates.refreshAfterPreferencesClose = true
+                                    end,
+                                },
+                            },
+                            auxiliaryUi.vbp:horizontal_aligner {
+                                mode = "justify",
                                 auxiliaryUi.vbp:text {
                                     text = "Grid size:",
                                 },
@@ -1277,6 +1291,7 @@ return function(modules)
             auxiliaryUi.vbwp.midi.items = newList
             auxiliaryUi.vbwp.midi.value = #newList
         end
+        auxiliaryUi.vbwp.song_sequence_view.value = preferences.songSequenceView.value and 2 or 1
         if not auxiliaryUi.dialogVars.preferencesObj or not auxiliaryUi.dialogVars.preferencesObj.visible then
             auxiliaryUi.dialogVars.preferencesObj = host.app:show_custom_dialog(
                 "Preferences - " .. "Simple Pianoroll v" .. host.manifest:property("Version").value, auxiliaryUi.dialogVars

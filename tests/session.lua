@@ -102,6 +102,19 @@ require("pianoroll.session")(modules)
 modules.session.main_function()
 modules.session.main_function()
 
+song.transport.follow_player = false
+modules.session.pauseFollowPlayerWhileEditing(true)
+assert(modules.session.wasFollowPlayer == nil)
+song.transport.follow_player = true
+modules.session.pauseFollowPlayerWhileEditing(true)
+modules.session.pauseFollowPlayerWhileEditing(true)
+assert(not song.transport.follow_player and modules.session.wasFollowPlayer == true)
+dialog.windowObj.visible = false
+tool.app_idle_observable:notify()
+assert(song.transport.follow_player and modules.session.wasFollowPlayer == nil)
+dialog.windowObj.visible = true
+song.transport.follow_player = nil
+
 local function checkTrack(value)
     for _, property in ipairs(trackProperties) do
         assert(value[property .. "_observable"].count == 1, property)
@@ -664,8 +677,15 @@ song.selected_pattern.number_of_lines = 67
 song.selected_pattern.number_of_lines_observable:notify()
 assert(offB.note_value == 121)
 
+local previousSongTransport = song.transport
+local nextSong = {transport = {follow_player = false}}
+previousSongTransport.follow_player = true
+modules.session.pauseFollowPlayerWhileEditing(true)
+modules.host.song = nextSong
 tool.app_release_document_observable:notify()
 assert(currentLines.count == 0 and song.selected_pattern.number_of_lines_observable.count == 0)
+assert(previousSongTransport.follow_player and not nextSong.transport.follow_player)
+assert(modules.session.wasFollowPlayer == nil)
 
 do
     local function ghostPattern(alias)

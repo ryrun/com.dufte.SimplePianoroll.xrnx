@@ -825,6 +825,7 @@ return function(modules)
         refreshPianoKeys()
         views.pianorollColumns.cursor = "default"
         views.canvas_selection.visible = false
+        dialog.updateSongAppendMarker()
         module.resetGhostLayer()
         views.se.visible = false
         views.sp.visible = false
@@ -837,6 +838,18 @@ return function(modules)
     end
 
     local function fitHorizontalViewport(steps)
+        local songView = geometry.songView
+        if songView and songView.enabled() then
+            songView.sync()
+            local visibleLines = songView.visibleLines()
+            dialog.syncStepScrollbar(songView.scrollbarLength(), visibleLines, songView.start)
+            dialog.updateSongAppendMarker()
+            modules.mouse.updateCursor()
+            songView.refreshPreviews()
+            return visibleLines
+        end
+        if songView and songView.total > 0 then songView.reset() end
+        dialog.updateSongAppendMarker()
         local zoom = math.min(preferences.gridXZoom.value, geometry.maxHorizontalZoom(steps))
         local visibleLines = math.ceil(geometry.gridWidth * zoom)
         local offset = geometry.clamp(geometry.stepOffset, 0, math.max(0, steps - visibleLines))
@@ -977,7 +990,7 @@ return function(modules)
         end
 
         --refresh playback pos indicator
-        if not target.isPhrase then timeline.refreshPlaybackPosIndicator() end
+        if not target.isPhrase then timeline.refreshPlaybackPosIndicator(false) end
 
         --refresh histogram if needed
         session.refreshStates.refreshHistogram = true

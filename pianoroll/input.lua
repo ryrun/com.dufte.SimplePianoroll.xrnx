@@ -669,12 +669,18 @@ return function(modules)
                             end
                             --move
                             if timeline.currentEditPos + steps <= host.song.selected_pattern.number_of_lines then
+                                local songView = geometry.songView
+                                local songMode = songView and songView.enabled()
                                 local npos = renoise.SongPos()
                                 npos.line = timeline.currentEditPos + steps
-                                npos.sequence = host.song.transport.edit_pos.sequence
+                                npos.sequence = songMode and host.song.selected_sequence_index or host.song.transport.edit_pos.sequence
                                 host.song.transport.edit_pos = npos
                                 if npos.line > gW + geometry.stepOffset or npos.line <= geometry.stepOffset then
-                                    if npos.line - gW >= dialog.stepSlider.min then
+                                    if songMode then
+                                        local slot = songView.activeSlot()
+                                        local shift = npos.line > gW + geometry.stepOffset and gW or 1
+                                        dialog.setScrollbarValue(slot.start + npos.line - shift, dialog.stepSlider)
+                                    elseif npos.line - gW >= dialog.stepSlider.min then
                                         dialog.setScrollbarValue(npos.line - gW, dialog.stepSlider)
                                     elseif npos.line <= geometry.stepOffset then
                                         dialog.setScrollbarValue(npos.line - 1, dialog.stepSlider)
@@ -698,8 +704,7 @@ return function(modules)
                 if key.state == "pressed" then
                     if timeline.lastEditPos then
                         if host.song.transport.follow_player then
-                            session.wasFollowPlayer = host.song.transport.follow_player
-                            host.song.transport.follow_player = false
+                            session.pauseFollowPlayerWhileEditing(true)
                         end
                         preview.playPatternFromLine(host.song, host.song.transport.edit_pos.line)
                         keyInfoText = "Start song from cursor position"

@@ -64,11 +64,13 @@ return function(modules)
             --only when not playing or follow player
             if not host.song.transport.playing or not host.song.transport.follow_player then
                 --only when the edit cursor is in the correct pattern
-                if host.song.selected_pattern_index == host.song.sequencer:pattern(host.song.transport.edit_pos.sequence) then
+                local songView = geometry.songView
+                local songMode = songView and songView.enabled()
+                if songMode or host.song.selected_pattern_index == host.song.sequencer:pattern(host.song.transport.edit_pos.sequence) then
                     local npos = renoise.SongPos()
                     timeline.currentEditPos = geometry.clamp(notedata.line, 1, host.noteTarget().numberOfLines)
                     npos.line = timeline.currentEditPos
-                    npos.sequence = host.song.transport.edit_pos.sequence
+                    npos.sequence = songMode and host.song.selected_sequence_index or host.song.transport.edit_pos.sequence
                     host.song.transport.edit_pos = npos
                     --switch to the correct note column
                     if host.song.selected_note_column_index ~= notedata.column then

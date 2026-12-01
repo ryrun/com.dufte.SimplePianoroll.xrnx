@@ -99,6 +99,16 @@ return function(modules)
     --refresh mouse cursor in pianorollColumns
     function module.updateCursor()
         local pianorollColumns = dialog.vbw["pianorollColumns"]
+        local songView = geometry.songView
+        local x = module.xypadpos.songPointerX
+        if x and songView and songView.enabled() then
+            local position = songView.positionAtX(x, pianorollColumns.width)
+            local slot = position and songView.slotAt(position)
+            if not slot or slot.index ~= host.song.selected_sequence_index then
+                pianorollColumns.cursor = "default"
+                return
+            end
+        end
         local setCursor = nil
 
         --cursor per mode
@@ -180,7 +190,7 @@ return function(modules)
         local noteDrawn = {}
 
         --just allow selection, deselect notes, when pos is outside the grid
-        if x + geometry.stepOffset > host.noteTarget().numberOfLines then
+        if x + geometry.stepOffset < 1 or x + geometry.stepOffset > host.noteTarget().numberOfLines then
             outside = true
         end
 
@@ -423,7 +433,30 @@ return function(modules)
     function module.handleTimelineMouse(event)
         if not host.canEditNotes() then return event end
         local transport = host.song.transport
-        local steps = host.noteTarget().numberOfLines
+        local songView = geometry.songView
+        local songMode = songView and songView.enabled()
+        if event.type == "down" then
+            if not songMode or event.button ~= "left" then return event end
+            local position = songView.positionAtX(event.position.x, dialog.vbw.timelinemousecontrol.width)
+            local slot = position and songView.slotAt(position)
+            if slot and not songView.activateAt(position) then
+                if input.modifier.keyControl or input.modifier.keyShift then return event end
+                editor.jumpToNoteInPattern(position - slot.start + 1, true)
+            end
+            return
+        end
+        if songMode and event.type == "double" then
+            local slot = songView.activeSlot()
+            if not slot then return end
+            preferences.gridXZoom.value = geometry.maxHorizontalZoom(slot.length)
+            songView.setStart(slot.start)
+            dialog.syncStepScrollbar(songView.scrollbarLength(), songView.visibleLines(), songView.start)
+            session.refreshStates.refreshPianoRollNeeded = true
+            session.refreshStates.updateGridCanvas = true
+            session.refreshStates.refreshTimeline = true
+            return
+        end
+        local steps = songMode and songView.total or host.noteTarget().numberOfLines
         local dynMaxZoom = geometry.maxHorizontalZoom(steps)
         local amount = 0.05
         local oldgW = math.ceil(preferences.gridXZoom.value * geometry.gridWidth)
@@ -461,7 +494,7 @@ return function(modules)
         end
         local phraseMode = host.isPhraseMode()
         local zoomChanged = preferences.gridXZoom.value ~= previousZoom
-        if phraseMode then
+        if phraseMode or songMode then
             session.refreshStates.refreshAfterPreferencesClose = false
             if zoomChanged then
                 session.refreshStates.refreshPianoRollNeeded = true
@@ -474,16 +507,27 @@ return function(modules)
             local gW = math.ceil(preferences.gridXZoom.value * geometry.gridWidth)
             local mouseRel = event.position.x / dialog.vbw.timelinemousecontrol.width
             local oldHoverDisplayIndex = math.floor(mouseRel * oldgW)
-            local cellIndex = geometry.stepOffset + oldHoverDisplayIndex
+            local cellIndex = (songMode and songView.start or geometry.stepOffset) + oldHoverDisplayIndex
             local newStepOffset = cellIndex - math.floor(mouseRel * gW)
-            dialog.setScrollbarMax(steps, gW, dialog.stepSlider)
-            dialog.setScrollbarValue(newStepOffset, dialog.stepSlider)
+            if songMode then
+                songView.setStart(newStepOffset)
+                dialog.syncStepScrollbar(songView.scrollbarLength(), gW, songView.start)
+            else
+                dialog.setScrollbarMax(steps, gW, dialog.stepSlider)
+                dialog.setScrollbarValue(newStepOffset, dialog.stepSlider)
+            end
         end
     end
 
     --handle scroll wheel value boxes
     function module.handleScrollWheel(event)
         if not host.canEditNotes() then return event end
+        local songView = geometry.songView
+        if songView and songView.enabled() and (event.direction == "left" or event.direction == "right") then
+            local direction = event.direction == "left" and -1 or 1
+            dialog.setScrollbarValue(dialog.stepSlider.value + direction * preferences.scrollWheelSpeed.value, dialog.stepSlider)
+            return
+        end
         local mouseXPosition
         --when a scroll event has occurred on canvas also send x position of the mouse to key handler for zooming
         if #event.hover_views > 0 then
@@ -694,6 +738,45 @@ return function(modules)
     --handle mouse events
     function module.handleMouse(event)
         if not host.canEditNotes() then return event end
+        local songView = geometry.songView
+        local songMode = songView and songView.enabled()
+        if songMode then
+            local state = module.xypadpos
+            if event.type == "exit" then
+                state.songPointerX = nil
+            else
+                state.songPointerX = event.position.x
+            end
+            local width = dialog.vbw.pianorollColumns.width
+            local position = songView.positionAtX(event.position.x, width)
+            if event.type == "double" then
+                if event.button == "left" and songView.appendAt(event.position.x, width) then
+                    module.xypadpos.activatingSongSlot = true
+                    module.xypadpos.songPointerX = event.position.x
+                end
+                return
+            end
+            if state.activatingSongSlot then
+                if event.type == "up" or event.type == "down" then state.activatingSongSlot = nil end
+                if event.type == "up" or event.type == "drag" then return end
+            end
+            local slot = position and songView.slotAt(position)
+            if not slot or slot.index ~= host.song.selected_sequence_index then
+                if event.type == "down" then
+                    if slot and event.button == "left" and songView.activateAt(position) then
+                        module.xypadpos.gestureActive = false
+                    end
+                    module.xypadpos.activatingSongSlot = true
+                    return
+                elseif event.type == "move" or event.type == "enter" then
+                    module.updateCursor()
+                    return
+                end
+            end
+            if event.type == "drag" and not state.gestureActive then return end
+        elseif event.type == "double" then
+            return event
+        end
         if event.type == "down" then
             module.xypadpos.gestureActive = true
             module.xypadpos.duplicateFailed = false
@@ -810,6 +893,13 @@ return function(modules)
         else
             --calculate grid pos
             val_x = (gridWidthScaled / pianorollColumns.width * event.position.x) + 1
+            if songMode and event.type == "drag" then
+                local first = math.max(1, 1 - geometry.stepOffset)
+                local last = math.min(gridWidthScaled + 1, host.noteTarget().numberOfLines + 1 - geometry.stepOffset)
+                if val_x < first or val_x > last then
+                    val_x = geometry.clamp(val_x, first, last)
+                end
+            end
             val_y = geometry.noteRowAtY(event.position.y)
             local inactiveRow = visibleRows < geometry.gridHeight and val_y <= 1
 
@@ -1171,6 +1261,16 @@ return function(modules)
                         pianoGridClick(x, y, true)
                     end
                 end
+            end
+        end
+        if songMode and event.type == "drag" and module.xypadpos.notemode then
+            local nextStart = songView.dragScrollStart(event.position.x, pianorollColumns.width)
+            if nextStart then
+                local delta = nextStart - songView.start
+                dialog.setScrollbarValue(nextStart, dialog.stepSlider)
+                local state = module.xypadpos
+                state.x, state.nx, state.lastx = state.x - delta, state.nx - delta, state.lastx - delta
+                forceFullRefresh = true
             end
         end
         module.updateCursor()

@@ -17,7 +17,8 @@ return function(modules)
     local function collectSegments(patternTrack, track, stepOffset, stepCount, mirror)
         local segments, rows = {}, {}
         local bottom, top
-        if patternTrack.is_empty then return segments end
+        local firstVisibleStep = math.max(0, -stepOffset)
+        if patternTrack.is_empty or firstVisibleStep >= stepCount then return segments end
 
         local function addSegment(pitch, first, last)
             local row = rows[pitch]
@@ -51,8 +52,8 @@ return function(modules)
                     if pitch <= 120 then break end
                 end
 
-                local first = 0
-                for step = 0, stepCount - 1 do
+                local first = firstVisibleStep
+                for step = firstVisibleStep, stepCount - 1 do
                     local pitch = lines[stepOffset + step + 1]:note_column(column).note_value
                     if pitch <= 120 and pitch ~= activePitch then
                         addPitch(activePitch, first, step)

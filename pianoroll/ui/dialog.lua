@@ -80,6 +80,82 @@ return function(modules)
         context.stroke_color = primaryColor
     end
 
+    local function drawSongPreview(context, width, rowHeight, activeRows)
+        local songView = geometry.songView
+        local visible = songView.visibleLines()
+        local active = host.song.selected_sequence_index
+        local originRows = geometry.foldedRows() and 0 or 12 - geometry.noteOffset % 12
+        for _, slot in ipairs(songView.visibleSlots()) do
+            local start = slot.start - songView.start
+            local first, last = math.max(0, start), math.min(visible, start + slot.length)
+            if slot.index ~= active then
+                context.fill_color = {0, 0, 0, 78}
+                context:fill_rect(first * width, 0, (last - first) * width, context.size.height)
+                context.fill_color = {166, 174, 178, 160}
+                for _, note in ipairs(songView.previewNotes(slot)) do
+                    local row = geometry.noteValue2GridRowOffset(note.note)
+                    if row and row <= activeRows then
+                        local left = math.max(first, start + note.line - 1 + (note.dly or 0) / 256)
+                        local right = math.min(last, start + note.line - 1 + note.len + (note.end_dly or 0) / 256)
+                        if left < right then
+                            context:fill_rect(left * width, (originRows + activeRows - row) * rowHeight + 1,
+                                (right - left) * width, rowHeight - 2)
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local function drawPatternBoundaries(context, width, height)
+        local songView = geometry.songView
+        local columns = songView.visibleLines()
+        local base = colors.colorBaseGridColor
+        local separator = colors.shadeColor(base, 0.82)
+        local brightness = 0.2126 * base[1] + 0.7152 * base[2] + 0.0722 * base[3]
+        local darkGrid = brightness < 44
+        local function addBoundary(column)
+            if column > 0 and column < columns then
+                local x = math.floor(column * width + 0.5) - 1
+                context.fill_color = separator
+                context:fill_rect(x, 0, 2, height)
+                if darkGrid then
+                    context.fill_color = {76, 84, 89, 255}
+                    context:fill_rect(x + 1, 0, 1, height)
+                end
+            end
+        end
+        for _, slot in ipairs(songView.visibleSlots()) do
+            addBoundary(slot.start - songView.start)
+        end
+        addBoundary(songView.appendOffset())
+    end
+
+    function module.updateSongAppendMarker()
+        local marker = module.vbw.song_append_marker
+        if not marker then return end
+        local songView = geometry.songView
+        if not songView or not songView.enabled() or not host.canEditNotes() then
+            marker.visible = false
+            return
+        end
+        local gridView = module.vbw.pianorollColumns
+        local left, right = songView.appendBounds(gridView.width)
+        local available = right - left
+        if available < songView.minAppendHitWidth then
+            marker.visible = false
+            return
+        end
+        local width = math.min(marker.height, available)
+        marker.origin = {x = left + math.floor((available - width) / 2),
+            y = math.floor((gridView.height - marker.height) / 2)}
+        if marker.width ~= width then
+            marker.width = width
+            marker:update()
+        end
+        marker.visible = true
+    end
+
     --scrollbar helpers
     function module.setScrollbarValue(val, scrollbar)
         scrollbar.value = geometry.clamp(val, scrollbar.min, scrollbar.max - scrollbar.pagestep)
@@ -97,6 +173,15 @@ return function(modules)
     end
 
     local syncingNoteScrollbar = false
+    local syncingStepScrollbar = false
+
+    function module.syncStepScrollbar(count, page, value)
+        syncingStepScrollbar = true
+        local slider = module.stepSlider
+        if slider.max ~= count or slider.pagestep ~= page then module.setScrollbarMax(count, page, slider) end
+        module.setScrollbarValue(value, slider)
+        syncingStepScrollbar = false
+    end
 
     function module.syncNoteScrollbar()
         local scrollbar = module.noteSlider
@@ -214,7 +299,7 @@ return function(modules)
             module.vb:stack {
                 id = "pianorollColumns",
                 mouse_events = {
-                    "enter", "exit", "move", "drag", "down", "up", "wheel"
+                    "enter", "exit", "move", "drag", "down", "up", "double", "wheel"
                 },
                 mouse_handler = mouse.handleMouse,
                 cursor = "default",
@@ -363,6 +448,11 @@ return function(modules)
                             end
                         end
 
+                        local songMode = geometry.songView and geometry.songView.enabled()
+                        if songMode then
+                            drawSongPreview(context, w, h, geometry.visibleNoteRows())
+                            steps = math.max(0, geometry.songView.total - geometry.songView.start)
+                        end
                         --Darken sections in the grid that cannot be used
                         context.fill_color = { 0, 0, 0, 125 }
                         if steps < gW then
@@ -370,6 +460,18 @@ return function(modules)
                         end
                         if activeRows < gH then
                             context:fill_rect(0, activeRows * h, context.size.width, (gH - activeRows) * h)
+                        end
+                        if songMode then
+                            local left, right = geometry.songView.appendBounds(context.size.width)
+                            if left < right then
+                                context.fill_color = colors.shadeColor(colors.colorBaseGridColor, 0.44)
+                                context:fill_rect(left, 0, right - left, context.size.height)
+                                if right < context.size.width then
+                                    context.fill_color = colors.shadeColor(colors.colorBaseGridColor, 0.64)
+                                    context:fill_rect(right, 0, context.size.width - right, context.size.height)
+                                end
+                            end
+                            drawPatternBoundaries(context, w, activeRows * h)
                         end
                     end
                 },
@@ -383,6 +485,24 @@ return function(modules)
                         grid.recordCanvasRender("ghost")
                         grid.renderGhostLayer(context)
                     end
+                },
+                module.vb:canvas {
+                    id = "song_append_marker",
+                    width = 44,
+                    height = 44,
+                    mode = "transparent",
+                    visible = false,
+                    tooltip = "Double-click to append a pattern",
+                    render = function(context)
+                        local width, height = context.size.width, context.size.height
+                        local arm = math.min(32, width - 4)
+                        local thickness = math.min(4, math.floor(arm / 4))
+                        context.fill_color = {202, 207, 211, 255}
+                        context:fill_rect(math.floor((width - arm) / 2), math.floor((height - thickness) / 2),
+                            arm, thickness)
+                        context:fill_rect(math.floor((width - thickness) / 2), math.floor((height - arm) / 2),
+                            thickness, arm)
+                    end,
                 },
             },
             module.vb:canvas {
@@ -436,9 +556,12 @@ return function(modules)
             background = "plain",
             pagestep = 1,
             notifier = function(number)
+                if syncingStepScrollbar then return end
                 number = math.floor(number)
-                if number ~= geometry.stepOffset then
-                    geometry.stepOffset = number
+                local songView = geometry.songView
+                local songMode = songView and songView.enabled()
+                if number ~= (songMode and songView.start or geometry.stepOffset) then
+                    if songMode then songView.setStart(number) else geometry.stepOffset = number end
                     session.refreshStates.updateGridCanvas = true
                     session.refreshStates.refreshPianoRollNeeded = true
                     session.refreshStates.refreshTimeline = true
@@ -460,7 +583,8 @@ return function(modules)
                 if noteOffset ~= geometry.noteOffset then
                     geometry.noteOffset = noteOffset
                     session.refreshStates.refreshPianoRollNeeded = true
-                    if geometry.foldedRows() then
+                    local songView = geometry.songView
+                    if geometry.foldedRows() or (songView and songView.enabled() and songView.hasVisibleNeighbors()) then
                         session.refreshStates.updateGridCanvas = true
                     end
                 end
@@ -500,7 +624,7 @@ return function(modules)
             height = gridStepSizeH + 2,
             autosize = false,
             mouse_events = {
-                "wheel", "move", "double"
+                "wheel", "move", "double", "down"
             },
             mouse_handler = mouse.handleTimelineMouse,
             module.vb:minislider {
@@ -518,6 +642,13 @@ return function(modules)
                     end
                     local transport = host.song.transport
                     local looppos = math.floor(nScaled + 0.4) + geometry.stepOffset
+                    local editSequence = transport.edit_pos.sequence
+                    local songView = geometry.songView
+                    if songView and songView.enabled() then
+                        if not (input.modifier.keyControl or input.modifier.keyShift)
+                            or looppos < 1 or looppos > host.noteTarget().numberOfLines then return end
+                        editSequence = host.song.selected_sequence_index
+                    end
                     local newloopset = false
                     if input.modifier.keyControl and not input.modifier.keyShift then
                         --first start, set new loop range
@@ -526,15 +657,15 @@ return function(modules)
                         elseif looppos >= mouse.xypadpos.loopslider and looppos <= host.song.selected_pattern.number_of_lines then
                             --set loop range
                             host.song.transport.loop_range = {
-                                renoise.SongPos(transport.edit_pos.sequence, mouse.xypadpos.loopslider),
-                                renoise.SongPos(transport.edit_pos.sequence, looppos + 1)
+                                renoise.SongPos(editSequence, mouse.xypadpos.loopslider),
+                                renoise.SongPos(editSequence, looppos + 1)
                             }
                             newloopset = true
                         elseif looppos < mouse.xypadpos.loopslider then
                             --set loop range
                             host.song.transport.loop_range = {
-                                renoise.SongPos(transport.edit_pos.sequence, looppos),
-                                renoise.SongPos(transport.edit_pos.sequence, mouse.xypadpos.loopslider + 1)
+                                renoise.SongPos(editSequence, looppos),
+                                renoise.SongPos(editSequence, mouse.xypadpos.loopslider + 1)
                             }
                             newloopset = true
                         end
@@ -555,8 +686,8 @@ return function(modules)
                                 local newlooppos = math.min(host.song.selected_pattern.number_of_lines - len + 1,
                                     math.max(looppos - mouse.xypadpos.loopslider, 1))
                                 host.song.transport.loop_range = {
-                                    renoise.SongPos(transport.edit_pos.sequence, newlooppos),
-                                    renoise.SongPos(transport.edit_pos.sequence, newlooppos + len)
+                                    renoise.SongPos(editSequence, newlooppos),
+                                    renoise.SongPos(editSequence, newlooppos + len)
                                 }
                                 newloopset = true
                             end

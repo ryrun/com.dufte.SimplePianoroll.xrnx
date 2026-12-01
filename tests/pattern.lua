@@ -47,9 +47,16 @@ assert(notes[3].column == 2 and notes[3].vel == 435 and notes[3].end_dly == 0x30
 assert(notes[4].line == 4 and notes[4].len == 1 and notes[4].noteoff == false)
 
 local pattern = modules.pattern
+local shifted = pattern.readPatternNotes(song, -8, {})
+assert(shifted[1].step == 9 and shifted[1].line == 1)
+local partial = pattern.readPatternNotes(song, 0, {}, nil, nil, {first = 3, last = 3})
+assert(#partial == 2 and partial[1].line == 3 and partial[1].note == 62)
+assert(partial[2].line == 1 and partial[2].note == 48 and partial[2].end_dly == 0x30)
 function song.selected_pattern_track:line(index)
     return self.lines[index]
 end
+assert(pattern.returnColumnWhenEnoughSpaceForNote(song, 0, 1, 0, 0) == nil)
+assert(pattern.returnColumnWhenEnoughSpaceForNote(song, 4, 2, 0, 0) == nil)
 
 -- Both visible, unmuted columns already contain a note at line 1.
 assert(pattern.returnColumnWhenEnoughSpaceForNote(song, 1, 1, 0, 0) == nil)
