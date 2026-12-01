@@ -12,6 +12,7 @@ return function(modules)
     local dialog = modules.dialog
     local module = modules.grid
     local timeline = modules.timeline
+    local ghostLayer = require("pianoroll.ui.ghost_layer")(modules)
 
     module.noteOnStep = {}
     local playbackEntries = {}
@@ -126,7 +127,8 @@ return function(modules)
             if button.bitmap ~= foldIcons[foldMode] then button.bitmap = foldIcons[foldMode] end
             if button.tooltip ~= foldTooltips[foldMode] then button.tooltip = foldTooltips[foldMode] end
         end
-        local changed = geometry.setFoldClasses(classes, extraPitches)
+        local foldChanged = geometry.setFoldClasses(classes, extraPitches)
+        local changed = foldChanged
         if foldMode ~= "off" and target and pitchToReveal then
             local row = geometry.noteValue2GridRowOffset(pitchToReveal, true)
             if row then
@@ -140,9 +142,7 @@ return function(modules)
         pitchToReveal = nil
         if changed or scaleChanged then
             session.refreshStates.updateGridCanvas = true
-            if target then
-                session.refreshStates.updateGhostTrackCanvas = not target.isPhrase
-            end
+            if foldChanged and target and not target.isPhrase then session.refreshStates.updateGhostTrackCanvas = true end
             if changed then dialog.syncNoteScrollbar() end
         end
         return changed or scaleChanged
@@ -195,11 +195,38 @@ return function(modules)
         end
     end
 
-    local dragMeasurement
+    local dragMeasurement, canvasMeasurement
+
+    local function newCanvasMeasurement()
+        return {background = 0, ghost = 0, selection = 0}
+    end
+
+    local function formatCanvasMeasurement(result)
+        return string.format("%d background renders, %d ghost renders, %d selection renders",
+            result.background, result.ghost, result.selection)
+    end
+
+    function module.recordCanvasRender(layer)
+        if not host.isDevelopmentBuild then return end
+        local counters = dragMeasurement and dragMeasurement.canvas
+        if not counters then
+            canvasMeasurement = canvasMeasurement or newCanvasMeasurement()
+            canvasMeasurement.lastRender = os.clock()
+            counters = canvasMeasurement
+        end
+        counters[layer] = counters[layer] + 1
+    end
+
+    function module.flushCanvasMeasurement(now)
+        if canvasMeasurement and now - canvasMeasurement.lastRender >= 0.25 then
+            print("Simple Pianoroll canvas: " .. formatCanvasMeasurement(canvasMeasurement))
+            canvasMeasurement = nil
+        end
+    end
 
     function module.startDragMeasurement()
         if host.isDevelopmentBuild and not dragMeasurement then
-            dragMeasurement = {quick = 0, full = 0, buttons = 0, retriggers = 0}
+            dragMeasurement = {quick = 0, full = 0, buttons = 0, retriggers = 0, canvas = newCanvasMeasurement()}
         end
     end
 
@@ -212,8 +239,8 @@ return function(modules)
         dragMeasurement = nil
         if result then
             print(string.format(
-                "Simple Pianoroll drag: %d quick redraws, %d full refreshes, %d new note buttons, %d new retrigger segments",
-                result.quick, result.full, result.buttons, result.retriggers
+                "Simple Pianoroll drag: %d quick redraws, %d full refreshes, %d new note buttons, %d new retrigger segments, %s",
+                result.quick, result.full, result.buttons, result.retriggers, formatCanvasMeasurement(result.canvas)
             ))
         end
     end
@@ -662,20 +689,27 @@ return function(modules)
             or ((geometry.noteOffset % 12) - 12) * geometry.gridStepSizeH }
     end
 
+    module.resetGhostLayer = ghostLayer.reset
+    module.renderGhostLayer = ghostLayer.render
+
+    function module.refreshGhostLayer()
+        local trackIndex = not host.phraseContext and module.currentGhostTrack
+        local track
+        if trackIndex and trackIndex ~= host.song.selected_track_index then
+            track = host.song.tracks[trackIndex]
+            if not track or track.type ~= renoise.Track.TRACK_TYPE_SEQUENCER then
+                module.currentGhostTrack = host.song.selected_track_index
+                dialog.vbw.ghosttracks.value = module.currentGhostTrack
+                controls.showStatus("Current selected track cant be a ghost track.")
+                track = nil
+            end
+        end
+        ghostLayer.refresh(trackIndex, track)
+    end
+
     --update canvas, set new offsets
     local function updateCanvas()
-        if session.refreshStates.updateGhostTrackCanvas then
-            if not module.currentGhostTrack or host.song.selected_pattern:track(module.currentGhostTrack).is_empty then
-                dialog.vbw["canvas_ghosttrack"].visible = false
-            else
-                dialog.vbw["canvas_ghosttrack"]:update()
-                if not dialog.vbw["canvas_ghosttrack"].visible then
-                    dialog.vbw["canvas_ghosttrack"].visible = true
-                end
-                session.refreshStates.updateGhostTrackCanvas = false
-            end
-            session.refreshStates.updateGhostTrackCanvas = false
-        end
+        module.refreshGhostLayer()
         if session.refreshStates.updateGridCanvas then
             dialog.vbw["canvas"]:update()
             session.refreshStates.updateGridCanvas = false
@@ -791,7 +825,7 @@ return function(modules)
         refreshPianoKeys()
         views.pianorollColumns.cursor = "default"
         views.canvas_selection.visible = false
-        views.canvas_ghosttrack.visible = false
+        module.resetGhostLayer()
         views.se.visible = false
         views.sp.visible = false
         module.clearNoteButtons()
@@ -844,7 +878,6 @@ return function(modules)
         --set auto ghost track
         if not target.isPhrase and preferences.setLastEditedTrackAsGhost.value and module.lastTrackIndex and module.lastTrackIndex ~= l_song.selected_track_index and module.lastTrackIndex <= host.song.sequencer_track_count then
             l_vbw.ghosttracks.value = module.lastTrackIndex
-            session.refreshStates.updateGhostTrackCanvas = true
         end
 
         --set track index
@@ -941,20 +974,6 @@ return function(modules)
         else
             --just refresh selection also values of controls, when enabled
             selection.updateNoteSelection()
-        end
-
-        --render ghost notes, only when index is not the current track
-        if not target.isPhrase and module.currentGhostTrack and module.currentGhostTrack ~= l_song.selected_track_index then
-            if l_song:track(module.currentGhostTrack).type == renoise.Track.TRACK_TYPE_SEQUENCER then
-                session.refreshStates.updateGhostTrackCanvas = true
-            elseif l_song:track(module.currentGhostTrack).type ~= renoise.Track.TRACK_TYPE_SEQUENCER then
-                module.currentGhostTrack = l_song.selected_track_index
-                dialog.vbw.ghosttracks.value = module.currentGhostTrack
-                dialog.vbw["canvas_ghosttrack"].visible = false
-                controls.showStatus("Current selected track cant be a ghost track.")
-            end
-        else
-            dialog.vbw["canvas_ghosttrack"].visible = false
         end
 
         --refresh playback pos indicator

@@ -227,6 +227,7 @@ return function(modules)
                     height = gridStepSizeH * (gridHeight + 12),
                     mode = "plain", -- we do fill the entire canvas
                     render = function(context)
+                        grid.recordCanvasRender("background")
                         local folded = geometry.foldedRows()
                         local gH = folded and gridHeight or gridHeight + 12
                         local activeRows = folded and geometry.visibleNoteRows() or gH
@@ -375,82 +376,12 @@ return function(modules)
                 module.vb:canvas {
                     id = "canvas_ghosttrack",
                     width = gridStepSizeW * gridWidth,
-                    height = gridStepSizeH * gridHeight,
+                    height = gridStepSizeH,
                     mode = "transparent",
                     visible = false,
                     render = function(context)
-                        local gW = math.ceil(gridWidth * preferences.gridXZoom.value)
-                        local trackIndex = grid.currentGhostTrack
-                        local track = host.song:track(trackIndex)
-                        local columns = track.visible_note_columns
-                        local steps = host.song.selected_pattern.number_of_lines
-                        local stepsCount = math.min(steps, gW)
-                        local lineValues = host.song.selected_pattern:track(trackIndex).lines
-                        local mirrorMode = preferences.mirroringGhostTrack.value
-                        local w = context.size.width / gW
-                        local h = context.size.height / gridHeight
-                        local note, note_column
-                        local function drawGhost(pitch, xStart, xEnd)
-                            local row = geometry.noteValue2GridRowOffset(pitch)
-                            if row then
-                                local y = geometry.noteRowTop(row)
-                                context:move_to(xStart, y)
-                                context:line_to(xEnd, y)
-                                context:line_to(xEnd, y + h)
-                                context:line_to(xStart, y + h)
-                            end
-                        end
-                        -- check if track is empty
-                        if not host.song.selected_pattern:track(trackIndex).is_empty then
-                            -- Set the fill color for the ghost track visualization
-                            context.fill_color = { 255, 255, 255, 100 }
-                            context:begin_path()
-                            for c = 1, columns do
-                                -- Skip muted columns
-                                if track:column_is_muted(c) then
-                                    goto continue
-                                end
-                                local activePitch
-                                -- Search for the first valid note in the offset range
-                                if geometry.stepOffset > 0 then
-                                    for i = geometry.stepOffset, 1, -1 do
-                                        note_column = lineValues[i]:note_column(c)
-                                        note = note_column.note_value
-                                        if note < 120 then
-                                            activePitch = note
-                                            break
-                                        elseif note == 120 then
-                                            break
-                                        end
-                                    end
-                                end
-                                -- Process each step within the allowed step count
-                                for s = 1, stepsCount do
-                                    local lineIndex = s + geometry.stepOffset
-                                    note_column = lineValues[lineIndex]:note_column(c)
-                                    note = note_column.note_value
-                                    if note < 120 then
-                                        activePitch = note
-                                    elseif note == 120 then
-                                        activePitch = nil
-                                    end
-
-                                    if activePitch then
-                                        local x_start, x_end = (s - 1) * w, s * w
-
-                                        if mirrorMode then
-                                            for pitch = activePitch % 12, 119, 12 do
-                                                drawGhost(pitch, x_start, x_end)
-                                            end
-                                        else
-                                            drawGhost(activePitch, x_start, x_end)
-                                        end
-                                    end
-                                end
-                                ::continue::
-                            end
-                            context:fill()
-                        end
+                        grid.recordCanvasRender("ghost")
+                        grid.renderGhostLayer(context)
                     end
                 },
             },
@@ -461,6 +392,7 @@ return function(modules)
                 mode = "transparent", -- we do fill the entire canvas
                 visible = false,
                 render = function(context)
+                    grid.recordCanvasRender("selection")
                     context.stroke_color = colors.colorStepOn
                     context.line_width = mouse.xypadpos.previewmode and 4 or 2
                     context:begin_path()
@@ -530,7 +462,6 @@ return function(modules)
                     session.refreshStates.refreshPianoRollNeeded = true
                     if geometry.foldedRows() then
                         session.refreshStates.updateGridCanvas = true
-                        session.refreshStates.updateGhostTrackCanvas = not host.isPhraseMode()
                     end
                 end
             end,

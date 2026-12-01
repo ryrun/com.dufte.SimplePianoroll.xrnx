@@ -81,6 +81,8 @@ local function testRedraw()
     print = function(report) reports[#reports + 1] = report end
     modules.host.isDevelopmentBuild = true
     grid.startDragMeasurement()
+    grid.recordCanvasRender("background")
+    grid.recordCanvasRender("selection")
     for step = 4, 6 do
         note = selected()
         note.step, note.line, note.column = step, step + 1, 2
@@ -103,6 +105,7 @@ local function testRedraw()
     grid.finishDragMeasurement()
     grid.finishDragMeasurement()
     assert(#reports == 1 and reports[1]:find("3 quick redraws, 0 full refreshes, 0 new note buttons, 0 new retrigger segments", 1, true))
+    assert(reports[1]:find("1 background renders, 0 ghost renders, 1 selection renders", 1, true))
     assert(grid.findNoteAt(1, 13, 1) == nil)
     assert(button.origin.x > oldX and button.size.width > oldWidth)
     assert(retrigger.origin.x > button.origin.x)
@@ -236,6 +239,16 @@ local function testRedraw()
     end
     print = originalPrint
     assert(#reports == 2)
+    modules.host.isDevelopmentBuild = true
+    print = function(report) reports[#reports + 1] = report end
+    grid.recordCanvasRender("ghost")
+    grid.recordCanvasRender("ghost")
+    grid.flushCanvasMeasurement(os.clock())
+    assert(#reports == 2)
+    grid.flushCanvasMeasurement(os.clock() + 1)
+    assert(#reports == 3 and reports[3]:find("0 background renders, 2 ghost renders, 0 selection renders", 1, true))
+    print = originalPrint
+    modules.host.isDevelopmentBuild = false
 
     -- Fold from the entire target, including notes beyond the horizontal viewport.
     geometry.noteValue2GridRowOffset = normalRowForNote

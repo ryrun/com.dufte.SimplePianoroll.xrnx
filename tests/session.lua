@@ -74,7 +74,8 @@ local dialog = {restoreFocus = function() end}
 dialog.windowObj = {visible = true, close = function() end}
 local modules = {
     session = {}, host = {}, dialog = dialog, editor = {}, controls = {},
-    grid = {cancelDragMeasurement = function() end}, preview = {}, timeline = {}, selection = {resetPatternSnapshot = function() end}, geometry = {},
+    grid = {cancelDragMeasurement = function() end, resetGhostLayer = function() end},
+    preview = {}, timeline = {}, selection = {resetPatternSnapshot = function() end}, geometry = {},
     actions = {}, input = {clearHeldNotes = function() end}, mouse = {cancelPianoKeys = function() end},
     histogram = {}, toolbar = {}, toolPanel = {}, pattern = {},
     auxiliaryUi = {dialogVars = {}}, colors = {colorDefault = {}, colorStepOn = {}},
@@ -142,6 +143,16 @@ assert(modules.session.takePatternLineChanges()[8])
 assert(next(modules.session.takePatternLineChanges()) == nil)
 lines:notify({pattern = 2, track = 1, line = 8})
 assert(next(modules.session.takePatternLineChanges()) == nil)
+
+modules.grid.currentGhostTrack = 2
+refresh.updateGhostTrackCanvas, refresh.refreshPianoRollNeeded, refresh.blockLineModifier = false, false, true
+lines:notify({pattern = 1, track = 1, line = 9})
+assert(not refresh.updateGhostTrackCanvas)
+lines:notify({pattern = 1, track = 2, line = 9})
+assert(refresh.updateGhostTrackCanvas and not refresh.refreshPianoRollNeeded)
+refresh.updateGhostTrackCanvas, refresh.blockLineModifier = false, false
+modules.grid.currentGhostTrack = nil
+modules.session.takePatternLineChanges()
 
 
 -- Exercise the locked window through the same track observer and idle callback.
@@ -655,5 +666,128 @@ assert(offB.note_value == 121)
 
 tool.app_release_document_observable:notify()
 assert(currentLines.count == 0 and song.selected_pattern.number_of_lines_observable.count == 0)
+
+do
+    local function ghostPattern(alias)
+        local column = {alias_pattern_index = alias, alias_pattern_index_observable = observable(), is_empty = false}
+        local changed = observable()
+        return {
+            number_of_lines = 64,
+            number_of_lines_observable = observable(),
+            track = function(_, index) assert(index == 2) return column end,
+            add_line_notifier = function(_, callback) changed:add_notifier(callback) end,
+            remove_line_notifier = function(_, callback) changed:remove_notifier(callback) end,
+        }, column, changed
+    end
+    local selected, selectedColumn = ghostPattern(2)
+    local noteValues = {[1] = 8, [4] = 120, [8] = 18, [16] = 42}
+    selectedColumn.lines = {}
+    for line = 1, 64 do
+        local lineNumber = line
+        selectedColumn.lines[line] = {note_column = function() return {note_value = noteValues[lineNumber] or 121} end}
+    end
+    local source, _, sourceLines = ghostPattern(0)
+    local ghostTrack = track()
+    ghostTrack.visible_note_columns = 1
+    ghostTrack.column_is_muted = function() return false end
+    ghostTrack.visible_note_columns_observable = observable()
+    local ghostSong = {
+        selected_pattern_index = 1, selected_track_index = 1, selected_pattern = selected,
+        patterns = {selected, source}, tracks = {[2] = ghostTrack},
+        patterns_observable = observable(), tracks_observable = observable(),
+    }
+    local redraws = 0
+    local function canvas()
+        return {visible = false, update = function() redraws = redraws + 1 end}
+    end
+    local ghostModules = {
+        host = {song = ghostSong}, dialog = {vbw = {canvas_ghosttrack = canvas()}},
+        geometry = {noteOffset = 0, gridWidth = 12, gridHeight = 12, gridStepSizeH = 10},
+        settings = {preferences = {gridXZoom = {value = 1}, mirroringGhostTrack = {value = false}}},
+        session = {refreshStates = {}},
+    }
+    require("pianoroll.geometry")(ghostModules)
+    local layer = require("pianoroll.ui.ghost_layer")(ghostModules)
+    local function refreshGhost()
+        layer.refresh(2, ghostTrack)
+    end
+    local function drawnSegments()
+        local starts = {}
+        layer.render({
+            size = {width = 120},
+            begin_path = function() end,
+            move_to = function(_, x, y) starts[#starts + 1] = {x = x, y = y} end,
+            line_to = function() end,
+            fill = function() end,
+        })
+        return starts
+    end
+    refreshGhost()
+    refreshGhost() -- The normal grid refresh calls this again when an active note changes.
+    assert(redraws == 1 and sourceLines.count == 1)
+    sourceLines:notify({track = 1})
+    refreshGhost()
+    assert(redraws == 1)
+    sourceLines:notify({track = 2})
+    refreshGhost()
+    ghostTrack:column_is_muted_observable(1):notify()
+    refreshGhost()
+    ghostTrack.visible_note_columns_observable:notify()
+    refreshGhost()
+    assert(redraws == 4)
+
+    ghostModules.geometry.noteOffset = 1
+    refreshGhost()
+    local ghostCanvas = ghostModules.dialog.vbw.canvas_ghosttrack
+    assert(redraws == 4 and ghostCanvas.height == 110 and ghostCanvas.origin.y == -60)
+    local segments = drawnSegments()
+    assert(#segments == 2 and segments[1].y == 100 and segments[2].x == 70 and segments[2].y == 0)
+    ghostModules.geometry.noteOffset = 30
+    refreshGhost()
+    assert(redraws == 4 and not ghostCanvas.visible)
+    ghostModules.geometry.noteOffset = 7
+    refreshGhost()
+    assert(redraws == 4 and ghostCanvas.origin.y == 0 and ghostCanvas.visible)
+    ghostModules.geometry.noteOffset = 6
+    refreshGhost()
+    assert(redraws == 4 and ghostCanvas.origin.y == -10)
+
+    ghostModules.geometry.stepOffset = 12
+    refreshGhost()
+    ghostModules.settings.preferences.gridXZoom.value = 2
+    refreshGhost()
+    ghostModules.settings.preferences.mirroringGhostTrack.value = true
+    refreshGhost()
+    ghostModules.session.refreshStates.updateGhostTrackCanvas = true -- Fold mapping at the same offset.
+    refreshGhost()
+    ghostModules.dialog.vbw.canvas_ghosttrack = canvas()
+    refreshGhost()
+    assert(redraws == 9 and ghostModules.dialog.vbw.canvas_ghosttrack.visible)
+
+    local ghostGeometry = ghostModules.geometry
+    assert(ghostGeometry.setFoldClasses({[0] = true, [4] = true}, {[42] = true}))
+    ghostModules.session.refreshStates.updateGhostTrackCanvas = true
+    ghostGeometry.noteOffset = 2
+    refreshGhost()
+    ghostCanvas = ghostModules.dialog.vbw.canvas_ghosttrack
+    assert(redraws == 10 and ghostCanvas.height == 10 and ghostCanvas.origin.y == 50)
+    segments = drawnSegments()
+    assert(#segments == 2 and segments[1].x == 0 and segments[2].x == 15)
+    assert(segments[1].y == 0 and segments[2].y == 0)
+    ghostGeometry.noteOffset = 3
+    refreshGhost()
+    assert(redraws == 10 and ghostCanvas.origin.y == 60)
+
+    selectedColumn.is_empty = true
+    sourceLines:notify({track = 2})
+    refreshGhost()
+    assert(redraws == 10 and not ghostModules.dialog.vbw.canvas_ghosttrack.visible)
+    selectedColumn.alias_pattern_index = 0
+    selectedColumn.alias_pattern_index_observable:notify()
+    refreshGhost()
+    assert(sourceLines.count == 0)
+    layer.reset()
+    assert(ghostTrack.visible_note_columns_observable.count == 0)
+end
 
 renoise = savedRenoise

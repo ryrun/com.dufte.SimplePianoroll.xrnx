@@ -137,8 +137,12 @@ return function(modules)
     --will be called when something in the pattern will be changed
     local function lineNotifier(pos)
         if host.isPhraseMode() then return end
-        if pos.pattern == host.song.selected_pattern_index and pos.track == host.song.selected_track_index then
-            dirtyPatternLines[pos.line] = true
+        if pos.pattern == host.song.selected_pattern_index then
+            if pos.track == host.song.selected_track_index then
+                dirtyPatternLines[pos.line] = true
+            elseif pos.track == grid.currentGhostTrack then
+                module.refreshStates.updateGhostTrackCanvas = true
+            end
         end
         --when global flag is set, then piano roll refresh on specific events will be blocked
         if not module.refreshStates.blockLineModifier then
@@ -162,6 +166,7 @@ return function(modules)
         end
         module.refreshStates.refreshTimeline = true
         module.refreshStates.updateGridCanvas = true
+        module.refreshStates.updateGhostTrackCanvas = true
         obsPianoRefresh()
     end
 
@@ -197,7 +202,7 @@ return function(modules)
         module.refreshStates.blockLineModifier = false
         module.refreshStates.refreshHistogram = false
         module.refreshStates.refreshChordDetection = false
-        module.refreshStates.updateGhostTrackCanvas = false
+        grid.resetGhostLayer()
         mouse.cancelNoteInteraction()
         input.clearHeldNotes()
         preview.stopPreviewNotes(host.song)
@@ -308,6 +313,7 @@ return function(modules)
     --on each new song, reset piano roll and setup locals
     local function appNewDoc()
         detachPattern()
+        grid.resetGhostLayer()
         cancelNoteDrag()
         detachPhrase()
         if host.isPhraseMode() then preview.clearPhrasePlayback() end
@@ -434,6 +440,7 @@ return function(modules)
 
     --app idle
     local function appIdleEvent()
+        if host.isDevelopmentBuild then grid.flushCanvasMeasurement(os.clock()) end
         --only process when window is created and visible
         if dialog.windowObj and dialog.windowObj.visible then
             if host.isPhraseMode() then
@@ -544,6 +551,8 @@ return function(modules)
             --refresh pianoroll, when needed
             if module.refreshStates.refreshPianoRollNeeded then
                 grid.fillPianoRoll()
+            elseif module.refreshStates.updateGhostTrackCanvas then
+                grid.refreshGhostLayer()
             end
             --refresh timeline, when needed
             if module.refreshStates.refreshTimeline then
@@ -594,6 +603,7 @@ return function(modules)
             end
         else
             cancelNoteDrag()
+            grid.resetGhostLayer()
             input.clearHeldNotes()
             if host.isPhraseMode() then
                 preview.stopPhraseNotePreviews()
@@ -625,6 +635,7 @@ return function(modules)
             host.tool.app_new_document_observable:add_notifier(appNewDoc)
             if host.tool.app_release_document_observable then
                 host.tool.app_release_document_observable:add_notifier(detachPattern)
+                host.tool.app_release_document_observable:add_notifier(function() grid.resetGhostLayer() end)
                 host.tool.app_release_document_observable:add_notifier(mouse.cancelPianoKeys)
                 host.tool.app_release_document_observable:add_notifier(function() input.clearHeldNotes() end)
             end
