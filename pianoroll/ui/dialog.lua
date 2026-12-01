@@ -128,32 +128,6 @@ return function(modules)
         for _, slot in ipairs(songView.visibleSlots()) do
             addBoundary(slot.start - songView.start)
         end
-        addBoundary(songView.appendOffset())
-    end
-
-    function module.updateSongAppendMarker()
-        local marker = module.vbw.song_append_marker
-        if not marker then return end
-        local songView = geometry.songView
-        if not songView or not songView.enabled() or not host.canEditNotes() then
-            marker.visible = false
-            return
-        end
-        local gridView = module.vbw.pianorollColumns
-        local left, right = songView.appendBounds(gridView.width)
-        local available = right - left
-        if available < songView.minAppendHitWidth then
-            marker.visible = false
-            return
-        end
-        local width = math.min(marker.height, available)
-        marker.origin = {x = left + math.floor((available - width) / 2),
-            y = math.floor((gridView.height - marker.height) / 2)}
-        if marker.width ~= width then
-            marker.width = width
-            marker:update()
-        end
-        marker.visible = true
     end
 
     --scrollbar helpers
@@ -541,11 +515,6 @@ return function(modules)
                             context:fill_rect(0, activeRows * h, context.size.width, (gH - activeRows) * h)
                         end
                         if songMode then
-                            local left, right = geometry.songView.appendBounds(context.size.width)
-                            if left < right then
-                                context.fill_color = colors.shadeColor(colors.colorBaseGridColor, 0.44)
-                                context:fill_rect(left, 0, context.size.width - left, context.size.height)
-                            end
                             drawPatternBoundaries(context, w, activeRows * h)
                         end
                     end
@@ -560,24 +529,6 @@ return function(modules)
                         grid.recordCanvasRender("ghost")
                         grid.renderGhostLayer(context)
                     end
-                },
-                module.vb:canvas {
-                    id = "song_append_marker",
-                    width = 44,
-                    height = 44,
-                    mode = "transparent",
-                    visible = false,
-                    tooltip = "Double-click to append a pattern",
-                    render = function(context)
-                        local width, height = context.size.width, context.size.height
-                        local arm = math.min(32, width - 4)
-                        local thickness = math.min(4, math.floor(arm / 4))
-                        context.fill_color = {202, 207, 211, 255}
-                        context:fill_rect(math.floor((width - arm) / 2), math.floor((height - thickness) / 2),
-                            arm, thickness)
-                        context:fill_rect(math.floor((width - thickness) / 2), math.floor((height - arm) / 2),
-                            thickness, arm)
-                    end,
                 },
             },
             module.vb:canvas {

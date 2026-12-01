@@ -470,7 +470,7 @@ return function(modules)
         preferences.gridXZoom.value = zoom
         if drag.songMode then
             songView.setStart(offset)
-            steps, offset = songView.scrollbarLength(), songView.start
+            offset = songView.start
         else
             offset = geometry.clamp(offset, 0, math.max(0, steps - page))
             geometry.stepOffset = offset
@@ -558,7 +558,7 @@ return function(modules)
             if not slot then return end
             preferences.gridXZoom.value = geometry.maxHorizontalZoom(slot.length)
             songView.setStart(slot.start)
-            dialog.syncStepScrollbar(songView.scrollbarLength(), songView.visibleLines(), songView.start)
+            dialog.syncStepScrollbar(songView.total, songView.visibleLines(), songView.start)
             session.refreshStates.refreshPianoRollNeeded = true
             session.refreshStates.updateGridCanvas = true
             session.refreshStates.refreshTimeline = true
@@ -619,7 +619,7 @@ return function(modules)
             local newStepOffset = cellIndex - math.floor(mouseRel * gW)
             if songMode then
                 songView.setStart(newStepOffset)
-                dialog.syncStepScrollbar(songView.scrollbarLength(), gW, songView.start)
+                dialog.syncStepScrollbar(songView.total, gW, songView.start)
             else
                 dialog.setScrollbarMax(steps, gW, dialog.stepSlider)
                 dialog.setScrollbarValue(newStepOffset, dialog.stepSlider)
@@ -857,13 +857,7 @@ return function(modules)
             end
             local width = dialog.vbw.pianorollColumns.width
             local position = songView.positionAtX(event.position.x, width)
-            if event.type == "double" then
-                if event.button == "left" and songView.appendAt(event.position.x, width) then
-                    module.xypadpos.activatingSongSlot = true
-                    module.xypadpos.songPointerX = event.position.x
-                end
-                return
-            end
+            if event.type == "double" then return end
             if state.activatingSongSlot then
                 if event.type == "up" or event.type == "down" then state.activatingSongSlot = nil end
                 if event.type == "up" or event.type == "drag" then return end

@@ -1,8 +1,7 @@
 return function(modules)
     local host, geometry, settings = modules.host, modules.geometry, modules.settings
     local prefs = settings.preferences
-    local appendWidth = 64
-    local view = {start = 0, total = 0, slots = {}, minAppendHitWidth = 12}
+    local view = {start = 0, total = 0, slots = {}}
     local song, active, layoutDirty
     local layoutObservers, previews = {}, {}
 
@@ -75,22 +74,8 @@ return function(modules)
         return math.ceil(geometry.gridWidth * prefs.gridXZoom.value)
     end
 
-    function view.scrollbarLength()
-        local gridWidth = geometry.gridWidth * geometry.gridStepSizeW
-        return view.total + math.ceil(appendWidth * view.visibleLines() / gridWidth)
-    end
-
-    function view.appendOffset()
-        return view.total - view.start
-    end
-
-    function view.appendBounds(width)
-        local left = math.ceil(view.appendOffset() * width / view.visibleLines())
-        return left, math.min(width, left + appendWidth)
-    end
-
     function view.setStart(start)
-        local lastStart = math.max(0, view.scrollbarLength() - view.visibleLines())
+        local lastStart = math.max(0, view.total - view.visibleLines())
         view.start = geometry.clamp(math.floor(start), 0, lastStart)
         local slot = view.activeSlot()
         if slot then geometry.stepOffset = view.start - slot.start end
@@ -141,23 +126,6 @@ return function(modules)
         host.song.selected_sequence_index = slot.index
         view.sync()
         modules.editor.jumpToNoteInPattern(position - slot.start + 1, true)
-        requestRefresh()
-        return true
-    end
-
-    function view.appendAt(x, width)
-        local left, right = view.appendBounds(width)
-        if right - left < view.minAppendHitWidth or x < left or x >= right then return false end
-        local sequencer = host.song.sequencer
-        local index = #sequencer.pattern_sequence + 1
-        if host.song.transport.playing then modules.session.pauseFollowPlayerWhileEditing(true) end
-        modules.editor.setUndoDescription("Append pattern")
-        sequencer:insert_new_pattern_at(index)
-        layoutDirty = true
-        host.song.selected_sequence_index = index
-        view.sync()
-        view.setStart(math.min(view.activeSlot().start, math.max(0, view.total - view.visibleLines())))
-        modules.editor.jumpToNoteInPattern(1, true)
         requestRefresh()
         return true
     end

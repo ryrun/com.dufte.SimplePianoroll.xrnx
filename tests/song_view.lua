@@ -49,14 +49,12 @@ local modules = {
             song.transport.follow_player = false
         end
     end},
-    editor = {jumpToNoteInPattern = function(line) editLine = line end,
-        setUndoDescription = function(description) assert(description == "Append pattern") end},
+    editor = {jumpToNoteInPattern = function(line) editLine = line end},
     settings = {defaultPreferences = {gridXZoomMax = 4, gridXZoomMin = 0.05, sliderResolution = 1024},
         preferences = {songSequenceView = {value = true}, gridWidth = {value = 16}, gridXZoom = {value = 1},
         followPlayCursor = {value = true}, scrollWheelSpeed = {value = 2}}},
     dialog = {vbw = {pianorollColumns = {width = 160, height = 120}, sp = {origin = {x = 0, y = 0}},
-        canvas = {width = 160}, timelinemousecontrol = {width = 160, cursor = "default"},
-        song_append_marker = {width = 44, height = 44, update = function() end}}},
+        canvas = {width = 160}, timelinemousecontrol = {width = 160, cursor = "default"}}},
     pattern = {readPatternNotes = function(_, offset, _, _, target, range)
         assert(offset == 0 and range.first <= range.last)
         reads[#reads + 1] = {target = target, first = range.first, last = range.last}
@@ -75,7 +73,7 @@ modules.dialog.setScrollbarValue = function(value, slider)
 end
 modules.dialog.syncStepScrollbar = function(count, page, value)
     if view.enabled() then
-        assert(count == view.scrollbarLength() and page == view.visibleLines() and value == view.start)
+        assert(count == view.total and page == view.visibleLines() and value == view.start)
     else
         assert(count == modules.host.noteTarget().numberOfLines and value == geometry.stepOffset)
     end
@@ -129,10 +127,6 @@ assert(view.start == 40 and geometry.stepOffset == 0)
 assert(not view.hasVisibleNeighbors())
 assert(view.dragScrollStart(160, 160) == 41)
 view.setStart(999)
-assert(view.start == 85 and view.scrollbarLength() == 117)
-local appendStart, appendEnd = view.appendBounds(160)
-assert(appendEnd - appendStart == 64)
-view.setStart(72)
 assert(view.start == 72 and view.dragScrollStart(160, 160) == nil)
 assert(view.dragScrollStart(-1, 160) == 71)
 first.number_of_lines = 20
@@ -157,57 +151,23 @@ modules.mouse.handleTimelineMouse({type = "drag", button = "left", position = {x
 modules.mouse.handleTimelineMouse({type = "up", button = "left", position = {x = 31, y = 10}})
 assert(selectedBeforePause == 4 and song.selected_sequence_index == 3 and not song.transport.follow_player)
 assert(song.transport.playback_pos == playbackPos and song.transport.playing and editLine == 3)
-view.setStart(80)
-local marker = modules.dialog.vbw.song_append_marker
-modules.dialog.updateSongAppendMarker()
-assert(not marker.visible)
-view.setStart(81)
-modules.dialog.updateSongAppendMarker()
-assert(not marker.visible)
-click("double", 158)
-assert(#song.sequencer.pattern_sequence == 4)
-view.setStart(83)
-modules.dialog.updateSongAppendMarker()
-assert(marker.visible and marker.origin.x == 145 and marker.width == 15 and marker.origin.y == 38)
-click("move", 150)
-assert(modules.dialog.vbw.pianorollColumns.cursor == "default")
-click("down", 150)
-click("up", 150)
-assert(#song.sequencer.pattern_sequence == 4)
-
-view.setStart(112)
-modules.dialog.updateSongAppendMarker()
-assert(view.start == 93 and marker.visible and marker.origin.x == 105 and marker.width == 44 and marker.origin.y == 38)
-local _, stripEnd = view.appendBounds(160)
-assert(stripEnd == 159)
-click("double", 94)
-click("double", stripEnd)
-assert(#song.sequencer.pattern_sequence == 4)
-song.transport.follow_player = true
-function song.sequencer:insert_new_pattern_at(index)
-    assert(index == 5)
-    assert(not song.transport.follow_player and song.selected_sequence_index == 3)
-    assert(song.transport.playing and song.transport.playback_pos == playbackPos)
-    song.patterns[4] = pattern(24)
-    self.pattern_sequence[index] = 4
-    self.pattern_sequence_observable:notify()
-end
-click("double", 145)
-click("up", 145)
-assert(#song.sequencer.pattern_sequence == 5 and song.selected_sequence_index == 5)
-assert(view.total == 136 and view.start == 104 and editLine == 1)
-assert(view.activeSlot().length == 24)
-click("double", 145)
-assert(#song.sequencer.pattern_sequence == 5)
-
-for _, zoom in ipairs({0.05, 4}) do
+for _, zoom in ipairs({0.05, 2, 4}) do
     modules.settings.preferences.gridXZoom.value = zoom
     view.setStart(999)
-    local left, right = view.appendBounds(160)
-    assert(right - left == 64)
-    modules.dialog.updateSongAppendMarker()
-    assert(marker.visible and marker.origin.x >= left and marker.origin.x + marker.width <= right)
+    assert(view.start + view.visibleLines() == view.total)
+    assert(view.positionAtX(159, 160) == view.total - 1)
+    click("double", 159)
+    assert(#song.sequencer.pattern_sequence == 4 and song.selected_sequence_index == 3)
+    assert(song.transport.playing and song.transport.playback_pos == playbackPos and editLine == 3)
 end
+
+song.patterns[4] = pattern(24)
+song.sequencer.pattern_sequence[5] = 4
+song.sequencer.pattern_sequence_observable:notify()
+view.sync()
+assert(view.total == 136 and view.slotAt(112).index == 5)
+view.setStart(999)
+assert(view.start == 72 and view.start + view.visibleLines() == view.total)
 
 local function fitActivePattern()
     modules.mouse.handleTimelineMouse({type = "double", button = "left", position = {x = 100}})
@@ -231,7 +191,7 @@ song.patterns[4].number_of_lines_observable:notify()
 song.selected_sequence_index = 5
 view.sync()
 fitActivePattern()
-assert(view.activeSlot().start == 144 and view.start == 143 and view.visibleLines() == 16)
+assert(view.activeSlot().start == 144 and view.start == 136 and view.visibleLines() == 16)
 
 local function timelineEvent(kind, button, x, y)
     modules.mouse.handleTimelineMouse({type = kind, button = button, position = {x = x, y = y}})
@@ -328,6 +288,21 @@ timelineEvent("drag", "left", 40, 10)
 assert(geometry.stepOffset == 16 and ruler.cursor == "zoom")
 timelineEvent("up", "left", 40, 10)
 assert(editLine == 16 and ruler.cursor == "default")
+
+modules.settings.preferences.songSequenceView.value = true
+modules.settings.preferences.gridXZoom.value = 4
+song.sequencer.pattern_sequence = {2}
+song.selected_sequence_index = 1
+song.sequencer.pattern_sequence_observable:notify()
+view.sync()
+view.setStart(999)
+assert(view.total == 8 and view.start == 0)
+click("move", 159)
+assert(modules.dialog.vbw.pianorollColumns.cursor == "default")
+click("down", 159)
+click("up", 159)
+click("double", 159)
+assert(#song.sequencer.pattern_sequence == 1 and editLine == 16)
 
 view.reset()
 assert(first.number_of_lines_observable:count() == 0 and first.linesChanged:count() == 0)

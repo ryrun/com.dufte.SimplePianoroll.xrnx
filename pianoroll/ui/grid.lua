@@ -825,7 +825,6 @@ return function(modules)
         refreshPianoKeys()
         views.pianorollColumns.cursor = "default"
         views.canvas_selection.visible = false
-        dialog.updateSongAppendMarker()
         module.resetGhostLayer()
         views.se.visible = false
         views.sp.visible = false
@@ -842,14 +841,12 @@ return function(modules)
         if songView and songView.enabled() then
             songView.sync()
             local visibleLines = songView.visibleLines()
-            dialog.syncStepScrollbar(songView.scrollbarLength(), visibleLines, songView.start)
-            dialog.updateSongAppendMarker()
+            dialog.syncStepScrollbar(songView.total, visibleLines, songView.start)
             modules.mouse.updateCursor()
             songView.refreshPreviews()
             return visibleLines
         end
         if songView and songView.total > 0 then songView.reset() end
-        dialog.updateSongAppendMarker()
         local zoom = math.min(preferences.gridXZoom.value, geometry.maxHorizontalZoom(steps))
         local visibleLines = math.ceil(geometry.gridWidth * zoom)
         local offset = geometry.clamp(geometry.stepOffset, 0, math.max(0, steps - visibleLines))
