@@ -35,7 +35,11 @@ local reads = {}
 local editLine
 local selectedBeforePause
 local modules = {
-    host = {song = song, canEditNotes = function() return true end, isPhraseMode = function() return false end},
+    host = {song = song, canEditNotes = function() return true end, isPhraseMode = function() return false end,
+        noteTarget = function()
+            local pattern = song.patterns[song.sequencer.pattern_sequence[song.selected_sequence_index]]
+            return {numberOfLines = pattern.number_of_lines, lpb = 4}
+        end},
     geometry = {gridWidth = 16, gridStepSizeW = 10},
     input = {modifier = {}}, mouse = {}, timeline = {}, grid = {noteOnStep = {}},
     session = {refreshStates = {}, pauseFollowPlayerWhileEditing = function(force)
@@ -47,11 +51,11 @@ local modules = {
     end},
     editor = {jumpToNoteInPattern = function(line) editLine = line end,
         setUndoDescription = function(description) assert(description == "Append pattern") end},
-    settings = {defaultPreferences = {gridXZoomMax = 4, gridXZoomMin = 0.05},
-        preferences = {songSequenceView = {value = true}, gridXZoom = {value = 1},
+    settings = {defaultPreferences = {gridXZoomMax = 4, gridXZoomMin = 0.05, sliderResolution = 1024},
+        preferences = {songSequenceView = {value = true}, gridWidth = {value = 16}, gridXZoom = {value = 1},
         followPlayCursor = {value = true}, scrollWheelSpeed = {value = 2}}},
     dialog = {vbw = {pianorollColumns = {width = 160, height = 120}, sp = {origin = {x = 0, y = 0}},
-        timelinemousecontrol = {width = 160},
+        canvas = {width = 160}, timelinemousecontrol = {width = 160, cursor = "default"},
         song_append_marker = {width = 44, height = 44, update = function() end}}},
     pattern = {readPatternNotes = function(_, offset, _, _, target, range)
         assert(offset == 0 and range.first <= range.last)
@@ -70,8 +74,11 @@ modules.dialog.setScrollbarValue = function(value, slider)
     slider.value = view.start
 end
 modules.dialog.syncStepScrollbar = function(count, page, value)
-    assert(count == view.scrollbarLength() and page == view.visibleLines())
-    assert(value == view.start)
+    if view.enabled() then
+        assert(count == view.scrollbarLength() and page == view.visibleLines() and value == view.start)
+    else
+        assert(count == modules.host.noteTarget().numberOfLines and value == geometry.stepOffset)
+    end
     modules.dialog.stepSlider.value = value
 end
 view.sync()
@@ -144,7 +151,10 @@ assert(view.start == 80 and song.selected_sequence_index == 4)
 
 view.setStart(24)
 local playbackPos = song.transport.playback_pos
-modules.mouse.handleTimelineMouse({type = "down", button = "left", position = {x = 30}})
+modules.mouse.handleTimelineMouse({type = "down", button = "left", position = {x = 30, y = 10}})
+assert(song.selected_sequence_index == 4 and song.transport.follow_player)
+modules.mouse.handleTimelineMouse({type = "drag", button = "left", position = {x = 31, y = 10}})
+modules.mouse.handleTimelineMouse({type = "up", button = "left", position = {x = 31, y = 10}})
 assert(selectedBeforePause == 4 and song.selected_sequence_index == 3 and not song.transport.follow_player)
 assert(song.transport.playback_pos == playbackPos and song.transport.playing and editLine == 3)
 view.setStart(80)
@@ -222,6 +232,102 @@ song.selected_sequence_index = 5
 view.sync()
 fitActivePattern()
 assert(view.activeSlot().start == 144 and view.start == 143 and view.visibleLines() == 16)
+
+local function timelineEvent(kind, button, x, y)
+    modules.mouse.handleTimelineMouse({type = kind, button = button, position = {x = x, y = y}})
+end
+local ruler = modules.dialog.vbw.timelinemousecontrol
+song.selected_sequence_index = 4
+view.sync()
+modules.settings.preferences.gridXZoom.value = 2
+view.setStart(63)
+timelineEvent("down", "middle", 80, 10)
+timelineEvent("up", "middle", 80, 10)
+assert(view.start == 63 and ruler.cursor == "default")
+timelineEvent("down", "middle", 80, 10)
+timelineEvent("drag", "middle", 60, 10)
+assert(view.start == 67 and view.visibleLines() == 32 and ruler.cursor == "zoom")
+timelineEvent("up", "middle", 200, 10)
+assert(not modules.mouse.timelineNavigationActive() and ruler.cursor == "default")
+modules.mouse.handleTimelineMouse({type = "down", button_flags = {middle = true}, position = {x = 80, y = 10}})
+modules.mouse.handleTimelineMouse({type = "move", button_flags = {middle = true}, position = {x = 70, y = 10}})
+assert(view.start == 69 and ruler.cursor == "zoom")
+modules.mouse.handleTimelineMouse({type = "enter", button_flags = {}, position = {x = 70, y = 10}})
+assert(not modules.mouse.timelineNavigationActive() and ruler.cursor == "default")
+timelineEvent("drag", "middle", 80, 10)
+timelineEvent("drag", "middle", 90, 10)
+assert(view.start == 67 and ruler.cursor == "zoom")
+timelineEvent("up", "middle", 90, 10)
+timelineEvent("down", "middle", 80, 10)
+timelineEvent("drag", "middle", 80, 130)
+assert(view.start == 75 and view.visibleLines() == 16)
+timelineEvent("drag", "middle", 96, -110)
+assert(view.start == 45 and view.visibleLines() == 64)
+song.transport.follow_player = true
+song.transport.playback_pos = {sequence = 1, line = 1}
+modules.timeline.refreshPlaybackPosIndicator()
+assert(view.start == 45 and song.transport.follow_player and song.selected_sequence_index == 4)
+assert(song.transport.playback_pos.sequence == 1 and song.transport.playback_pos.line == 1)
+modules.mouse.cancelTimelineDrag()
+assert(ruler.cursor == "default")
+
+modules.settings.preferences.gridXZoom.value = 2
+view.setStart(24)
+local previousEditLine = editLine
+timelineEvent("down", "left", 80, 10)
+assert(song.selected_sequence_index == 4 and editLine == previousEditLine)
+timelineEvent("drag", "left", 60, 10)
+assert(view.start == 28 and ruler.cursor == "zoom")
+timelineEvent("drag", "left", 80, 130)
+assert(view.start == 32 and view.visibleLines() == 16 and modules.mouse.timelineNavigationActive())
+modules.timeline.refreshPlaybackPosIndicator()
+assert(view.start == 32 and song.transport.follow_player)
+timelineEvent("up", "left", 80, 130)
+assert(song.selected_sequence_index == 4 and editLine == previousEditLine)
+assert(not modules.mouse.timelineNavigationActive() and ruler.cursor == "default")
+
+local savedRenoise = renoise
+renoise = {SongPos = function(sequence, line) return {sequence = sequence, line = line} end}
+song.transport.playing = false
+song.transport.edit_pos = {sequence = 4, line = 1}
+song.selected_pattern = last
+modules.settings.preferences.gridXZoom.value = 1
+view.setStart(48)
+modules.input.modifier.keyControl = true
+timelineEvent("down", "left", 0, 0)
+timelineEvent("drag", "left", 40, 0)
+timelineEvent("up", "left", 40, 0)
+assert(song.transport.loop_range[1].sequence == 4 and song.transport.loop_range[1].line == 1)
+assert(song.transport.loop_range[2].line == 5 and not modules.mouse.xypadpos.loopslider)
+song.transport.loop_start, song.transport.loop_end = unpack(song.transport.loop_range)
+modules.timeline.loopingrange = true
+modules.input.modifier.keyControl, modules.input.modifier.keyShift = false, true
+timelineEvent("down", "left", 20, 0)
+timelineEvent("drag", "left", 60, 0)
+timelineEvent("up", "left", 60, 0)
+assert(song.transport.loop_range[1].line == 5 and song.transport.loop_range[2].line == 9)
+modules.input.modifier.keyShift = false
+renoise = savedRenoise
+
+modules.settings.preferences.songSequenceView.value = false
+geometry.stepOffset = 12
+timelineEvent("down", "middle", 80, 10)
+timelineEvent("drag", "middle", 40, 10)
+assert(geometry.stepOffset == 16 and modules.settings.preferences.gridXZoom.value == 1)
+timelineEvent("drag", "middle", 80, -110)
+assert(geometry.stepOffset == 4 and modules.settings.preferences.gridXZoom.value == 2)
+timelineEvent("up", "middle", 80, -110)
+assert(ruler.cursor == "default")
+modules.settings.preferences.gridXZoom.value = 1
+geometry.stepOffset = 12
+timelineEvent("down", "left", 40, 10)
+timelineEvent("up", "left", 40, 10)
+assert(editLine == 16 and geometry.stepOffset == 12)
+timelineEvent("down", "left", 80, 10)
+timelineEvent("drag", "left", 40, 10)
+assert(geometry.stepOffset == 16 and ruler.cursor == "zoom")
+timelineEvent("up", "left", 40, 10)
+assert(editLine == 16 and ruler.cursor == "default")
 
 view.reset()
 assert(first.number_of_lines_observable:count() == 0 and first.linesChanged:count() == 0)

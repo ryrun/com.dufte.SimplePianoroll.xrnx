@@ -251,6 +251,85 @@ return function(modules)
         end
     end
 
+    function module.setTimelineSliderPosition(x)
+        local width = module.vbw.timelinemousecontrol.width
+        local resolution = defaultPreferences.sliderResolution
+        local n = geometry.clamp(math.floor(x / width * resolution + 0.5), 1, resolution)
+        local nScaled = math.ceil(n / defaultPreferences.sliderResolution * preferences.gridWidth.value *
+            preferences.gridXZoom.value)
+        if host.isPhraseMode() then
+            if host.canEditNotes() then editor.jumpToNoteInPattern(nScaled + geometry.stepOffset, true) end
+            return
+        end
+        local transport = host.song.transport
+        local looppos = math.floor(nScaled + 0.4) + geometry.stepOffset
+        local editSequence = transport.edit_pos.sequence
+        local songView = geometry.songView
+        if songView and songView.enabled() then
+            if not (input.modifier.keyControl or input.modifier.keyShift)
+                or looppos < 1 or looppos > host.noteTarget().numberOfLines then return end
+            editSequence = host.song.selected_sequence_index
+        end
+        local newloopset = false
+        if input.modifier.keyControl and not input.modifier.keyShift then
+            --first start, set new loop range
+            if mouse.xypadpos.loopslider == nil then
+                mouse.xypadpos.loopslider = looppos
+            elseif looppos >= mouse.xypadpos.loopslider and looppos <= host.song.selected_pattern.number_of_lines then
+                --set loop range
+                host.song.transport.loop_range = {
+                    renoise.SongPos(editSequence, mouse.xypadpos.loopslider),
+                    renoise.SongPos(editSequence, looppos + 1)
+                }
+                newloopset = true
+            elseif looppos < mouse.xypadpos.loopslider then
+                --set loop range
+                host.song.transport.loop_range = {
+                    renoise.SongPos(editSequence, looppos),
+                    renoise.SongPos(editSequence, mouse.xypadpos.loopslider + 1)
+                }
+                newloopset = true
+            end
+        elseif input.modifier.keyShift and not input.modifier.keyControl then
+            --only when a looprange is set
+            if timelineModule.loopingrange then
+                local x = transport.loop_start.line
+                local len = transport.loop_end.line - transport.loop_start.line
+                if transport.loop_start.sequence ~= transport.loop_end.sequence then
+                    len = host.song.selected_pattern.number_of_lines + 1 - transport.loop_start.line
+                end
+
+                --move loop selection
+                if (mouse.xypadpos.loopslider == nil and looppos >= x and looppos < x + len) or mouse.xypadpos.loopslider then
+                    if mouse.xypadpos.loopslider == nil then
+                        mouse.xypadpos.loopslider = looppos - x
+                    end
+                    local newlooppos = math.min(host.song.selected_pattern.number_of_lines - len + 1,
+                        math.max(looppos - mouse.xypadpos.loopslider, 1))
+                    host.song.transport.loop_range = {
+                        renoise.SongPos(editSequence, newlooppos),
+                        renoise.SongPos(editSequence, newlooppos + len)
+                    }
+                    newloopset = true
+                end
+            end
+        else
+            --no control key is holded, so reset loop slider state
+            mouse.xypadpos.loopslider = nil
+            editor.jumpToNoteInPattern(geometry.computeAlignedGridSkipX(math.floor(nScaled + 0.5) + geometry.stepOffset), true)
+        end
+        if newloopset then
+            --when new end loop is before current playback pos, restart from loop start
+            if host.song.transport.playing
+                and host.song.transport.playback_pos.sequence == host.song.transport.loop_start.sequence
+                and host.song.transport.playback_pos.sequence == host.song.transport.loop_end.sequence
+                and host.song.transport.playback_pos.line >= host.song.transport.loop_end.line
+            then
+                preview.playPatternFromLine(host.song)
+            end
+        end
+    end
+
     function module.createPianoRollDialog(gridWidth, gridHeight, gridStepSizeW, gridStepSizeH)
         noteControls = {}
         local playCursor = module.vb:stack {
@@ -620,91 +699,9 @@ return function(modules)
             height = gridStepSizeH + 2,
             autosize = false,
             mouse_events = {
-                "wheel", "move", "double", "down"
+                "wheel", "move", "enter", "double", "down", "drag", "up"
             },
             mouse_handler = mouse.handleTimelineMouse,
-            module.vb:minislider {
-                width = gridStepSizeW * gridWidth,
-                height = gridStepSizeH + 2,
-                min = 1,
-                max = defaultPreferences.sliderResolution,
-                value = 1,
-                notifier = function(n)
-                    local nScaled = math.ceil(n / defaultPreferences.sliderResolution * preferences.gridWidth.value *
-                        preferences.gridXZoom.value)
-                    if host.isPhraseMode() then
-                        if host.canEditNotes() then editor.jumpToNoteInPattern(nScaled + geometry.stepOffset, true) end
-                        return
-                    end
-                    local transport = host.song.transport
-                    local looppos = math.floor(nScaled + 0.4) + geometry.stepOffset
-                    local editSequence = transport.edit_pos.sequence
-                    local songView = geometry.songView
-                    if songView and songView.enabled() then
-                        if not (input.modifier.keyControl or input.modifier.keyShift)
-                            or looppos < 1 or looppos > host.noteTarget().numberOfLines then return end
-                        editSequence = host.song.selected_sequence_index
-                    end
-                    local newloopset = false
-                    if input.modifier.keyControl and not input.modifier.keyShift then
-                        --first start, set new loop range
-                        if mouse.xypadpos.loopslider == nil then
-                            mouse.xypadpos.loopslider = looppos
-                        elseif looppos >= mouse.xypadpos.loopslider and looppos <= host.song.selected_pattern.number_of_lines then
-                            --set loop range
-                            host.song.transport.loop_range = {
-                                renoise.SongPos(editSequence, mouse.xypadpos.loopslider),
-                                renoise.SongPos(editSequence, looppos + 1)
-                            }
-                            newloopset = true
-                        elseif looppos < mouse.xypadpos.loopslider then
-                            --set loop range
-                            host.song.transport.loop_range = {
-                                renoise.SongPos(editSequence, looppos),
-                                renoise.SongPos(editSequence, mouse.xypadpos.loopslider + 1)
-                            }
-                            newloopset = true
-                        end
-                    elseif input.modifier.keyShift and not input.modifier.keyControl then
-                        --only when a looprange is set
-                        if timelineModule.loopingrange then
-                            local x = transport.loop_start.line
-                            local len = transport.loop_end.line - transport.loop_start.line
-                            if transport.loop_start.sequence ~= transport.loop_end.sequence then
-                                len = host.song.selected_pattern.number_of_lines + 1 - transport.loop_start.line
-                            end
-
-                            --move loop selection
-                            if (mouse.xypadpos.loopslider == nil and looppos >= x and looppos < x + len) or mouse.xypadpos.loopslider then
-                                if mouse.xypadpos.loopslider == nil then
-                                    mouse.xypadpos.loopslider = looppos - x
-                                end
-                                local newlooppos = math.min(host.song.selected_pattern.number_of_lines - len + 1,
-                                    math.max(looppos - mouse.xypadpos.loopslider, 1))
-                                host.song.transport.loop_range = {
-                                    renoise.SongPos(editSequence, newlooppos),
-                                    renoise.SongPos(editSequence, newlooppos + len)
-                                }
-                                newloopset = true
-                            end
-                        end
-                    else
-                        --no control key is holded, so reset loop slider state
-                        mouse.xypadpos.loopslider = nil
-                        editor.jumpToNoteInPattern(geometry.computeAlignedGridSkipX(math.floor(nScaled + 0.5) + geometry.stepOffset), true)
-                    end
-                    if newloopset then
-                        --when new end loop is before current playback pos, restart from loop start
-                        if host.song.transport.playing
-                            and host.song.transport.playback_pos.sequence == host.song.transport.loop_start.sequence
-                            and host.song.transport.playback_pos.sequence == host.song.transport.loop_end.sequence
-                            and host.song.transport.playback_pos.line >= host.song.transport.loop_end.line
-                        then
-                            preview.playPatternFromLine(host.song)
-                        end
-                    end
-                end
-            },
             module.noteControl("button", {
                 width = (gridStepSizeW * gridWidth) + 2,
                 height = gridStepSizeH + 4,

@@ -61,6 +61,18 @@ return function(modules)
     --step preview
     local stepPreview = false
     local pianoKeyGesture
+    local timelineDrag
+
+    function module.timelineNavigationActive()
+        return timelineDrag and timelineDrag.moving
+    end
+
+    function module.cancelTimelineDrag()
+        if not timelineDrag then return end
+        if timelineDrag.moving then timelineDrag.view.cursor = timelineDrag.cursor end
+        timelineDrag = nil
+        module.xypadpos.loopslider = nil
+    end
 
     function module.pianoKeyPressed(pitch)
         return pitch ~= nil and pianoKeyGesture ~= nil and pianoKeyGesture.pitch == pitch
@@ -88,6 +100,7 @@ return function(modules)
 
     function module.cancelNoteInteraction()
         module.cancelPianoKeys()
+        module.cancelTimelineDrag()
         module.xypadpos = newMouseState()
         stepPreview = false
     end
@@ -429,22 +442,117 @@ return function(modules)
         end
     end
 
-    --handle scrollwheel on timeline for zooming
+    local function startTimelineNavigation(button, songMode, position)
+        local timeline = dialog.vbw.timelinemousecontrol
+        local offset = songMode and geometry.songView.start or geometry.stepOffset
+        local zoom = preferences.gridXZoom.value
+        local page = math.ceil(geometry.gridWidth * zoom)
+        timelineDrag = {button = button, view = timeline, cursor = timeline.cursor or "default",
+            x = position.x, y = position.y, zoom = zoom, songMode = songMode,
+            anchor = offset + position.x / timeline.width * page}
+    end
+
+    local function moveTimeline(drag, position)
+        local dx, dy = position.x - drag.x, position.y - drag.y
+        if not drag.moving then
+            if math.max(math.abs(dx), math.abs(dy)) < 3 then return end
+            drag.moving = true
+            drag.view.cursor = "zoom"
+        end
+        local songView = geometry.songView
+        local steps = drag.songMode and songView.total or host.noteTarget().numberOfLines
+        local zoom = geometry.clamp(drag.zoom * 2 ^ (-dy / 120),
+            defaultPreferences.gridXZoomMin, geometry.maxHorizontalZoom(steps))
+        local page = math.ceil(geometry.gridWidth * zoom)
+        local offset = math.floor(drag.anchor - position.x / drag.view.width * page + 0.5)
+        local previousOffset = drag.songMode and songView.start or geometry.stepOffset
+        local previousZoom = preferences.gridXZoom.value
+        preferences.gridXZoom.value = zoom
+        if drag.songMode then
+            songView.setStart(offset)
+            steps, offset = songView.scrollbarLength(), songView.start
+        else
+            offset = geometry.clamp(offset, 0, math.max(0, steps - page))
+            geometry.stepOffset = offset
+        end
+        if previousOffset ~= offset or previousZoom ~= zoom then
+            dialog.syncStepScrollbar(steps, page, offset)
+            session.refreshStates.refreshPianoRollNeeded = true
+            session.refreshStates.updateGridCanvas = true
+            session.refreshStates.refreshTimeline = true
+        end
+    end
+
+    local function clickTimeline(x, songMode, loopGesture)
+        local timeline = dialog.vbw.timelinemousecontrol
+        if songMode then
+            local songView = geometry.songView
+            local position = songView.positionAtX(x, timeline.width)
+            local slot = position and songView.slotAt(position)
+            if not slot or songView.activateAt(position) then return end
+            if not loopGesture then
+                editor.jumpToNoteInPattern(position - slot.start + 1, true)
+                return
+            end
+        end
+        if loopGesture then timelineDrag = {button = "left", view = timeline} end
+        dialog.setTimelineSliderPosition(x)
+    end
+
+    --handle navigation and loop gestures on the timeline
     function module.handleTimelineMouse(event)
-        if not host.canEditNotes() then return event end
+        if not host.canEditNotes() then
+            module.cancelTimelineDrag()
+            return event
+        end
         local transport = host.song.transport
         local songView = geometry.songView
         local songMode = songView and songView.enabled()
+        local flags = event.button_flags
+        local button = event.button
+        if not button and flags then
+            if flags.middle then button = "middle"
+            elseif flags.left then button = "left" end
+        end
+        if timelineDrag then
+            if event.type == "up" and (event.button == timelineDrag.button or not event.button) then
+                local drag = timelineDrag
+                module.cancelTimelineDrag()
+                if drag.button == "left" and drag.zoom and not drag.moving and drag.songMode == songMode then
+                    clickTimeline(drag.x, songMode, false)
+                end
+                return
+            end
+            if (event.type == "move" or event.type == "enter") and flags and not flags[timelineDrag.button] then
+                module.cancelTimelineDrag()
+            elseif (event.type == "drag" or (event.type == "move" and timelineDrag.zoom))
+                and button == timelineDrag.button then
+                if timelineDrag.zoom then
+                    if timelineDrag.songMode ~= songMode then module.cancelTimelineDrag()
+                    else moveTimeline(timelineDrag, event.position) end
+                else
+                    dialog.setTimelineSliderPosition(event.position.x)
+                end
+                return
+            end
+        end
+        if not timelineDrag and event.type == "drag" and button == "middle" then
+            startTimelineNavigation(button, songMode, event.position)
+            return
+        end
         if event.type == "down" then
-            if not songMode or event.button ~= "left" then return event end
-            local position = songView.positionAtX(event.position.x, dialog.vbw.timelinemousecontrol.width)
-            local slot = position and songView.slotAt(position)
-            if slot and not songView.activateAt(position) then
-                if input.modifier.keyControl or input.modifier.keyShift then return event end
-                editor.jumpToNoteInPattern(position - slot.start + 1, true)
+            if button ~= "left" and button ~= "middle" then return event end
+            module.cancelTimelineDrag()
+            if button == "left" and (input.modifier.keyControl or input.modifier.keyShift) then
+                clickTimeline(event.position.x, songMode, true)
+            else
+                startTimelineNavigation(button, songMode, event.position)
             end
             return
         end
+        if event.type == "drag" or event.type == "up" then return event end
+        if event.type == "double" and event.button and event.button ~= "left" then return event end
+        if event.type == "double" then module.cancelTimelineDrag() end
         if songMode and event.type == "double" then
             local slot = songView.activeSlot()
             if not slot then return end

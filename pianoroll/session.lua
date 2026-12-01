@@ -79,6 +79,7 @@ return function(modules)
 
     local function cancelNoteDrag()
         mouse.cancelPianoKeys()
+        mouse.cancelTimelineDrag()
         if dragRefreshPending then
             dragRefreshPending = false
             editor.afterEditProcessTime = nil

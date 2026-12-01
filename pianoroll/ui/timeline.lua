@@ -311,6 +311,8 @@ return function(modules)
             dialog.vbw.sp.visible = false
             return
         end
+        local navigating = modules.mouse and modules.mouse.timelineNavigationActive
+            and modules.mouse.timelineNavigationActive()
         local songView = geometry.songView
         if songView and songView.enabled() then
             local transport = host.song.transport
@@ -322,7 +324,8 @@ return function(modules)
             if transport.playing and slot then
                 local position = slot.start + playback.line - 1
                 step = position - songView.start + 1
-                if follow ~= false and (step < 1 or step > gW) and preferences.followPlayCursor.value and transport.follow_player then
+                if follow ~= false and not navigating and (step < 1 or step > gW)
+                    and preferences.followPlayCursor.value and transport.follow_player then
                     dialog.setScrollbarValue(math.min(position, math.max(0, songView.total - gW)), dialog.stepSlider)
                     step = position - songView.start + 1
                 end
@@ -365,7 +368,8 @@ return function(modules)
                 y = sp.origin.y
             }
 
-            if preferences.followPlayCursor.value and host.song.transport.follow_player and (module.lastStepOn > gW or module.lastStepOn < 0) then
+            if not navigating and preferences.followPlayCursor.value and host.song.transport.follow_player
+                and (module.lastStepOn > gW or module.lastStepOn < 0) then
                 --follow play cursor, when enabled
                 local v = geometry.computeAlignedGridSkipX(dialog.stepSlider.value + (gW * (module.lastStepOn / gW))) - 1
                 module.lastStepOn = nil
