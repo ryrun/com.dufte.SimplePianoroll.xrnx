@@ -423,6 +423,9 @@ local function testRedraw()
     patternNotes = {note(24, 2), note(28, 3), note(31, 4)}
     grid.fillPianoRoll()
     assert(views.currentscale.text == "C Major" and geometry.noteRowCount() == 70)
+    song.selected_track_index, patternNotes = 4, {note(24, 2), note(25, 3), note(26, 4), note(27, 5)}
+    grid.fillPianoRoll()
+    assert(views.currentscale.text == "C# Major" and geometry.noteRowCount() == 71)
     table.count = originalCount
 end
 

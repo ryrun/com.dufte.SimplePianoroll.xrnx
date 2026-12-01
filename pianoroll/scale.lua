@@ -110,38 +110,28 @@ return function(modules)
                 --loop through scales and choose one
                 local keyCount = table.count(module.usedNoteIndices)
                 if keyCount > 2 then
-                    local foundScaleKey
-                    local lowErrorScaleKey
-                    local minErrors = 255
-                    local errorCount = 0
-                    for scaleKey = 0, 12 do
-                        local allKeysInKey = true
-                        for key in pairs(module.usedNoteIndices) do
-                            if not music.noteIndexInMajorScale((module.usedNoteIndices[key] - scaleKey) % 12) then
-                                allKeysInKey = false
+                    local foundScaleKey = 0
+                    local minErrors = math.huge
+                    for scaleKey = 0, 11 do
+                        local errorCount = 0
+                        for _, pitchClass in pairs(module.usedNoteIndices) do
+                            if not music.noteIndexInMajorScale((pitchClass - scaleKey) % 12) then
                                 errorCount = errorCount + 1
                             end
                         end
-                        if allKeysInKey then
-                            foundScaleKey = scaleKey
-                            break
-                        elseif errorCount > 0 and minErrors > errorCount then
+                        if errorCount < minErrors then
                             minErrors = errorCount
-                            lowErrorScaleKey = scaleKey
+                            foundScaleKey = scaleKey
+                            if errorCount == 0 then break end
                         end
                     end
-                    if not foundScaleKey then
-                        foundScaleKey = lowErrorScaleKey
+                    if module.currentScale ~= 2 then
+                        module.currentScale = 2
+                        ret = true
                     end
-                    if foundScaleKey ~= nil then
-                        if module.currentScale ~= 2 then
-                            module.currentScale = 2
-                            ret = true
-                        end
-                        if module.currentScaleOffset ~= (foundScaleKey + 1) then
-                            module.currentScaleOffset = (foundScaleKey + 1)
-                            ret = true
-                        end
+                    if module.currentScaleOffset ~= foundScaleKey + 1 then
+                        module.currentScaleOffset = foundScaleKey + 1
+                        ret = true
                     end
                 else
                     if (module.currentScale ~= 1 or module.currentScaleOffset ~= 1) then
