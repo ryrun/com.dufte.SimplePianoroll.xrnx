@@ -542,9 +542,9 @@ return function(modules)
             height = gridStepSizeH * gridHeight,
             width = geometry.pianoKeyWidth,
             mouse_events = {
-                "wheel"
+                "down", "double", "drag", "up", "exit", "wheel"
             },
-            mouse_handler = mouse.handleScrollWheel,
+            mouse_handler = mouse.handlePianoKeys,
             autosize = false
         }
         for y = gridHeight, 1, -1 do
@@ -554,8 +554,6 @@ return function(modules)
                     height = gridStepSizeH,
                     width = geometry.pianoKeyWidth,
                     color = { 255, 255, 255 },
-                    pressed = function() input.keyClick(y, true) end,
-                    released = function() input.keyClick(y, false) end,
                     visible = true,
                     origin = {
                         x = -1,

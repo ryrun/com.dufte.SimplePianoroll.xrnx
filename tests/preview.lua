@@ -114,4 +114,25 @@ song.transport.playing = true
 preview.triggerNoteOfCurrentInstrument(song, 67, true, 64, false, 0)
 assert(#events == eventCount and timer == nil)
 
+song.transport.playing = false
+context.instrument.phrase_playback_mode = 3
+local releaseSample = preview.triggerNoteOfCurrentInstrument(song, 68, true, 64, false, 0)
+context.phrase.instrument_column_visible = false
+song.selected_track_index = 3
+releaseSample()
+releaseSample()
+assert(#events == eventCount + 2 and events[#events].type == "sample_off" and events[#events].note == 68)
+
+modules.host.isPhraseMode = function() return false end
+song.selected_track_index = 2
+function song:trigger_instrument_note_on(ins, track, note)
+    assert(ins == 1 and track == 2)
+    events[#events + 1] = {type = "on", note = note}
+end
+local releaseInstrument = preview.triggerNoteOfCurrentInstrument(song, 69, true)
+song.selected_track_index = 3
+releaseInstrument()
+releaseInstrument()
+assert(#events == eventCount + 4 and events[#events].type == "off" and events[#events].note == 69)
+
 renoise = savedRenoise

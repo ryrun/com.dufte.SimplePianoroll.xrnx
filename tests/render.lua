@@ -20,7 +20,7 @@ local function testRedraw()
             volume_column_visible=true,panning_column_visible=true,delay_column_visible=true}, transport={tpl=12,lpb=4}}},
         settings = {preferences={gridXZoom={value=1},minSizeOfNoteButton={value=6}},
             defaultPreferences={gridXZoomMax=4}},
-        colors = {setNoteColor = function() end},
+        colors = {setNoteColor = function() end, setKeyboardKeyColor = function() end},
         dialog={vb=viewBuilder,vbw=views}, timeline={lastStepOn=2}, session={refreshStates={}},
         grid={}, selection={}, pattern={}, scale={}, controls={}, mouse={}, music={},
     }

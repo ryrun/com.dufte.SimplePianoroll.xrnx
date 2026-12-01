@@ -694,11 +694,7 @@ return function(modules)
                 colors.defaultColor[idx] = colors.alphablendColors(colors.defaultColor[idx], colors.colorNoteHighlight2,
                     preferences.outOfPentatonicScaleHighlightingAmount.value)
             end
-            if timeline.notesPlaying[pitch] then
-                key.color = colors.colorStepOn
-            else
-                key.color = colors.defaultColor[idx]
-            end
+            colors.setKeyboardKeyColor(y, false, false)
             --set root label
             if showAllLabels or preferences.keyLabels.value == 4 or
                 (preferences.keyLabels.value == 2 and (

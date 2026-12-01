@@ -60,8 +60,34 @@ return function(modules)
 
     --step preview
     local stepPreview = false
+    local pianoKeyGesture
+
+    function module.pianoKeyPressed(pitch)
+        return pitch ~= nil and pianoKeyGesture ~= nil and pianoKeyGesture.pitch == pitch
+    end
+
+    local function refreshPianoKeyColor(pitch)
+        if pitch == nil then return end
+        local row = geometry.noteValue2GridRowOffset(pitch)
+        if row then colors.setKeyboardKeyColor(row, false) end
+    end
+
+    local function releasePianoKey(gesture)
+        local pitch = gesture.pitch
+        if gesture.release then gesture.release() end
+        gesture.release = nil
+        gesture.pitch = nil
+        refreshPianoKeyColor(pitch)
+    end
+
+    function module.cancelPianoKeys()
+        local gesture = pianoKeyGesture
+        pianoKeyGesture = nil
+        if gesture then releasePianoKey(gesture) end
+    end
 
     function module.cancelNoteInteraction()
+        module.cancelPianoKeys()
         module.xypadpos = newMouseState()
         stepPreview = false
     end
@@ -497,6 +523,59 @@ return function(modules)
             input.handleKeyEvent({ name = "scrollup" }, mouseXPosition)
         elseif event.direction == "right" then
             input.handleKeyEvent({ name = "scrolldown" }, mouseXPosition)
+        end
+    end
+
+    local function pianoPitchUnderMouse(event)
+        for _, view in ipairs(event.hover_views) do
+            local row = view.id:match("^k(%d+)$")
+            if row then return geometry.gridOffset2NoteValue(tonumber(row)) end
+        end
+    end
+
+    function module.handlePianoKeys(event)
+        if event.type == "wheel" then return module.handleScrollWheel(event) end
+        if event.type == "exit" or not host.canEditNotes() then
+            module.cancelPianoKeys()
+            return event
+        end
+        local button = event.button
+        if not button and event.button_flags and event.button_flags.left then button = "left" end
+        if button ~= "left" then return event end
+
+        local gesture = pianoKeyGesture
+        if event.type == "double" and gesture then return end
+        if event.type == "up" then
+            if gesture and gesture.selectPitch ~= nil and gesture.selectPitch == pianoPitchUnderMouse(event) then
+                input.selectNotesAtPitch(gesture.selectPitch, gesture.additive)
+            end
+            module.cancelPianoKeys()
+            return
+        end
+
+        local pitch = pianoPitchUnderMouse(event)
+        if event.type == "down" or event.type == "double" then
+            module.cancelPianoKeys()
+            if pitch == nil then return event end
+            input.updatePointerModifiers(event.modifier_flags)
+            gesture = {}
+            pianoKeyGesture = gesture
+            if input.modifier.keyControl then
+                gesture.selectPitch = pitch
+                gesture.additive = input.modifier.keyShift
+                gesture.pitch = pitch
+                refreshPianoKeyColor(pitch)
+                return
+            end
+        end
+
+        if gesture and gesture.selectPitch == nil and pitch ~= gesture.pitch then
+            releasePianoKey(gesture)
+            gesture.pitch = pitch
+            if pitch ~= nil then
+                gesture.release = previewModule.triggerNoteOfCurrentInstrument(host.song, pitch, true)
+                refreshPianoKeyColor(pitch)
+            end
         end
     end
 

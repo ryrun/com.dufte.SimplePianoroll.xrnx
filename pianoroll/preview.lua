@@ -177,8 +177,17 @@ return function(modules)
                 host.tool:add_timer(restorePhraseBypass, phraseBypassMilliseconds)
             end
         end
-        phraseNotes[key] = {context = context, sample = sample, track = track, pitch = pitch,
+        local note = {context = context, sample = sample, track = track, pitch = pitch,
             expires = pressed == nil and (os.clock() + preferences.triggerTime.value / 1000) or nil}
+        phraseNotes[key] = note
+        if pressed == true then
+            return function()
+                if phraseNotes[key] == note then
+                    stopPhraseNote(note)
+                    phraseNotes[key] = nil
+                end
+            end
+        end
     end
 
     module.currentNoteVelocityPreview = 127
@@ -215,8 +224,7 @@ return function(modules)
             end
         end
         if phraseMode then
-            triggerPhraseNote(note_value, pressed, velocity, instrument)
-            return
+            return triggerPhraseNote(note_value, pressed, velocity, instrument)
         end
         --when no instrument is set, use the current selected one
         if instrument == nil then
@@ -246,24 +254,32 @@ return function(modules)
         end
         local track = song.selected_track_index
         local heldKey = instrument .. ":" .. track .. ":" .. note_value
+        local function release()
+            if special ~= "mousepreview" then
+                timeline.notesPlaying[note_value] = nil
+                timeline.notesPlayingLine[note_value] = nil
+            end
+            local note = heldNotes[heldKey]
+            if note then
+                song:trigger_instrument_note_off(note.instrument, note.track, note.pitch)
+                heldNotes[heldKey] = nil
+            end
+            session.refreshStates.refreshChordDetection = true
+        end
         if pressed == true then
             if not (type(special) == "string" and special == "mousepreview") then
                 timeline.notesPlaying[note_value] = 1
                 timeline.notesPlayingLine[note_value] = nil
             end
-            heldNotes[heldKey] = {instrument = instrument + 1, track = track, pitch = note_value}
+            local note = {instrument = instrument + 1, track = track, pitch = note_value}
+            heldNotes[heldKey] = note
             song:trigger_instrument_note_on(instrument + 1, track, note_value, velocity / 127.0)
             session.refreshStates.refreshChordDetection = true
+            return function()
+                if heldNotes[heldKey] == note then release() end
+            end
         elseif pressed == false then
-            if not (type(special) == "string" and special == "mousepreview") then
-                timeline.notesPlaying[note_value] = nil
-                timeline.notesPlayingLine[note_value] = nil
-            end
-            if heldNotes[heldKey] then
-                song:trigger_instrument_note_off(instrument + 1, track, note_value)
-                heldNotes[heldKey] = nil
-            end
-            session.refreshStates.refreshChordDetection = true
+            release()
         else
             local polyLimit = preferences.previewPolyphony.value
             --check if the current note already playing

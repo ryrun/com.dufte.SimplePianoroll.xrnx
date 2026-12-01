@@ -6,6 +6,7 @@ return function(modules)
     local module = modules.colors
     local dialog = modules.dialog
     local grid = modules.grid
+    local mouse = modules.mouse
     local timeline = modules.timeline
 
     --colors
@@ -192,18 +193,27 @@ return function(modules)
         if not dialog.vbw[idx] then
             return
         end
-        if timeline.notesPlaying[geometry.gridOffset2NoteValue(row)] then
+        local pitch = geometry.gridOffset2NoteValue(row)
+        if pressed or mouse.pianoKeyPressed(pitch) or timeline.notesPlaying[pitch] then
             dialog.vbw[idx].color = module.colorStepOn
-        elseif highlighted then
+            return
+        end
+        if highlighted == nil then
+            for _, playingPitch in ipairs(timeline.notesOnStep) do
+                if playingPitch == pitch then
+                    highlighted = true
+                    break
+                end
+            end
+        end
+        if highlighted then
             if preferences.useTrackColorFor.value == 2 then
                 dialog.vbw[idx].color = dialog.vbw["trackcolor"].color
             else
                 dialog.vbw[idx].color = module.colorNoteHighlight
             end
-        elseif not pressed then
-            dialog.vbw[idx].color = module.defaultColor[idx]
         else
-            dialog.vbw[idx].color = module.colorStepOn
+            dialog.vbw[idx].color = module.defaultColor[idx]
         end
     end
 end

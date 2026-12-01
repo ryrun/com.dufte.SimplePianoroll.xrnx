@@ -75,7 +75,7 @@ dialog.windowObj = {visible = true, close = function() end}
 local modules = {
     session = {}, host = {}, dialog = dialog, editor = {}, controls = {},
     grid = {cancelDragMeasurement = function() end}, preview = {}, timeline = {}, selection = {resetPatternSnapshot = function() end}, geometry = {},
-    actions = {}, input = {}, mouse = {}, histogram = {}, toolbar = {}, toolPanel = {}, pattern = {},
+    actions = {}, input = {}, mouse = {cancelPianoKeys = function() end}, histogram = {}, toolbar = {}, toolPanel = {}, pattern = {},
     auxiliaryUi = {dialogVars = {}}, colors = {colorDefault = {}, colorStepOn = {}},
     settings = {
         preferences = {showToolPanel = {value = true}, gridXZoom = {value = 1}, gridWidth = {value = 64}},
@@ -157,7 +157,7 @@ preferences.phraseNotePreview = {value = true}
 preferences.scaleHighlightingType = {value = 1}
 preferences.keyboardStyle = {value = 1}
 preferences.keyLabels = {value = 4}
-modules.colors.defaultColor = {}
+require("pianoroll.ui.colors")(modules)
 modules.colors.colorKeyWhite = {255, 255, 255}
 modules.colors.colorKeyBlack = {20, 20, 20}
 require("pianoroll.actions")(modules)

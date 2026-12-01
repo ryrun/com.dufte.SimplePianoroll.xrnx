@@ -67,6 +67,7 @@ return function(modules)
     end
 
     local function cancelNoteDrag()
+        mouse.cancelPianoKeys()
         if dragRefreshPending then
             dragRefreshPending = false
             editor.afterEditProcessTime = nil
@@ -373,7 +374,10 @@ return function(modules)
         --transport observable
         local song = host.song
         song.transport.playing_observable:add_notifier(function()
-            if song.transport.playing then preview.stopPreviewNotes(song) end
+            if song.transport.playing then
+                mouse.cancelPianoKeys()
+                preview.stopPreviewNotes(song)
+            end
             obsColumnRefresh()
         end)
         --clear selection and refresh piano roll
@@ -617,6 +621,7 @@ return function(modules)
             host.tool.app_new_document_observable:add_notifier(appNewDoc)
             if host.tool.app_release_document_observable then
                 host.tool.app_release_document_observable:add_notifier(detachPattern)
+                host.tool.app_release_document_observable:add_notifier(mouse.cancelPianoKeys)
             end
             appNewDoc()
         end

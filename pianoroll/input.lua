@@ -37,11 +37,9 @@ return function(modules)
 
     --table to save last playing note for qwerty playing
     local lastKeyboardNote = {}
-    local lastPianoKeyNote = {}
 
     function module.clearHeldNotes()
         lastKeyboardNote = {}
-        lastPianoKeyNote = {}
     end
 
     function module.setNoteEditMode(mode)
@@ -76,34 +74,15 @@ return function(modules)
         return control ~= module.modifier.keyControl or alt ~= module.modifier.keyAlt or shift ~= module.modifier.keyShift
     end
 
-    --keyboard preview
-    function module.keyClick(y, pressed)
-        if not host.canEditNotes() then return end
-        local note = geometry.gridOffset2NoteValue(y)
-        if pressed then
-            lastPianoKeyNote[y] = note
-        elseif lastPianoKeyNote[y] ~= nil then
-            note = lastPianoKeyNote[y]
-            lastPianoKeyNote[y] = nil
-        end
-        if note == nil then return end
-        --disable edit mode
+    function module.selectNotesAtPitch(pitch, additive)
         if not host.isPhraseMode() then host.song.transport.edit_mode = false end
-        --select all note events which have the specific note
-        if module.modifier.keyControl then
-            if not pressed then
-                local newNoteSelection = {}
-                for key in pairs(grid.noteData) do
-                    local note_data = grid.noteData[key]
-                    if note_data.note == note and selection.noteInSelection(note_data) == nil then
-                        table.insert(newNoteSelection, note_data)
-                    end
-                end
-                selection.updateNoteSelection(newNoteSelection, not module.modifier.keyShift)
+        local notes = {}
+        for _, note in pairs(grid.noteData) do
+            if note.note == pitch and selection.noteInSelection(note) == nil then
+                notes[#notes + 1] = note
             end
-        else
-            preview.triggerNoteOfCurrentInstrument(host.song, note, pressed)
         end
+        selection.updateNoteSelection(notes, not additive)
     end
 
     --convert some keys to qwerty layout
