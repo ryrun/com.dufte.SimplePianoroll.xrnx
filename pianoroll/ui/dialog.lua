@@ -542,7 +542,7 @@ return function(modules)
             height = gridStepSizeH * gridHeight,
             width = geometry.pianoKeyWidth,
             mouse_events = {
-                "down", "double", "drag", "up", "exit", "wheel"
+                "down", "double", "drag", "up", "enter", "exit", "wheel"
             },
             mouse_handler = mouse.handlePianoKeys,
             autosize = false
@@ -557,7 +557,7 @@ return function(modules)
                     visible = true,
                     origin = {
                         x = -1,
-                        y = (gridStepSizeH * (gridHeight - y)) - 2
+                        y = geometry.pianoKeyRowTop(y)
                     }
                 }, true)
             )

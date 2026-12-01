@@ -39,6 +39,18 @@ return function(modules)
         return (module.visibleNoteRows() - row) * module.gridStepSizeH
     end
 
+    function module.pianoKeyRowTop(row)
+        return module.noteRowTop(row) - 2
+    end
+
+    function module.pianoKeyRowAtY(y)
+        local rows = module.visibleNoteRows()
+        local offset = y - module.pianoKeyRowTop(rows)
+        local row = rows - math.floor(offset / module.gridStepSizeH)
+        if y < 0 then return math.max(row, rows + 1) end
+        return row
+    end
+
     function module.noteRowAtY(y)
         return module.visibleNoteRows() - y / module.gridStepSizeH + 1
     end

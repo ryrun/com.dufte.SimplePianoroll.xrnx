@@ -533,17 +533,33 @@ return function(modules)
         end
     end
 
+    local function pianoPitchForDrag(y)
+        local row = geometry.pianoKeyRowAtY(y)
+        local edgeRow = geometry.clamp(row, 1, geometry.visibleNoteRows())
+        if row ~= edgeRow then
+            local slider = dialog.noteSlider
+            local lastValue = slider.max - slider.pagestep
+            if lastValue <= slider.min then return end
+            local value = geometry.clamp(slider.value + edgeRow - row, slider.min, lastValue)
+            if value ~= slider.value then dialog.setScrollbarValue(value, slider) end
+        end
+        return geometry.gridOffset2NoteValue(edgeRow)
+    end
+
     function module.handlePianoKeys(event)
         if event.type == "wheel" then return module.handleScrollWheel(event) end
-        if event.type == "exit" or not host.canEditNotes() then
+        local gesture = pianoKeyGesture
+        local leftHeld = event.button_flags and event.button_flags.left
+        if not host.canEditNotes()
+            or (event.type == "exit" and gesture and gesture.selectPitch ~= nil)
+            or ((event.type == "enter" or event.type == "exit") and leftHeld == false) then
             module.cancelPianoKeys()
             return event
         end
         local button = event.button
-        if not button and event.button_flags and event.button_flags.left then button = "left" end
+        if not button and leftHeld then button = "left" end
         if button ~= "left" then return event end
 
-        local gesture = pianoKeyGesture
         if event.type == "double" and gesture then return end
         if event.type == "up" then
             if gesture and gesture.selectPitch ~= nil and gesture.selectPitch == pianoPitchUnderMouse(event) then
@@ -553,9 +569,10 @@ return function(modules)
             return
         end
 
-        local pitch = pianoPitchUnderMouse(event)
+        local pitch
         if event.type == "down" or event.type == "double" then
             module.cancelPianoKeys()
+            pitch = pianoPitchUnderMouse(event)
             if pitch == nil then return event end
             input.updatePointerModifiers(event.modifier_flags)
             gesture = {}
@@ -567,6 +584,10 @@ return function(modules)
                 refreshPianoKeyColor(pitch)
                 return
             end
+        elseif event.type == "drag" and gesture and gesture.selectPitch == nil then
+            pitch = pianoPitchForDrag(event.position.y)
+        else
+            return event
         end
 
         if gesture and gesture.selectPitch == nil and pitch ~= gesture.pitch then

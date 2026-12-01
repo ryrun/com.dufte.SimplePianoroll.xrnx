@@ -702,7 +702,7 @@ return function(modules)
             local pitch = geometry.gridOffset2NoteValue(y)
             key.visible = pitch ~= nil
             if pitch == nil then goto continue end
-            local keyTop = geometry.noteRowTop(y) - 2
+            local keyTop = geometry.pianoKeyRowTop(y)
             if not key.origin or key.origin.y ~= keyTop then key.origin = { x = -1, y = keyTop } end
             local yPLusOffMod12 = pitch % 12
             local isRootKey = false
