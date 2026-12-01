@@ -78,7 +78,7 @@ return function(modules)
         if not host.isPhraseMode() then host.song.transport.edit_mode = false end
         local notes = {}
         for _, note in pairs(grid.noteData) do
-            if note.note == pitch and selection.noteInSelection(note) == nil then
+            if note.note == pitch and (not additive or selection.noteInSelection(note) == nil) then
                 notes[#notes + 1] = note
             end
         end

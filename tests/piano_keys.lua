@@ -1,6 +1,8 @@
 local canEdit = true
 local events = {}
 local keys = {k1 = {}, k2 = {}, k3 = {}}
+local firstC, secondC, e = {note = 60}, {note = 60}, {note = 64}
+local selected = {firstC, e}
 local modules = {
     host = {song = {transport = {}}, app = {}, canEditNotes = function() return canEdit end,
         isPhraseMode = function() return false end},
@@ -12,11 +14,16 @@ local modules = {
         events[#events + 1] = pitch
         return function() events[#events + 1] = -pitch end
     end},
-    grid = {noteData = {{note = 60}, {note = 64}}},
+    grid = {noteData = {firstC, secondC, e}},
     selection = {
-        noteInSelection = function() end,
+        noteInSelection = function(note)
+            for index, current in ipairs(selected) do
+                if current == note then return index end
+            end
+        end,
         updateNoteSelection = function(notes, clear)
-            assert(#notes == 1 and notes[1].note == 60 and not clear)
+            if clear then selected = {} end
+            for _, note in ipairs(notes) do selected[#selected + 1] = note end
             events[#events + 1] = "select"
         end,
     },
@@ -72,6 +79,7 @@ assert(keys.k1.color == "pressed")
 event("drag", 2)
 event("up", 1)
 assert(keys.k1.color == "white")
+assert(#selected == 3 and selected[1] == firstC and selected[2] == e and selected[3] == secondC)
 event("down", 2)
 modules.timeline.notesOnStep = {64}
 modules.mouse.cancelPianoKeys()
@@ -80,3 +88,8 @@ event("up", 2)
 canEdit = false
 event("down", 2)
 assert(table.concat(events, ",", 11) == "select,64,-64")
+canEdit = true
+selected = {firstC, e}
+event("down", 1, {control = true})
+event("up", 1)
+assert(#selected == 2 and selected[1] == firstC and selected[2] == secondC)
