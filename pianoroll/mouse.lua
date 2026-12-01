@@ -62,6 +62,7 @@ return function(modules)
     local stepPreview = false
     local pianoKeyGesture
     local timelineDrag
+    local songScrub
 
     function module.timelineNavigationActive()
         return timelineDrag and timelineDrag.moving
@@ -98,9 +99,33 @@ return function(modules)
         if gesture then releasePianoKey(gesture) end
     end
 
+    function module.songScrubActive()
+        return songScrub ~= nil
+    end
+
+    local function releaseScrubVoice(voice)
+        voice.release()
+        refreshPianoKeyColor(voice.note.note)
+    end
+
+    local function silenceSongScrub()
+        for key, voice in pairs(songScrub.voices) do
+            songScrub.voices[key] = nil
+            releaseScrubVoice(voice)
+        end
+        dialog.vbw.canvas_selection.visible = false
+    end
+
+    function module.cancelSongScrub()
+        if not songScrub or songScrub.switchingPattern then return end
+        silenceSongScrub()
+        songScrub = nil
+    end
+
     function module.cancelNoteInteraction()
         module.cancelPianoKeys()
         module.cancelTimelineDrag()
+        module.cancelSongScrub()
         module.xypadpos = newMouseState()
         stepPreview = false
     end
@@ -114,10 +139,11 @@ return function(modules)
         local pianorollColumns = dialog.vbw["pianorollColumns"]
         local songView = geometry.songView
         local x = module.xypadpos.songPointerX
+        local preview = songScrub or controls.checkMode("preview")
         if x and songView and songView.enabled() then
             local position = songView.positionAtX(x, pianorollColumns.width)
             local slot = position and songView.slotAt(position)
-            if not slot or slot.index ~= host.song.selected_sequence_index then
+            if not slot or (slot.index ~= host.song.selected_sequence_index and not preview) then
                 pianorollColumns.cursor = "default"
                 return
             end
@@ -125,15 +151,15 @@ return function(modules)
         local setCursor = nil
 
         --cursor per mode
-        if controls.checkMode("pen") then
-            setCursor = "pencil"
-        elseif controls.checkMode("preview") then
+        if preview then
             setCursor = "play"
+        elseif controls.checkMode("pen") then
+            setCursor = "pencil"
         else
             setCursor = "default"
         end
 
-        if module.xypadpos.mouseCursor then
+        if not songScrub and module.xypadpos.mouseCursor then
             setCursor = module.xypadpos.mouseCursor
         end
 
@@ -843,9 +869,108 @@ return function(modules)
         return false
     end
 
+    local function scrubSongAt(songView, position)
+        local gridView = dialog.vbw.pianorollColumns
+        local songPosition = songView.positionAtX(position.x, gridView.width, true)
+        local slot = songPosition and songView.slotAt(songPosition)
+        if not slot or position.y < 0 or position.y >= geometry.noteRowTop(0) then
+            silenceSongScrub()
+            return
+        end
+
+        if slot.index ~= host.song.selected_sequence_index then
+            silenceSongScrub()
+            -- Pattern selection synchronously cancels ordinary editing gestures.
+            songScrub.switchingPattern = true
+            local ok, err = pcall(songView.activateAt, math.floor(songPosition))
+            songScrub.switchingPattern = false
+            if not ok then
+                module.cancelSongScrub()
+                error(err, 0)
+            end
+        end
+
+        local notes, instrument = songView.scrubNotes(slot)
+        local target = host.noteTarget()
+        local line = songPosition - slot.start + 1
+        local voices = songScrub.voices
+        local wanted = {}
+        for _, note in ipairs(notes) do
+            if selection.posInNoteRange(line, note, target) then
+                local ins = note.ins
+                if ins == 255 then ins = instrument or host.song.selected_instrument_index - 1 end
+                local key = ins .. ":" .. note.note
+                local playing = voices[key]
+                local previous = wanted[key]
+                local continuing = playing and playing.note.column == note.column and playing.note.line == note.line
+                if continuing or not previous then wanted[key] = continuing and playing or {note = note, ins = ins} end
+            end
+        end
+        for key, voice in pairs(voices) do
+            if wanted[key] ~= voice then
+                voices[key] = nil
+                releaseScrubVoice(voice)
+            end
+        end
+        local newVoices = {}
+        for key, voice in pairs(wanted) do
+            if not voice.release then
+                voice.key = key
+                newVoices[#newVoices + 1] = voice
+            end
+        end
+        table.sort(newVoices, function(a, b) return selection.sortFunc.sortLeftOneFirst(a.note, b.note) end)
+        for _, voice in ipairs(newVoices) do
+            local note = voice.note
+            voice.release = previewModule.holdScrubNote(host.song, note.note, note.vel or 255, voice.ins)
+            if voice.release then
+                voices[voice.key] = voice
+                refreshPianoKeyColor(note.note)
+            end
+        end
+        local canvas = dialog.vbw.canvas_selection
+        canvas.origin = {x = position.x, y = 0}
+        if not canvas.visible then
+            canvas:update()
+            canvas.visible = true
+        end
+    end
+
+    local function scrubEventButton(event)
+        if event.button then return event.button end
+        local flags = event.button_flags
+        if not flags then return end
+        if flags.left then return "left" end
+        if flags.middle then return "middle" end
+        if flags.right then return "right" end
+    end
+
+    local function handleSongScrub(event, songView, button)
+        local flags = event.button_flags
+        if event.type == "down" and not songScrub and not host.song.transport.playing
+            and (button == "left" or button == "middle" or button == "right") then
+            songScrub = {button = button, voices = {}}
+        end
+        if not songScrub then return end
+        if event.type == "up" and (not event.button or event.button == songScrub.button)
+            or ((event.type == "move" or event.type == "enter") and flags and not flags[songScrub.button]) then
+            module.cancelSongScrub()
+        elseif event.type == "exit" then
+            silenceSongScrub()
+        elseif event.type == "down" or event.type == "drag" or event.type == "move" or event.type == "enter" then
+            if button == songScrub.button or (flags and flags[songScrub.button]) then
+                songView.sync()
+                scrubSongAt(songView, event.position)
+            end
+        end
+    end
+
     --handle mouse events
     function module.handleMouse(event)
-        if not host.canEditNotes() then return event end
+        if not host.canEditNotes() then
+            module.cancelSongScrub()
+            return event
+        end
         local songView = geometry.songView
         local songMode = songView and songView.enabled()
         if songMode then
@@ -854,6 +979,18 @@ return function(modules)
                 state.songPointerX = nil
             else
                 state.songPointerX = event.position.x
+            end
+            local button = scrubEventButton(event)
+            local penScrub = event.type == "down" and button == "middle" and controls.checkMode("pen")
+            if songScrub or penScrub or controls.checkMode("preview") then
+                if event.type == "wheel" then
+                    if songScrub then silenceSongScrub() end
+                    return module.handleScrollWheel(event)
+                end
+                handleSongScrub(event, songView, button)
+                module.xypadpos.songPointerX = state.songPointerX
+                module.updateCursor()
+                return
             end
             local width = dialog.vbw.pianorollColumns.width
             local position = songView.positionAtX(event.position.x, width)

@@ -149,9 +149,10 @@ return function(modules)
             or math.min(view.start + view.visibleLines(), view.total) > slot.start + slot.length)
     end
 
-    function view.positionAtX(x, width)
+    function view.positionAtX(x, width, fractional)
         if x < 0 or x >= width then return end
-        return view.start + math.floor(x / width * view.visibleLines())
+        local position = view.start + x / width * view.visibleLines()
+        return fractional and position or math.floor(position)
     end
 
     function view.dragScrollStart(x, width)
@@ -189,14 +190,49 @@ return function(modules)
         end
     end
 
-    function view.refreshPreviews()
-        local selectedTrack = song.selected_track_index
+    local function previewColumns()
         local track = song.selected_track
         local columns = track.visible_note_columns
         local muteMask = 0
         for column = 1, columns do
             if track:column_is_muted(column) then muteMask = muteMask + 2 ^ (column - 1) end
         end
+        return columns, muteMask
+    end
+
+    local function loadPreview(index, range, columns, muteMask)
+        local selectedTrack = song.selected_track_index
+        local entry = previews[index]
+        if entry and (entry.track ~= selectedTrack or entry.stale) then
+            detach(entry.observers)
+            entry = nil
+        end
+        if not entry then
+            entry = {track = selectedTrack, observers = {}, dirty = true}
+            previews[index] = entry
+            watchPreview(entry, index, selectedTrack)
+        end
+        if entry.dirty or entry.columns ~= columns or entry.muteMask ~= muteMask
+            or range.first < entry.range.first or range.last > entry.range.last then
+            local pattern = song.patterns[index]
+            local target = {sequence = pattern:track(selectedTrack), columns = song.selected_track,
+                numberOfLines = pattern.number_of_lines}
+            local notes, _, _, instrument = modules.pattern.readPatternNotes(song, 0, {}, nil, target, range)
+            entry.notes, entry.instrument = notes, instrument
+            entry.range = range
+            entry.columns, entry.muteMask, entry.dirty = columns, muteMask, false
+            modules.session.refreshStates.updateGridCanvas = true
+        end
+        return entry
+    end
+
+    function view.scrubNotes(slot)
+        local entry = loadPreview(slot.patternIndex, {first = 1, last = slot.length}, previewColumns())
+        return entry.notes, entry.instrument
+    end
+
+    function view.refreshPreviews()
+        local columns, muteMask = previewColumns()
         local visible = {}
         for _, slot in ipairs(view.visibleSlots()) do
             if slot.index ~= active then
@@ -207,29 +243,16 @@ return function(modules)
                     last = previous and math.max(last, previous.last) or last}
             end
         end
+        local activeSlot = view.activeSlot()
+        local scrubbedPattern = modules.mouse.songScrubActive() and activeSlot and activeSlot.patternIndex
         for index, entry in pairs(previews) do
-            if not visible[index] or entry.track ~= selectedTrack or entry.stale then
+            if not visible[index] and index ~= scrubbedPattern then
                 detach(entry.observers)
                 previews[index] = nil
             end
         end
         for index, range in pairs(visible) do
-            local entry = previews[index]
-            if not entry then
-                entry = {track = selectedTrack, observers = {}, dirty = true}
-                previews[index] = entry
-                watchPreview(entry, index, selectedTrack)
-            end
-            if entry.dirty or entry.columns ~= columns or entry.muteMask ~= muteMask
-                or range.first < entry.range.first or range.last > entry.range.last then
-                local pattern = song.patterns[index]
-                local target = {sequence = pattern:track(selectedTrack), columns = track,
-                    numberOfLines = pattern.number_of_lines}
-                entry.notes = modules.pattern.readPatternNotes(song, 0, {}, nil, target, range)
-                entry.range = range
-                entry.columns, entry.muteMask, entry.dirty = columns, muteMask, false
-                modules.session.refreshStates.updateGridCanvas = true
-            end
+            loadPreview(index, range, columns, muteMask)
         end
     end
 

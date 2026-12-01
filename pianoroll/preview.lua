@@ -225,6 +225,10 @@ return function(modules)
         return module.triggerNoteOfCurrentInstrument(song, pitch, true, velocity, nil, nil, "pianokey")
     end
 
+    function module.holdScrubNote(song, pitch, velocity, instrument)
+        return module.triggerNoteOfCurrentInstrument(song, pitch, true, velocity, nil, instrument, "scrub")
+    end
+
     --function to trigger a note on an instrument
     function module.triggerNoteOfCurrentInstrument(song, note_value, pressed, velocity, newOrChanged, instrument, special)
         if not host.canEditNotes(song) then return end
@@ -299,9 +303,10 @@ return function(modules)
             timeline.notesPlaying[note.pitch] = nil
             timeline.notesPlayingLine[note.pitch] = nil
         end
+        local retainedPreview = special == "pianokey" or special == "scrub"
         local existing = heldNotes[heldKey]
         if existing and existing.holders then
-            if special == "pianokey" then
+            if retainedPreview then
                 return retainNote(heldNotes, heldKey, existing, stopPianoNote)
             end
             return
@@ -325,8 +330,8 @@ return function(modules)
             end
             local note = {instrument = instrument + 1, track = track, pitch = note_value}
             heldNotes[heldKey] = note
-            if special == "pianokey" and existing then stopHeldNote(existing) end
-            if special == "pianokey" then
+            if retainedPreview and existing then stopHeldNote(existing) end
+            if retainedPreview then
                 for i = #lastTriggerNote, 1, -1 do
                     local timed = lastTriggerNote[i]
                     if timed.instrument_index == note.instrument and timed.track_index == track and timed.note == note_value then
@@ -337,7 +342,7 @@ return function(modules)
             end
             song:trigger_instrument_note_on(instrument + 1, track, note_value, velocity / 127.0)
             session.refreshStates.refreshChordDetection = true
-            if special == "pianokey" then return retainNote(heldNotes, heldKey, note, stopPianoNote) end
+            if retainedPreview then return retainNote(heldNotes, heldKey, note, stopPianoNote) end
             return function()
                 if heldNotes[heldKey] == note then release() end
             end

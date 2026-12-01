@@ -34,14 +34,20 @@ local song = {
 local reads = {}
 local editLine
 local selectedBeforePause
+local previewMode = false
+local penMode = false
 local modules = {
     host = {song = song, canEditNotes = function() return true end, isPhraseMode = function() return false end,
         noteTarget = function()
             local pattern = song.patterns[song.sequencer.pattern_sequence[song.selected_sequence_index]]
-            return {numberOfLines = pattern.number_of_lines, lpb = 4}
+            return {numberOfLines = pattern.number_of_lines, lpb = 4, tpl = 12, columns = song.selected_track}
         end},
-    geometry = {gridWidth = 16, gridStepSizeW = 10},
+    geometry = {gridWidth = 16, gridStepSizeW = 10, gridHeight = 12, gridStepSizeH = 10, noteOffset = 48},
     input = {modifier = {}}, mouse = {}, timeline = {}, grid = {noteOnStep = {}},
+    preview = {}, selection = {}, controls = {checkMode = function(mode)
+        return (previewMode and mode == "preview") or (penMode and mode == "pen")
+    end},
+    colors = {setKeyboardKeyColor = function() end},
     session = {refreshStates = {}, pauseFollowPlayerWhileEditing = function(force)
         assert(force)
         if song.transport.follow_player then
@@ -54,6 +60,7 @@ local modules = {
         preferences = {songSequenceView = {value = true}, gridWidth = {value = 16}, gridXZoom = {value = 1},
         followPlayCursor = {value = true}, scrollWheelSpeed = {value = 2}}},
     dialog = {vbw = {pianorollColumns = {width = 160, height = 120}, sp = {origin = {x = 0, y = 0}},
+        canvas_selection = {visible = false, update = function() end},
         canvas = {width = 160}, timelinemousecontrol = {width = 160, cursor = "default"}}},
     pattern = {readPatternNotes = function(_, offset, _, _, target, range)
         assert(offset == 0 and range.first <= range.last)
@@ -306,5 +313,129 @@ assert(#song.sequencer.pattern_sequence == 1 and editLine == 16)
 
 view.reset()
 assert(first.number_of_lines_observable:count() == 0 and first.linesChanged:count() == 0)
+
+require("pianoroll.pattern")(modules)
+require("pianoroll.selection")(modules)
+require("pianoroll.preview")(modules)
+local notesByTrack = {
+    [second:track(1)] = {
+        {note = 48, column = 1, line = 1, len = 1, dly = 128, end_dly = 128, ins = 0},
+        {note = 60, column = 1, line = 8, len = 1, ins = 1},
+    },
+    [first:track(1)] = {
+        {note = 60, column = 1, line = 1, len = 2, ins = 255},
+        {note = 67, column = 1, line = 4, len = 1, vel = 0xc6, ins = 1},
+    },
+}
+local scrubReads = 0
+modules.pattern.readPatternNotes = function(_, _, _, _, target, range)
+    assert(range.first == 1 and range.last == target.numberOfLines)
+    scrubReads = scrubReads + 1
+    local fallback = target.sequence == first:track(1) and 1 or 0
+    return notesByTrack[target.sequence], nil, nil, fallback
+end
+local selectedSequence = 1
+song.selected_sequence_index = nil
+setmetatable(song, {
+    __index = function(_, key)
+        if key == "selected_sequence_index" then return selectedSequence end
+    end,
+    __newindex = function(self, key, value)
+        if key == "selected_sequence_index" then
+            selectedSequence = value
+            modules.mouse.cancelSongScrub()
+            modules.mouse.cancelNoteInteraction()
+        else
+            rawset(self, key, value)
+        end
+    end,
+})
+local audio = {}
+local function audioEvent(action, instrument, track, pitch)
+    assert(track == 1)
+    audio[#audio + 1] = action .. instrument .. ":" .. pitch
+end
+function song:trigger_instrument_note_on(instrument, track, pitch)
+    audioEvent("+", instrument, track, pitch)
+end
+function song:trigger_instrument_note_off(instrument, track, pitch)
+    audioEvent("-", instrument, track, pitch)
+end
+song.instruments = {{}, {}}
+song.selected_instrument_index = 1
+song.selected_track.delay_column_visible = true
+song.selected_track.volume_column_visible = true
+song.selected_track.panning_column_visible = true
+song.sequencer.pattern_sequence = {2, 1}
+geometry.stepOffset = 0
+modules.settings.preferences.gridXZoom.value = 1
+view.sync()
+previewMode = true
+
+local mouse = modules.mouse
+local scrubCursor = modules.dialog.vbw.canvas_selection
+click("down", 2)
+assert(#audio == 0 and mouse.songScrubActive() and scrubCursor.visible)
+click("drag", 5)
+click("drag", 14)
+assert(table.concat(audio, " ") == "+1:48")
+click("drag", 15)
+assert(table.concat(audio, " ") == "+1:48 -1:48")
+click("drag", 72)
+click("drag", 81)
+assert(song.selected_sequence_index == 2 and view.start == 0 and editLine == 1)
+assert(table.concat(audio, " ") == "+1:48 -1:48 +2:60 -2:60 +2:60")
+click("drag", 72)
+assert(song.selected_sequence_index == 1 and editLine == 8 and scrubReads == 2)
+assert(table.concat(audio, " ") == "+1:48 -1:48 +2:60 -2:60 +2:60 -2:60 +2:60")
+click("exit", -1)
+assert(audio[#audio] == "-2:60" and mouse.songScrubActive() and not scrubCursor.visible)
+click("enter", 81)
+assert(audio[#audio] == "+2:60" and scrubCursor.visible)
+click("drag", 100)
+assert(audio[#audio] == "-2:60")
+click("drag", 114)
+assert(audio[#audio] == "+2:67")
+click("drag", 115)
+assert(audio[#audio] == "-2:67")
+click("drag", 81)
+click("up", 165)
+assert(audio[#audio] == "-2:60" and not mouse.songScrubActive() and not scrubCursor.visible)
+assert(next(modules.timeline.notesPlaying) == nil)
+
+modules.settings.preferences.gridXZoom.value = 4
+click("down", 21)
+assert(audio[#audio] == "+2:60")
+click("drag", 159)
+assert(audio[#audio] == "-2:60" and not scrubCursor.visible)
+click("drag", 21)
+mouse.cancelSongScrub()
+assert(audio[#audio] == "-2:60" and not mouse.songScrubActive() and not scrubCursor.visible)
+song.transport.playing = true
+click("down", 1)
+assert(song.selected_sequence_index == 2 and not mouse.songScrubActive())
+
+previewMode, penMode = false, true
+song.transport.playing = false
+modules.settings.preferences.gridXZoom.value = 1
+view.setStart(0)
+local function middleClick(kind, x)
+    mouse.handleMouse({type = kind, position = {x = x, y = 5},
+        button = kind == "up" and "middle" or nil, button_flags = {middle = kind ~= "up"}})
+end
+middleClick("down", 72)
+assert(song.selected_sequence_index == 1 and audio[#audio] == "+2:60")
+assert(mouse.songScrubActive() and modules.dialog.vbw.pianorollColumns.cursor == "play")
+middleClick("drag", 81)
+assert(song.selected_sequence_index == 2 and audio[#audio - 1] == "-2:60" and audio[#audio] == "+2:60")
+middleClick("drag", 160)
+assert(audio[#audio] == "-2:60" and mouse.songScrubActive() and not scrubCursor.visible)
+middleClick("enter", 81)
+assert(audio[#audio] == "+2:60" and scrubCursor.visible)
+middleClick("up", 81)
+assert(audio[#audio] == "-2:60" and not mouse.songScrubActive() and not scrubCursor.visible)
+assert(modules.dialog.vbw.pianorollColumns.cursor == "pencil")
+
+view.reset()
 modules.host.phraseContext = {}
 assert(not view.enabled())

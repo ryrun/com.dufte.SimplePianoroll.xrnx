@@ -540,9 +540,10 @@ return function(modules)
                 render = function(context)
                     grid.recordCanvasRender("selection")
                     context.stroke_color = colors.colorStepOn
-                    context.line_width = mouse.xypadpos.previewmode and 4 or 2
+                    local preview = mouse.xypadpos.previewmode or mouse.songScrubActive()
+                    context.line_width = preview and 4 or 2
                     context:begin_path()
-                    if mouse.xypadpos.previewmode then
+                    if preview then
                         -- Draws a vertical line in preview mode
                         context:move_to(0, 0)
                         context:line_to(0, geometry.noteRowTop(0))

@@ -113,8 +113,8 @@ return function(modules)
         end,
         sortLeftOneFirst = function(a, b)
             local x, y
-            x = a.line + a.dly / 0x100
-            y = b.line + b.dly / 0x100
+            x = a.line + (a.dly or 0) / 0x100
+            y = b.line + (b.dly or 0) / 0x100
             if x == y then
                 x = a.column
                 y = b.column
@@ -177,8 +177,8 @@ return function(modules)
     end
 
     --check if x is in range of note
-    function module.posInNoteRange(pos, note_data)
-        local target = host.noteTarget()
+    function module.posInNoteRange(pos, note_data, strictTarget)
+        local target = strictTarget or host.noteTarget()
         local columns = target.columns
         local posn = math.floor(pos * 0x100)
         local posx1 = note_data.line * 0x100
@@ -188,37 +188,40 @@ return function(modules)
         local dly
 
         --when on the right side, sub -1 so the last note is still plaing
-        if posn == (math.min(target.numberOfLines, geometry.gridWidth) + 1) * 0x100 then
+        if not strictTarget and posn == (math.min(target.numberOfLines, geometry.gridWidth) + 1) * 0x100 then
             posn = posn - 1
         end
 
         if columns.volume_column_visible then
-            if note_data.vel >= pattern.fromRenoiseHex("C0") and note_data.vel <= pattern.fromRenoiseHex("CF") then
-                cut = note_data.vel - pattern.fromRenoiseHex("C0")
+            local velocity = note_data.vel or 255
+            local endVelocity = note_data.end_vel or 255
+            if velocity >= pattern.fromRenoiseHex("C0") and velocity <= pattern.fromRenoiseHex("CF") then
+                cut = velocity - pattern.fromRenoiseHex("C0")
             end
-            if note_data.end_vel >= pattern.fromRenoiseHex("C0") and note_data.end_vel <= pattern.fromRenoiseHex("CF") then
-                endcut = note_data.end_vel - pattern.fromRenoiseHex("C0")
+            if endVelocity >= pattern.fromRenoiseHex("C0") and endVelocity <= pattern.fromRenoiseHex("CF") then
+                endcut = endVelocity - pattern.fromRenoiseHex("C0")
             end
-            if note_data.vel >= pattern.fromRenoiseHex("Q0") and note_data.vel <= pattern.fromRenoiseHex("QF") then
-                dly = note_data.vel - pattern.fromRenoiseHex("Q0")
+            if velocity >= pattern.fromRenoiseHex("Q0") and velocity <= pattern.fromRenoiseHex("QF") then
+                dly = velocity - pattern.fromRenoiseHex("Q0")
             end
         end
         if columns.panning_column_visible then
-            if note_data.pan >= pattern.fromRenoiseHex("C0") and note_data.pan <= pattern.fromRenoiseHex("CF") and cut == nil then
-                cut = note_data.pan - 0xc0
+            local pan = note_data.pan or 255
+            if pan >= pattern.fromRenoiseHex("C0") and pan <= pattern.fromRenoiseHex("CF") and cut == nil then
+                cut = pan - 0xc0
             end
-            if note_data.pan >= pattern.fromRenoiseHex("Q0") and note_data.pan <= pattern.fromRenoiseHex("QF") and dly == nil then
-                dly = note_data.pan - pattern.fromRenoiseHex("Q0")
+            if pan >= pattern.fromRenoiseHex("Q0") and pan <= pattern.fromRenoiseHex("QF") and dly == nil then
+                dly = pan - pattern.fromRenoiseHex("Q0")
             end
         end
 
         if columns.delay_column_visible then
-            posx1 = posx1 + note_data.dly
+            posx1 = posx1 + (note_data.dly or 0)
             if endcut and endcut > 0 then
                 endcut = 0x100 / target.tpl * math.min(endcut, target.tpl)
                 posx2 = posx2 - endcut
             else
-                posx2 = posx2 + note_data.end_dly
+                posx2 = posx2 + (note_data.end_dly or 0)
             end
         elseif endcut and endcut > 0 then
             endcut = 0x100 - 0x100 / target.tpl * math.min(endcut, target.tpl)

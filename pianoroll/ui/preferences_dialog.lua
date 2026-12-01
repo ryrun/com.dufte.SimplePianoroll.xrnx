@@ -44,6 +44,7 @@ return function(modules)
                                     value = preferences.songSequenceView.value and 2 or 1,
                                     width = "50%",
                                     notifier = function(value)
+                                        if value == 1 then modules.mouse.cancelSongScrub() end
                                         preferences.songSequenceView.value = value == 2
                                         session.refreshStates.refreshAfterPreferencesClose = true
                                     end,

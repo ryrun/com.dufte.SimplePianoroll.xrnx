@@ -80,6 +80,7 @@ return function(modules)
     local function cancelNoteDrag()
         mouse.cancelPianoKeys()
         mouse.cancelTimelineDrag()
+        mouse.cancelSongScrub()
         if dragRefreshPending then
             dragRefreshPending = false
             editor.afterEditProcessTime = nil
@@ -410,6 +411,7 @@ return function(modules)
         song.transport.playing_observable:add_notifier(function()
             if song.transport.playing then
                 mouse.cancelPianoKeys()
+                mouse.cancelSongScrub()
                 input.clearHeldNotes()
                 preview.stopPreviewNotes(song)
             end
@@ -664,7 +666,11 @@ return function(modules)
                     if geometry.songView then geometry.songView.reset() end
                 end)
                 host.tool.app_release_document_observable:add_notifier(mouse.cancelPianoKeys)
+                host.tool.app_release_document_observable:add_notifier(mouse.cancelSongScrub)
                 host.tool.app_release_document_observable:add_notifier(function() input.clearHeldNotes() end)
+            end
+            if host.tool.tool_will_unload_observable then
+                host.tool.tool_will_unload_observable:add_notifier(mouse.cancelSongScrub)
             end
             appNewDoc()
         end
