@@ -573,7 +573,7 @@ return function(modules)
             releasePianoKey(gesture)
             gesture.pitch = pitch
             if pitch ~= nil then
-                gesture.release = previewModule.triggerNoteOfCurrentInstrument(host.song, pitch, true)
+                gesture.release = previewModule.holdPianoKey(host.song, pitch)
                 refreshPianoKeyColor(pitch)
             end
         end

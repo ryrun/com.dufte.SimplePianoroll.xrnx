@@ -135,4 +135,52 @@ releaseInstrument()
 releaseInstrument()
 assert(#events == eventCount + 4 and events[#events].type == "off" and events[#events].note == 69)
 
+local function checkOverlappingKeys(on, off, firstToRelease)
+    local start = #events
+    local keyboard = assert(preview.holdPianoKey(song, 68, 64))
+    local mouseKey = assert(preview.holdPianoKey(song, 68))
+    local first, last = keyboard, mouseKey
+    if firstToRelease == "mouse" then first, last = mouseKey, keyboard end
+    assert(#events == start + 1 and events[#events].type == on)
+    first()
+    first()
+    assert(#events == start + 1)
+    last()
+    assert(#events == start + 2 and events[#events].type == off and events[#events].note == 68)
+end
+
+local function checkCleanup(off)
+    local keyboard = assert(preview.holdPianoKey(song, 68))
+    local mouseKey = assert(preview.holdPianoKey(song, 68))
+    local start = #events
+    preview.stopPreviewNotes(song)
+    assert(#events == start + 1 and events[#events].type == off)
+    keyboard()
+    mouseKey()
+    assert(#events == start + 1)
+end
+
+song.selected_track_index = 2
+preview.stopPhraseNotePreviews()
+checkOverlappingKeys("on", "off", "mouse")
+checkOverlappingKeys("on", "off", "keyboard")
+checkCleanup("off")
+
+local keyboard = assert(preview.holdPianoKey(song, 68))
+local mouseKey = assert(preview.holdPianoKey(song, 68))
+local start = #events
+mouseKey()
+local nextKey = assert(preview.holdPianoKey(song, 69))
+nextKey()
+assert(#events == start + 2 and events[#events].note == 69 and events[#events].type == "off")
+assert(modules.timeline.notesPlaying[68])
+keyboard()
+assert(#events == start + 3 and events[#events].note == 68 and events[#events].type == "off")
+
+modules.host.isPhraseMode = function() return true end
+context.phrase.instrument_column_visible = true
+checkOverlappingKeys("sample_on", "sample_off", "mouse")
+checkOverlappingKeys("sample_on", "sample_off", "keyboard")
+checkCleanup("sample_off")
+
 renoise = savedRenoise

@@ -9,8 +9,7 @@ local modules = {
     input = {}, mouse = {}, geometry = {},
     colors = {}, dialog = {vbw = keys}, timeline = {notesPlaying = {}, notesOnStep = {}},
     settings = {preferences = {swapCtrlAlt = {value = false}, useTrackColorFor = {value = 1}}},
-    preview = {triggerNoteOfCurrentInstrument = function(_, pitch, pressed)
-        assert(pressed)
+    preview = {holdPianoKey = function(_, pitch)
         events[#events + 1] = pitch
         return function() events[#events + 1] = -pitch end
     end},
@@ -93,3 +92,13 @@ selected = {firstC, e}
 event("down", 1, {control = true})
 event("up", 1)
 assert(#selected == 2 and selected[1] == firstC and selected[2] == secondC)
+
+modules.timeline.notesPlaying[60] = 1
+event("down", 1)
+event("drag", 3)
+assert(keys.k1.color == "pressed" and keys.k3.color == "pressed")
+event("up", 3)
+assert(keys.k1.color == "pressed" and keys.k3.color == "white")
+modules.timeline.notesPlaying[60] = nil
+colors.setKeyboardKeyColor(1, false)
+assert(keys.k1.color == "white")

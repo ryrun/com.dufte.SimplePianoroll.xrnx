@@ -75,7 +75,8 @@ dialog.windowObj = {visible = true, close = function() end}
 local modules = {
     session = {}, host = {}, dialog = dialog, editor = {}, controls = {},
     grid = {cancelDragMeasurement = function() end}, preview = {}, timeline = {}, selection = {resetPatternSnapshot = function() end}, geometry = {},
-    actions = {}, input = {}, mouse = {cancelPianoKeys = function() end}, histogram = {}, toolbar = {}, toolPanel = {}, pattern = {},
+    actions = {}, input = {clearHeldNotes = function() end}, mouse = {cancelPianoKeys = function() end},
+    histogram = {}, toolbar = {}, toolPanel = {}, pattern = {},
     auxiliaryUi = {dialogVars = {}}, colors = {colorDefault = {}, colorStepOn = {}},
     settings = {
         preferences = {showToolPanel = {value = true}, gridXZoom = {value = 1}, gridWidth = {value = 64}},

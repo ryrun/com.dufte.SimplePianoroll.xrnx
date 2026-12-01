@@ -57,7 +57,8 @@ local modules = {
     grid = {noteData = {}}, colors = {setNoteColor = function() end, setKeyboardKeyColor = function() end},
     input = {}, timeline = {notesPlaying = {}, notesPlayingLine = {}}, scale = {noteInScale = function() return true end},
     chordStamping = {chordPainter = {0}, chordPainterUpperNoteLimit = 119},
-    preview = {stopInstrumentNoteIfPlaying = function() end, triggerNoteOfCurrentInstrument = function() end},
+    preview = {stopInstrumentNoteIfPlaying = function() end, triggerNoteOfCurrentInstrument = function() end,
+        holdPianoKey = function() end},
     settings = {preferences = {
         addNoteColumnsIfNeeded = {value = true},
         setVelPanDlyLenFromLastNote = {value = false},

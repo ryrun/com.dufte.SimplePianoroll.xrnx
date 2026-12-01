@@ -37,9 +37,24 @@ return function(modules)
 
     --table to save last playing note for qwerty playing
     local lastKeyboardNote = {}
+    local keyboardPreviews = {}
+
+    local function releaseKeyboardPreview(pitch)
+        local held = keyboardPreviews[pitch]
+        if not held then return end
+        keyboardPreviews[pitch] = nil
+        if held.release then held.release() end
+        if held.phrase then
+            timeline.notesPlaying[pitch] = nil
+            timeline.notesPlayingLine[pitch] = nil
+        end
+        local row = geometry.noteValue2GridRowOffset(pitch)
+        if row ~= nil then colors.setKeyboardKeyColor(row, false) end
+    end
 
     function module.clearHeldNotes()
         lastKeyboardNote = {}
+        for pitch in pairs(keyboardPreviews) do releaseKeyboardPreview(pitch) end
     end
 
     function module.setNoteEditMode(mode)
@@ -735,15 +750,7 @@ return function(modules)
                         end
                     end
                     if not othernote then
-                        if phraseMode then
-                            timeline.notesPlaying[note] = nil
-                            timeline.notesPlayingLine[note] = nil
-                        end
-                        row = geometry.noteValue2GridRowOffset(note)
-                        preview.triggerNoteOfCurrentInstrument(host.song, note, false)
-                        if row ~= nil then
-                            colors.setKeyboardKeyColor(row, false, false)
-                        end
+                        releaseKeyboardPreview(note)
                     end
                     if modifiers == "" then
                         handled = true
@@ -767,7 +774,10 @@ return function(modules)
                     row = geometry.noteValue2GridRowOffset(lastKeyboardNote[key.name .. i])
                     if not othernote then
                         if phraseMode then timeline.notesPlaying[note] = key.velocity or controls.currentNoteVelocity end
-                        preview.triggerNoteOfCurrentInstrument(host.song, lastKeyboardNote[key.name .. i], true, key.velocity)
+                        keyboardPreviews[note] = {
+                            phrase = phraseMode,
+                            release = preview.holdPianoKey(host.song, note, key.velocity),
+                        }
                     end
                     if row ~= nil then
                         colors.setKeyboardKeyColor(row, true, false)

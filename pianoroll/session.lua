@@ -348,6 +348,7 @@ return function(modules)
             observeSelectedPattern()
             if host.isPhraseMode() then return end
             cancelNoteDrag()
+            input.clearHeldNotes()
             obsPianoRefresh()
             editor.pasteCursor = {}
             if dialog.stepSlider then dialog.stepSlider.value = 0 end
@@ -360,6 +361,7 @@ return function(modules)
             observeTrack(host.song.selected_track)
             if host.isPhraseMode() then return end
             cancelNoteDrag()
+            input.clearHeldNotes()
             obsPianoRefresh()
             if not host.canEditNotes() then
                 suspendNoteEditing()
@@ -376,6 +378,7 @@ return function(modules)
         song.transport.playing_observable:add_notifier(function()
             if song.transport.playing then
                 mouse.cancelPianoKeys()
+                input.clearHeldNotes()
                 preview.stopPreviewNotes(song)
             end
             obsColumnRefresh()
@@ -591,6 +594,7 @@ return function(modules)
             end
         else
             cancelNoteDrag()
+            input.clearHeldNotes()
             if host.isPhraseMode() then
                 preview.stopPhraseNotePreviews()
                 preview.stopPhrase()
@@ -622,6 +626,7 @@ return function(modules)
             if host.tool.app_release_document_observable then
                 host.tool.app_release_document_observable:add_notifier(detachPattern)
                 host.tool.app_release_document_observable:add_notifier(mouse.cancelPianoKeys)
+                host.tool.app_release_document_observable:add_notifier(function() input.clearHeldNotes() end)
             end
             appNewDoc()
         end
@@ -636,6 +641,7 @@ return function(modules)
         --only create pianoroll grid, when window is not created and not visible
         if not dialog.windowObj or not dialog.windowObj.visible then
             cancelNoteDrag()
+            input.clearHeldNotes()
             timeline.lastStepOn = nil
             --reset lowest / highest note for center view
             grid.lowestNote = nil
