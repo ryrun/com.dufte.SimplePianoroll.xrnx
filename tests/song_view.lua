@@ -104,8 +104,9 @@ view.refreshPreviews()
 assert(#reads == 2)
 
 local function click(kind, x, button)
-    modules.mouse.handleMouse({type = kind, position = {x = x, y = 5}, button = button or "left",
-        button_flags = {left = kind ~= "up"}})
+    button = button or "left"
+    modules.mouse.handleMouse({type = kind, position = {x = x, y = 5}, button = button,
+        button_flags = {[button] = kind ~= "up"}})
 end
 click("down", 80, "right")
 click("up", 80, "right")
@@ -124,6 +125,30 @@ assert(#view.visibleSlots() == 3 and view.start == 8)
 view.refreshPreviews()
 assert(first.linesChanged:count() == 1)
 assert(view.previewNotes(view.slots[1]) == view.previewNotes(view.slots[3]))
+penMode = true
+local stopped = 0
+modules.preview.triggerNoteOfCurrentInstrument = function(currentSong, target, pressed)
+    assert(currentSong == song and target == "sel" and pressed == false)
+    assert(#modules.selection.noteSelection == 1, "Release the preview before clearing its selection")
+    modules.mouse.xypadpos.mousepreview = false
+    stopped = stopped + 1
+end
+modules.selection.updateNoteSelection = function(note, clear)
+    assert(note == nil and clear == true)
+    modules.selection.noteSelection = {}
+end
+for _, x in ipairs({20, 100}) do
+    modules.selection.noteSelection = {{note = 48}}
+    modules.mouse.xypadpos.mousepreview = true
+    click("down", x, "right")
+    assert(#modules.selection.noteSelection == 0)
+    click("drag", 55, "right")
+    click("up", 55, "right")
+    assert(not modules.mouse.xypadpos.removemode and not modules.mouse.noteGestureActive())
+    assert(song.selected_sequence_index == 2 and editLine == 1)
+end
+assert(stopped == 2)
+penMode = false
 assert(view.activateAt(24) and song.selected_sequence_index == 3 and view.start == 8)
 assert(view.activeSlot().patternIndex == 1 and geometry.stepOffset == -16)
 

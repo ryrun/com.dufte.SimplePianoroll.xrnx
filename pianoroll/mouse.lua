@@ -965,6 +965,13 @@ return function(modules)
         end
     end
 
+    local function clearSelectionForEraser()
+        if module.xypadpos.mousepreview then
+            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
+        end
+        selection.updateNoteSelection(nil, true)
+    end
+
     --handle mouse events
     function module.handleMouse(event)
         if not host.canEditNotes() then
@@ -1002,8 +1009,12 @@ return function(modules)
             local slot = position and songView.slotAt(position)
             if not slot or slot.index ~= host.song.selected_sequence_index then
                 if event.type == "down" then
-                    if slot and event.button == "left" and songView.activateAt(position) then
-                        module.xypadpos.gestureActive = false
+                    if slot then
+                        if event.button == "left" and songView.activateAt(position) then
+                            module.xypadpos.gestureActive = false
+                        elseif button == "right" and controls.checkMode("pen") then
+                            clearSelectionForEraser()
+                        end
                     end
                     module.xypadpos.activatingSongSlot = true
                     return
@@ -1154,10 +1165,7 @@ return function(modules)
                     if controls.checkMode("pen") then
                         if not module.xypadpos.removemode then
                             module.xypadpos.removemode = true
-                            if module.xypadpos.mousepreview then
-                                previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
-                            end
-                            selection.updateNoteSelection(nil, true)
+                            clearSelectionForEraser()
                         end
                     else
                         module.xypadpos.previewmode = true
