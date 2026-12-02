@@ -691,7 +691,6 @@ require("pianoroll.pattern")(modules)
 require("pianoroll.selection")(modules)
 trackA.visible_note_columns = 2
 trackA.column_is_muted = function() return false end
-preferences.minSizeOfNoteButton = {value = 4}
 song.selected_track, song.selected_track_index = trackA, 1
 modules.geometry.noteOffset = 0
 dialog.vb, dialog.vbw = vb, views

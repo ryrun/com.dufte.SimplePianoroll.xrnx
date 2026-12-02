@@ -683,6 +683,12 @@ assert(views.pianorollColumns.cursor == "resize_horizontal")
 delayed.step = 0
 mouseEvent("move", 82, 75, hoverNote)
 assert(views.pianorollColumns.cursor == "move")
+delayed.step, views.first.origin.x, views.first.width = 7, 96, 32
+mouseEvent("move", 127, 75, hoverNote)
+assert(views.pianorollColumns.cursor == "move", "A clipped delayed end must not offer a resize grip")
+mouseEvent("move", 97, 75, hoverNote)
+assert(views.pianorollColumns.cursor == "resize_horizontal")
+views.first.origin.x = 81
 delayed.step, views.first.width = 6, 32
 modules.grid.startDragMeasurement = function() end
 local redrawn

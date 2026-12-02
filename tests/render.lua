@@ -6,10 +6,25 @@ local function testRedraw()
         remove_child = function(_, button) removed[button] = true end,
     }
     local viewBuilder = {}
+    local autoSizeLabels = false
     function viewBuilder:button(props)
         props.visible = true
-        views[props.id] = props
-        return props
+        local button = props
+        if autoSizeLabels and props.text then
+            local function applyLabel(text)
+                props.text = text
+                if text ~= "" then props.size = {width = 28, height = 17} end
+            end
+            applyLabel(props.text)
+            button = setmetatable({}, {
+                __index = props,
+                __newindex = function(_, key, value)
+                    if key == "text" then applyLabel(value) else props[key] = value end
+                end,
+            })
+        end
+        views[props.id] = button
+        return button
     end
     local lines = {}
     for i = 1, 16 do lines[i] = {note_column = function() return {note_string="C-4"} end} end
@@ -18,7 +33,7 @@ local function testRedraw()
             stepOffset=1, noteValue2GridRowOffset=function(note) return note-47 end},
         host = {song={selected_pattern_track={lines=lines},selected_track={
             volume_column_visible=true,panning_column_visible=true,delay_column_visible=true}, transport={tpl=12,lpb=4}}},
-        settings = {preferences={gridXZoom={value=1},minSizeOfNoteButton={value=6}},
+        settings = {preferences={gridXZoom={value=1}},
             defaultPreferences={gridXZoomMax=4}},
         colors = {setNoteColor = function() end, setKeyboardKeyColor = function() end},
         dialog={vb=viewBuilder,vbw=views}, timeline={lastStepOn=2}, session={refreshStates={}},
@@ -158,6 +173,47 @@ local function testRedraw()
     geometry.gridWidth = 64
     geometry.stepOffset = 12
     prefs.gridXZoom.value = 4
+    -- Tracker rows 01+60 and 02+A0, next to a note from row 00 to row 02.
+    for step = #lines + 1, 256 do lines[step] = lines[1] end
+    autoSizeLabels = true
+    for _, zoom in ipairs({1, 1.05, 1.25, 2.5, 4}) do
+        prefs.gridXZoom.value = zoom
+        local edge = math.ceil(geometry.gridWidth * zoom)
+        local lineScale = edge / geometry.gridWidth
+        grid.clearNoteButtons()
+        local function checkBounds(step, pitch, length, startDelay, endDelay, offset, expectedLeft, expectedRight)
+            geometry.stepOffset = offset
+            local row = pitch - 47
+            grid.drawNotesToGrid({{column = 1, line = step + offset, step = step, rowIndex = row, note = pitch,
+                len = length, noteString = "Note", ins = 0, dly = startDelay, end_dly = endDelay}})
+            local key = grid.noteKey(step, row, 1)
+            local button = assert(grid.getNoteButtons(key))
+            local function assertBounds()
+                assert(button.origin.x == math.floor(expectedLeft / lineScale + 0.5))
+                assert(button.origin.x + button.size.width == math.floor(expectedRight / lineScale + 0.5))
+            end
+            assertBounds()
+            grid.redrawNotes({assert(grid.findNoteAt(step, row, 1))})
+            assert(grid.getNoteButtons(key) == button)
+            assertBounds()
+        end
+        checkBounds(1, 60, 2, 0, 0, 0, 0, 32)
+        checkBounds(2, 61, 1, 0x60, 0xa0, 0, 22, 42)
+        checkBounds(2, 62, 1, 0x10, 0, 0, 17, 32)
+        checkBounds(2, 63, 1, 0, 0x10, 0, 16, 33)
+        checkBounds(2, 64, 1, 0x60, 0x60, 0, 22, 38)
+        checkBounds(2, 65, 1, 0xa0, 0x60, 0, 26, 38)
+        -- Starts one line apart with the same delayed Note-Off must share an edge.
+        checkBounds(1, 62, 2, 0, 0xa0, 0, 0, 42)
+        checkBounds(2, 64, 1, 0, 0xa0, 0, 16, 42)
+        checkBounds(2, 68, 1, 0xff, 0, 0, 32 - lineScale, 32)
+        checkBounds(0, 66, 1, 0, 0xa0, 1, 0, 10)
+        checkBounds(edge, 67, 1, 0x60, 0xa0, 0, (edge - 1) * 16 + 6, edge * 16)
+        checkBounds(edge, 68, 1, 0xff, 0, 0, edge * 16 - lineScale, edge * 16)
+    end
+    autoSizeLabels = false
+    grid.clearNoteButtons()
+    geometry.stepOffset = 0
     modules.host.song.selected_pattern.number_of_lines = 256
     views.canvas.width = 1024
     views.canvas.update = function() end
@@ -198,7 +254,6 @@ local function testRedraw()
         for line = 0, visibleLines do assert(recorded.lines[line * pixelsPerLine]) end
     end
     prefs.gridXZoom.value = 4
-    prefs.minSizeOfNoteButton.value = 10
     local short = {column = 1, line = 2, step = 2, rowIndex = 13, note = 60, len = 1,
         noteString = "C-4", ins = 0}
     local delayed = {column = 1, line = 5, step = 5, rowIndex = 13, note = 60, len = 1,
@@ -207,7 +262,7 @@ local function testRedraw()
     local shortButton = assert(grid.getNoteButtons("2_13_1"))
     local delayedButton = assert(grid.getNoteButtons("5_13_1"))
     assert(shortButton.origin.x == 4 and shortButton.size.width == 4)
-    assert(delayedButton.origin.x == 16.5 and delayedButton.size.width == 3.5)
+    assert(delayedButton.origin.x == 17 and delayedButton.size.width == 3)
     local retriggered = {column = 2, line = 6, step = 6, rowIndex = 14, note = 61, len = 1,
         noteString = "C#4", ins = 0, vel = 435, pan = 200, dly = 32}
     grid.drawNotesToGrid({retriggered})

@@ -306,9 +306,8 @@ return function(modules)
         local addWidth
         local cutValue
         local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
-        local gridStepSizeWScaled = geometry.gridStepSizeW / (gW / geometry.gridWidth)
-        local minButtonWidth = l_math_max(1, preferences.minSizeOfNoteButton.value)
-        local compactNotes = gridStepSizeWScaled < minButtonWidth + 2
+        local gridWidthPx = geometry.gridWidth * geometry.gridStepSizeW
+        local gridStepSizeWScaled = gridWidthPx / gW
 
 
         --resort, left ones first, higest column
@@ -447,21 +446,7 @@ return function(modules)
 
                 --only process notes on steps and visibility, when there is a valid row
                 if current_note_rowIndex >= 1 and current_note_rowIndex <= geometry.gridHeight then
-                    --change note display len and note step (x position)
-                    local s = current_note_step
-                    local e = current_note_step + current_note_len - 1
-                    -- outside grid?
-                    if e < 1 or s > gW or current_note_len <= 0 then
-                        current_note_len = 0
-                    else
-                        -- set xpos(step) and len so it stays in visible grid
-                        if s < 1 then s = 1 end
-                        if e > gW then e = gW end
-                        current_note_step = s
-                        current_note_len  = e - s + 1
-                    end
-                    --display note button, note len is greater 0 and when the row is visible
-                    if current_note_len > 0 then
+                    if current_note_step <= gW and current_note_len > 0 then
                         retriggerWidth = 0
                         delayWidth = 0
                         addWidth = 0
@@ -499,8 +484,6 @@ return function(modules)
                             end
                         end
 
-                        buttonWidth = (gridStepSizeWScaled * current_note_len)
-
                         if delayWidth > 0 then
                             delayWidth = delayWidth - 416
                             if delayWidth < ticksPerLine then
@@ -510,36 +493,23 @@ return function(modules)
                             end
                         end
 
-                        if cutValue and cutValue > 0 then
-                            cutValue = cutValue - 192
-                            if cutValue < ticksPerLine then
-                                buttonWidth = buttonWidth -
-                                    (gridStepSizeWScaled / 100 * (100 / ticksPerLine * (ticksPerLine - cutValue)))
-                            end
+                        local endStep = current_note_step - 1 + current_note_len
+                        if cutValue and cutValue - 192 < ticksPerLine then
+                            endStep = endStep - 1 + (cutValue - 192) / ticksPerLine
                         end
-
                         if l_song_st.delay_column_visible then
-                            if current_note_dly > 0 then
-                                delayWidth = l_math_max(current_note_dly, delayWidth)
-                            end
-                            if current_note_end_dly > 0 then
-                                addWidth = l_math_max(current_note_end_dly, addWidth)
-                            end
+                            delayWidth = l_math_max(current_note_dly, delayWidth)
+                            addWidth = current_note_end_dly
                         end
 
-                        if geometry.stepOffset >= current_note_line then
-                            delayWidth = 0
-                        elseif delayWidth > 0 then
-                            delayWidth = gridStepSizeWScaled / 0x100 * delayWidth
-                            if not compactNotes then delayWidth = l_math_max(l_math_floor(delayWidth), 1) end
-                            buttonWidth = buttonWidth - delayWidth
-                        end
-
-                        if addWidth > 0 and (current_note_step + current_note_len) - 1 < gW then
-                            addWidth = gridStepSizeWScaled / 0x100 * addWidth
-                            if not compactNotes then addWidth = l_math_max(l_math_floor(addWidth), 1) end
-                            buttonWidth = buttonWidth + addWidth
-                        end
+                        local noteStartX = l_math_max(0, (current_note_step - 1 + delayWidth / 0x100) * gridStepSizeWScaled)
+                        local endX = l_math_min(gridWidthPx, (endStep + addWidth / 0x100) * gridStepSizeWScaled)
+                        if endX <= noteStartX then goto continue end
+                        -- Snap shared endpoints before sizing the native button. Rounding its
+                        -- origin and width separately can split notes with the same end.
+                        local buttonEndX = l_math_max(1, l_math_floor(endX + 0.5))
+                        local startX = l_math_min(l_math_floor(noteStartX + 0.5), buttonEndX - 1)
+                        buttonWidth = buttonEndX - startX
 
                         --recalc retrigger value, reset it to 0, when greater than tpl
                         if retriggerWidth > 0 then
@@ -548,12 +518,6 @@ return function(modules)
                                 retriggerWidth = 0
                             end
                         end
-
-                        -- The minimum width and frame can cover multiple lines when zoomed out.
-                        local horizontalFrame = compactNotes and 0 or 2
-                        local startX = (current_note_step - 1) * gridStepSizeWScaled + delayWidth
-                        local endX = l_math_min(startX + buttonWidth, gW * gridStepSizeWScaled)
-                        buttonWidth = l_math_max(buttonWidth, compactNotes and 1 or minButtonWidth)
 
                         --remove button text, when button width is smaller than 18
                         if buttonWidth < 18 then
@@ -565,20 +529,21 @@ return function(modules)
                             viewsByNoteKey[current_note_index] = views
                         end
                         local origin = {
-                            x = startX - horizontalFrame / 2,
+                            x = startX,
                             y = geometry.noteRowTop(current_note_rowIndex) - 1,
                         }
-                        local size = {width = buttonWidth + horizontalFrame, height = geometry.gridStepSizeH + 2}
+                        local size = {width = buttonWidth, height = geometry.gridStepSizeH + 2}
                         local btn = views.button
                         if btn then
-                            btn.origin = origin
-                            btn.size = size
-                            btn.text = current_note_string
+                            if btn.text ~= current_note_string then btn.text = current_note_string end
                             if not btn.visible then btn.visible = true end
                         else
-                            btn = createNoteButton(views, {origin = origin, size = size, text = current_note_string}, false)
+                            btn = createNoteButton(views, {text = current_note_string}, false)
                             views.button = btn
                         end
+                        -- Renoise can resize a native button when it lays out a new label.
+                        btn.origin = origin
+                        btn.size = size
 
                         buttonShown = true
                         colors.setNoteColor(views.note, isPlaying, isInSelection)
@@ -586,9 +551,10 @@ return function(modules)
                         if retriggerWidth > 0 and geometry.stepOffset < current_note_line then
                             local tickWidth = gridStepSizeWScaled / ticksPerLine
                             local markerWidth = l_math_max(1, l_math_min(3, retriggerWidth * tickWidth))
-                            local rightEdge = l_math_min(endX, current_note_step * gridStepSizeWScaled)
+                            local rightEdge = l_math_min(startX + buttonWidth, endX,
+                                current_note_step * gridStepSizeWScaled)
                             for tick = retriggerWidth, ticksPerLine - 1, retriggerWidth do
-                                local x = startX + tick * tickWidth
+                                local x = noteStartX + tick * tickWidth
                                 local width = l_math_min(markerWidth, rightEdge - x)
                                 if width < 1 then break end
                                 local index = segmentsShown + 1

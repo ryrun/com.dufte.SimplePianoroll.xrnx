@@ -115,23 +115,6 @@ return function(modules)
                             auxiliaryUi.vbp:horizontal_aligner {
                                 mode = "justify",
                                 auxiliaryUi.vbp:text {
-                                    text = "Min size of a note button (px):",
-                                },
-                                auxiliaryUi.vbp:valuebox {
-                                    min = 2,
-                                    max = 16,
-                                    bind = preferences.minSizeOfNoteButton,
-                                    tostring = function(v)
-                                        return string.format("%i", v)
-                                    end,
-                                    tonumber = function(v)
-                                        return tonumber(v)
-                                    end
-                                },
-                            },
-                            auxiliaryUi.vbp:horizontal_aligner {
-                                mode = "justify",
-                                auxiliaryUi.vbp:text {
                                     text = "Click area size for scaling (px):",
                                 },
                                 auxiliaryUi.vbp:valuebox {

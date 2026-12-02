@@ -170,7 +170,8 @@ return function(modules)
         if isRetrigger then return end
         local left = preferences.resizeNotesFromLeftEdge and preferences.resizeNotesFromLeftEdge.value
             and note.step >= 1
-        local right = note.step + note.len - 1 <= visibleLines
+        local endDelay = host.noteTarget().columns.delay_column_visible and (note.end_dly or 0) or 0
+        local right = note.step + note.len - 1 + endDelay / 0x100 <= visibleLines
         local zone = preferences.clickAreaSizeForScalingPx.value
         if left then zone = math.min(zone, button.width / 3) end
         if left and x <= button.origin.x + zone then return "left" end
