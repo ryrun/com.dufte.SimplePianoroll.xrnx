@@ -195,6 +195,7 @@ require("pianoroll.ui.grid")(modules)
 require("pianoroll.ui.toolbar")(modules)
 require("pianoroll.ui.tool_panel")(modules)
 local views = {
+    timelinemousecontrol = {cursor = "zoom"},
     locked_track_label = {update = function() end}, canvas_selection = {visible = true}, canvas_ghosttrack = {visible = true},
     pianorollColumns = {remove_child = function() end}, se = {}, sp = {}, trackcolor = {}, chorddetection = {},
     currentscale = {text = ""}, notepreview = {}, key_state = {}, k1 = {active = false}, k2 = {active = false},
@@ -286,6 +287,7 @@ modules.host.app.show_custom_dialog = function(_, name, _, handler)
 end
 modules.session.main_function()
 assert(dialog.windowObj.visible and modules.grid.lockedTrackText == "MASTER TRACK")
+assert(views.timelinemousecontrol.cursor == "default")
 assert(title == "Simple Pianoroll vtest")
 assert(views.trackcolor.text == "MASTER TRACK" and not views.trackcolor.active)
 song.selected_pattern_index = 13
@@ -306,6 +308,7 @@ assert(keyHandler(dialog.windowObj, key) == key and song.transport.edit_mode)
 switchTrack(trackA)
 assert(modules.session.refreshStates.refreshPianoRollNeeded)
 dialog.setNoteControlsEnabled(true)
+assert(views.timelinemousecontrol.cursor == "zoom")
 assert(views.mode_pen.active and undo.active)
 undo.notifier()
 assert(undoCalls == 1)

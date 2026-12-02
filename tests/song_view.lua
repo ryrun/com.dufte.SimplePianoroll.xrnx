@@ -229,23 +229,25 @@ local function timelineEvent(kind, button, x, y)
     modules.mouse.handleTimelineMouse({type = kind, button = button, position = {x = x, y = y}})
 end
 local ruler = modules.dialog.vbw.timelinemousecontrol
+modules.dialog.setNoteControlsEnabled(true)
+assert(ruler.cursor == "zoom")
 song.selected_sequence_index = 4
 view.sync()
 modules.settings.preferences.gridXZoom.value = 2
 view.setStart(63)
 timelineEvent("down", "middle", 80, 10)
 timelineEvent("up", "middle", 80, 10)
-assert(view.start == 63 and ruler.cursor == "default")
+assert(view.start == 63 and ruler.cursor == "zoom")
 timelineEvent("down", "middle", 80, 10)
 timelineEvent("drag", "middle", 60, 10)
 assert(view.start == 67 and view.visibleLines() == 32 and ruler.cursor == "zoom")
 timelineEvent("up", "middle", 200, 10)
-assert(not modules.mouse.timelineNavigationActive() and ruler.cursor == "default")
+assert(not modules.mouse.timelineNavigationActive() and ruler.cursor == "zoom")
 modules.mouse.handleTimelineMouse({type = "down", button_flags = {middle = true}, position = {x = 80, y = 10}})
 modules.mouse.handleTimelineMouse({type = "move", button_flags = {middle = true}, position = {x = 70, y = 10}})
 assert(view.start == 69 and ruler.cursor == "zoom")
 modules.mouse.handleTimelineMouse({type = "enter", button_flags = {}, position = {x = 70, y = 10}})
-assert(not modules.mouse.timelineNavigationActive() and ruler.cursor == "default")
+assert(not modules.mouse.timelineNavigationActive() and ruler.cursor == "zoom")
 timelineEvent("drag", "middle", 80, 10)
 timelineEvent("drag", "middle", 90, 10)
 assert(view.start == 67 and ruler.cursor == "zoom")
@@ -261,7 +263,7 @@ modules.timeline.refreshPlaybackPosIndicator()
 assert(view.start == 45 and song.transport.follow_player and song.selected_sequence_index == 4)
 assert(song.transport.playback_pos.sequence == 1 and song.transport.playback_pos.line == 1)
 modules.mouse.cancelTimelineDrag()
-assert(ruler.cursor == "default")
+assert(ruler.cursor == "zoom")
 
 modules.settings.preferences.gridXZoom.value = 2
 view.setStart(24)
@@ -276,7 +278,7 @@ modules.timeline.refreshPlaybackPosIndicator()
 assert(view.start == 32 and song.transport.follow_player)
 timelineEvent("up", "left", 80, 130)
 assert(song.selected_sequence_index == 4 and editLine == previousEditLine)
-assert(not modules.mouse.timelineNavigationActive() and ruler.cursor == "default")
+assert(not modules.mouse.timelineNavigationActive() and ruler.cursor == "zoom")
 
 local savedRenoise = renoise
 renoise = {SongPos = function(sequence, line) return {sequence = sequence, line = line} end}
@@ -309,7 +311,7 @@ assert(geometry.stepOffset == 16 and modules.settings.preferences.gridXZoom.valu
 timelineEvent("drag", "middle", 80, -110)
 assert(geometry.stepOffset == 4 and modules.settings.preferences.gridXZoom.value == 2)
 timelineEvent("up", "middle", 80, -110)
-assert(ruler.cursor == "default")
+assert(ruler.cursor == "zoom")
 modules.settings.preferences.gridXZoom.value = 1
 geometry.stepOffset = 12
 timelineEvent("down", "left", 40, 10)
@@ -319,7 +321,7 @@ timelineEvent("down", "left", 80, 10)
 timelineEvent("drag", "left", 40, 10)
 assert(geometry.stepOffset == 16 and ruler.cursor == "zoom")
 timelineEvent("up", "left", 40, 10)
-assert(editLine == 16 and ruler.cursor == "default")
+assert(editLine == 16 and ruler.cursor == "zoom")
 
 modules.settings.preferences.songSequenceView.value = true
 modules.settings.preferences.gridXZoom.value = 4

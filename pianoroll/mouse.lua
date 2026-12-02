@@ -70,7 +70,6 @@ return function(modules)
 
     function module.cancelTimelineDrag()
         if not timelineDrag then return end
-        if timelineDrag.moving then timelineDrag.view.cursor = timelineDrag.cursor end
         timelineDrag = nil
         module.xypadpos.loopslider = nil
     end
@@ -511,7 +510,7 @@ return function(modules)
         local offset = songMode and geometry.songView.start or geometry.stepOffset
         local zoom = preferences.gridXZoom.value
         local page = math.ceil(geometry.gridWidth * zoom)
-        timelineDrag = {button = button, view = timeline, cursor = timeline.cursor or "default",
+        timelineDrag = {button = button, view = timeline,
             x = position.x, y = position.y, zoom = zoom, songMode = songMode,
             anchor = offset + position.x / timeline.width * page}
     end
@@ -521,7 +520,6 @@ return function(modules)
         if not drag.moving then
             if math.max(math.abs(dx), math.abs(dy)) < 3 then return end
             drag.moving = true
-            drag.view.cursor = "zoom"
         end
         local songView = geometry.songView
         local steps = drag.songMode and songView.total or host.noteTarget().numberOfLines
@@ -559,7 +557,7 @@ return function(modules)
                 return
             end
         end
-        if loopGesture then timelineDrag = {button = "left", view = timeline} end
+        if loopGesture then timelineDrag = {button = "left"} end
         dialog.setTimelineSliderPosition(x)
     end
 

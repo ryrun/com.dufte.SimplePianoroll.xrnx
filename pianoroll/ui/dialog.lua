@@ -212,6 +212,8 @@ return function(modules)
     end
 
     function module.setNoteControlsEnabled(enabled)
+        local timeline = module.vbw and module.vbw.timelinemousecontrol
+        if timeline then timeline.cursor = enabled and "zoom" or "default" end
         local phraseMode = host.isPhraseMode()
         for _, entry in ipairs(noteControls) do
             local disabled = not isControlEnabled(entry.mode, enabled, phraseMode)
@@ -647,6 +649,7 @@ return function(modules)
 
         local timeline = module.vb:stack {
             id = "timelinemousecontrol",
+            cursor = host.canEditNotes() and "zoom" or "default",
             width = gridStepSizeW * gridWidth,
             height = gridStepSizeH + 2,
             autosize = false,
