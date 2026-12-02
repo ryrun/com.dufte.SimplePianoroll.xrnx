@@ -741,6 +741,12 @@ return function(modules)
             module.refreshStates.rebuildWindowDialog = false
             --show dialog
             local title = "Simple Pianoroll v" .. host.manifest:property("Version").value
+            local buildInfo = host.manifest:property("BuildInfo").value
+            if buildInfo == "Beta" or buildInfo:match("^Beta · ") then
+                title = title .. " - Beta"
+                local commit = buildInfo:match(", Commit: (%x+)$")
+                if commit then title = title .. " (" .. commit .. ")" end
+            end
             dialog.windowObj = host.app:show_custom_dialog(title, dialog.windowContent,
                 function(_, key)
                     if not host.canEditNotes() then return key end

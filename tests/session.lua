@@ -275,7 +275,10 @@ dialog.windowContent = {}
 dialog.setScrollbarValue = function() end
 modules.settings.preferences.forceSelectMode = {value = false}
 modules.session.refreshStates.rebuildWindowDialog = false
-modules.host.manifest.property = function() return {value = "test"} end
+local buildInfo = "Stable"
+modules.host.manifest.property = function(_, key)
+    return {value = key == "BuildInfo" and buildInfo or "test"}
+end
 local title, keyHandler
 modules.host.app.show_custom_dialog = function(_, name, _, handler)
     title, keyHandler = name, handler
@@ -378,8 +381,9 @@ local defaults = modules.settings.defaultPreferences
 defaults.gridStepSizeW, defaults.gridStepSizeH = 16, 15
 preferences.gridSpacing, preferences.gridHeight = {value = 4}, {value = 24}
 
+buildInfo = "Beta · Build date: 2026-12-02 12:00 UTC, Commit: a123456"
 modules.session.openPhrase()
-assert(dialogs == 1 and title == "Simple Pianoroll vtest")
+assert(dialogs == 1 and title == "Simple Pianoroll vtest - Beta (a123456)")
 local target = assert(modules.host.noteTarget())
 assert(target.sequence == phraseA and target.lpb == 7 and target.numberOfLines == 23)
 require("pianoroll.pattern")(modules)
@@ -576,8 +580,9 @@ phraseALines:notify({line = 4})
 assert(states.refreshPianoRollNeeded and modules.session.takePatternLineChanges()[4])
 
 phraseB.playback_mode = renoise.InstrumentPhrase.PLAY_SCRIPT
+buildInfo = "Beta"
 modules.session.openPhrase()
-assert(dialogs == 2 and title == "Simple Pianoroll vtest")
+assert(dialogs == 2 and title == "Simple Pianoroll vtest - Beta")
 assert(phraseALines.count == 0 and phraseBLines.count == 1)
 assert(not modules.host.canEditNotes() and modules.host.noteTarget() == nil)
 for row = 1, modules.geometry.gridHeight do views["k" .. row] = views["k" .. row] or {} end
@@ -615,9 +620,10 @@ assert(modules.host.noteTarget() == nil and phraseBLines.count == 0)
 refreshNoteControls()
 assert(views.trackcolor.text == "Lead" and views.ins.items[1] == "Synth" and not views.ins.active)
 assert(not views.instrument_editor.active)
+buildInfo = "Beta · Build date: 2026-12-02 12:00 UTC, Commit: a123456"
 modules.session.main_function()
 assert(dialogs == 3 and not modules.host.isPhraseMode())
-assert(title == "Simple Pianoroll vtest")
+assert(title == "Simple Pianoroll vtest - Beta (a123456)")
 assert(modules.host.noteTarget().sequence == song.selected_pattern_track)
 
 -- Reopening with cached views fits the new pattern before laying out the timeline.
@@ -640,8 +646,10 @@ preferences.gridXZoom.value = 4
 song.selected_pattern.number_of_lines = 64
 modules.geometry.stepOffset = 80
 dialog.windowObj:close()
+buildInfo = "Dev · Installed: 2026-12-02 12:00:00 UTC"
 modules.session.main_function()
 assert(dialogs == 4 and preferences.gridXZoom.value == 1)
+assert(title == "Simple Pianoroll vtest")
 assert(modules.geometry.stepOffset == 0 and dialog.stepSlider.value == 0)
 
 local previousPattern = song.selected_pattern

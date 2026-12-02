@@ -52,5 +52,6 @@ end
 checkStartup(false, "Dev", true)
 checkStartup(true, "Dev · Installed: 2026-11-30 18:42:13 UTC", true)
 checkStartup(false, "Dev · Build date: 2026-11-30 18:42 UTC, Commit: a123456", true)
+checkStartup(false, "Beta · Build date: 2026-11-30 18:42 UTC, Commit: a123456", nil)
 checkStartup(false, "Stable", nil)
 checkStartup(false, "", nil)
