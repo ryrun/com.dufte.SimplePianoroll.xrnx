@@ -166,6 +166,43 @@ return function(modules)
         pianorollColumns.cursor = setCursor
     end
 
+    local function noteResizeEdge(note, button, x, visibleLines, isRetrigger)
+        if isRetrigger then return end
+        local left = preferences.resizeNotesFromLeftEdge and preferences.resizeNotesFromLeftEdge.value
+            and note.step >= 1
+        local right = note.step + note.len - 1 <= visibleLines
+        local zone = preferences.clickAreaSizeForScalingPx.value
+        if left then zone = math.min(zone, button.width / 3) end
+        if left and x <= button.origin.x + zone then return "left" end
+        if right and x >= button.origin.x + button.width - zone then return "right" end
+    end
+
+    local function resizeFromLeft(drag, pointerLine, minGridStep)
+        local movement = math.floor((pointerLine - drag.pointerLine) * 0x100 + 0.5)
+        local start = drag.start + movement
+        if movement ~= 0 then
+            if input.modifier.keyAlt and host.noteTarget().columns.delay_column_visible then
+                local delay = start % 0x100
+                local snap = math.floor(0x100 / 100 * preferences.snapToGridSize.value)
+                if delay > 0x100 - snap then
+                    start = start + 0x100 - delay
+                elseif delay < snap then
+                    start = start - delay
+                end
+            else
+                if drag.length % minGridStep ~= 0 then minGridStep = 1 end
+                local step = minGridStep * 0x100
+                start = geometry.snapDown(start + step / 2, step)
+            end
+        end
+        local delta = start - drag.start - drag.applied
+        if delta ~= 0 and session.editDraggedNotes(editor.resizeSelectedNoteStarts, delta) then
+            drag.applied = drag.applied + delta
+            return true
+        end
+        return false
+    end
+
     --will be called, when a note was clicked
     local function noteClick(note_data, released, forceScaling)
 
@@ -1030,11 +1067,13 @@ return function(modules)
         if event.type == "down" then
             module.xypadpos.gestureActive = true
             module.xypadpos.duplicateFailed = false
+            module.xypadpos.leftResize = nil
         elseif event.type == "drag" and module.xypadpos.duplicateFailed then
             return
         elseif event.type == "up" or (module.noteGestureActive() and (event.type == "enter" or event.type == "move")
             and event.button_flags and not (event.button_flags.left or event.button_flags.right or event.button_flags.middle)) then
             module.xypadpos.gestureActive = false
+            module.xypadpos.leftResize = nil
             grid.finishFoldGesture()
         end
         local flags = event.modifier_flags or {}
@@ -1270,7 +1309,10 @@ return function(modules)
                         val_x = max
                     end
                     --when scale mode is active, scale notes
-                    if module.xypadpos.scalemode then
+                    if module.xypadpos.leftResize then
+                        module.xypadpos.mouseCursor = "resize_horizontal"
+                        quickRefresh = resizeFromLeft(module.xypadpos.leftResize, val_x + geometry.stepOffset, minGridStep)
+                    elseif module.xypadpos.scalemode then
                         if module.xypadpos.wasnewnote then
                             module.xypadpos.mouseCursor = "pencil"
                         else
@@ -1469,8 +1511,7 @@ return function(modules)
                         clickedNote = note
                         local button = dialog.vbw[view.id]
                         module.xypadpos.mouseCursor = "move"
-                        forceScaling = not isRetrigger and note.step + note.len - 1 <= gridWidthScaled
-                            and event.position.x >= button.origin.x + button.width - preferences.clickAreaSizeForScalingPx.value
+                        forceScaling = noteResizeEdge(note, button, event.position.x, gridWidthScaled, isRetrigger)
                         if forceScaling then module.xypadpos.mouseCursor = "resize_horizontal" end
                         break
                     end
@@ -1499,6 +1540,14 @@ return function(modules)
                     if clickedNote and event.type == "down" and event.button == "left" then
                         noteClick(clickedNote, false, forceScaling)
                         noteClick(clickedNote, true, forceScaling)
+                        if forceScaling == "left" then
+                            module.xypadpos.leftResize = {
+                                pointerLine = val_x + geometry.stepOffset,
+                                start = (clickedNote.line - 1) * 0x100 + clickedNote.dly,
+                                length = clickedNote.len,
+                                applied = 0,
+                            }
+                        end
                     elseif (clickedNote or hitGrid) and controls.checkMode("pen")
                         and event.type == "down" and event.button == "right" then
                         event.type = "drag"

@@ -904,6 +904,10 @@ return function(modules)
                                 },
                             },
                             auxiliaryUi.vbp:row {
+                                auxiliaryUi.vbp:checkbox {bind = preferences.resizeNotesFromLeftEdge},
+                                auxiliaryUi.vbp:text {text = "Resize notes from the left edge"},
+                            },
+                            auxiliaryUi.vbp:row {
                                 auxiliaryUi.vbp:checkbox {
                                     bind = preferences.setVelocityWhenDrawingNotes,
                                 },

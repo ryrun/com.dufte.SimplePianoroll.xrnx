@@ -151,6 +151,73 @@ testGroupMove(false, true)
 testGroupMove(true, false)
 testGroupMove(true, true)
 
+local function testResizeStarts(phraseMode)
+    local data = sequence(8)
+    data.max_note_columns = 2
+    local getTarget, isPhraseMode = modules.host.noteTarget, modules.host.isPhraseMode
+    modules.host.noteTarget = function()
+        if phraseMode then return targets.forPhrase(song, instrument, data) end
+        return targets.forSong({selected_pattern = data, selected_pattern_track = data,
+            selected_track = data, transport = song.transport})
+    end
+    modules.host.isPhraseMode = function() return phraseMode end
+    modules.geometry.stepOffset = 0
+    local follow = song.transport.follow_player
+    song.transport.follow_player = false
+    local left, right = note(1, 2, 60, 0), note(1, 6, 64, 1)
+    local blocker = note(1, 5, 65, 0)
+    blocker.len, blocker.dly, blocker.end_dly = 1, 0, 0
+    for _, entry in ipairs({left, right, blocker}) do
+        entry.noteoff = pattern.writeNote(song, entry)
+    end
+    modules.selection.noteSelection = {left, right}
+    modules.mouse.xypadpos.selection_key = 2
+    local canAddColumns = modules.settings.preferences.addNoteColumnsIfNeeded
+    canAddColumns.value = false
+    assert(not editor.resizeSelectedNoteStarts(-32))
+    assert(left.line == 2 and right.line == 6 and data.visible_note_columns == 1)
+    assert(data:line(1):note_column(1).note_value == 121)
+    assert(data:line(2):note_column(1).delay_string == "10")
+    assert(data:line(4):note_column(1).delay_string == "20")
+    assert(data:line(5):note_column(1).note_value == 65)
+    assert(modules.selection.noteSelection[2] == right and modules.mouse.xypadpos.selection_key == 2)
+
+    canAddColumns.value = true
+    assert(editor.resizeSelectedNoteStarts(-32))
+    assert(left.line == 1 and left.step == 1 and left.len == 3 and left.dly == 240)
+    assert(right.line == 5 and right.len == 3 and right.dly == 240 and right.column == 2)
+    local off = data:line(8):note_column(2)
+    assert(off.note_value == 120 and off.delay_string == "20")
+    assert(data:line(4):note_column(1).delay_string == "20")
+    local resized = data:line(5):note_column(2)
+    assert(resized.instrument_value == 1 and resized.volume_string == "40")
+    assert(resized.effect_number_value == (phraseMode and 9 or 0))
+    assert(resized.effect_amount_value == (phraseMode and 48 or 0))
+    assert(not editor.resizeSelectedNoteStarts(-256))
+    assert(not editor.resizeSelectedNoteStarts(3 * 256))
+    assert(left.line == 1 and right.line == 5 and off.note_value == 120)
+
+    data = sequence(8)
+    data.max_note_columns = 2
+    local extended = note(1, 4, 60, 0)
+    extended.noteoff = pattern.writeNote(song, extended)
+    data:line(3):note_column(1).note_value = 120
+    modules.selection.noteSelection = {extended}
+    assert(editor.resizeSelectedNoteStarts(-2 * 256))
+    assert(extended.line == 2 and extended.column == 2 and extended.len == 4)
+    assert(data:line(3):note_column(1).note_value == 120)
+    assert(data:line(6):note_column(2).delay_string == "20")
+
+    modules.host.noteTarget, modules.host.isPhraseMode = getTarget, isPhraseMode
+    song.transport.follow_player = follow
+    song.transport.edit_mode = true
+    editor.afterEditProcessTime = nil
+    modules.selection.noteSelection = {}
+end
+
+testResizeStarts(false)
+testResizeStarts(true)
+
 local function testDuplicateRollback(phraseMode)
     local data = sequence(8)
     data.max_note_columns = 2
@@ -565,6 +632,49 @@ duplicateBlocker.dly, duplicateBlocker.end_dly = 0, 0
 pattern.writeNote(song, duplicateBlocker)
 assert(not action("duplicate_selected_notes"))
 assert(modules.selection.noteSelection[1] == original)
+
+-- A left grip keeps its direction, and a small Alt-drag crosses a line without moving Note-Off.
+prefs.resizeNotesFromLeftEdge, prefs.snapToGridSize = {value = false}, {value = 0}
+prefs.addNoteColumnsIfNeeded.value = true
+phrase.delay_column_visible = true
+local delayed = note(1, 6, 60, 0)
+delayed.idx = "first"
+pattern.writeNote(song, delayed)
+modules.grid.noteData = {first = delayed}
+views.first.origin.x, views.first.width = 81, 32
+local hoverNote = {{id = "first"}}
+mouseEvent("move", 82, 75, hoverNote)
+assert(views.pianorollColumns.cursor == "move")
+mouseEvent("move", 112, 75, hoverNote)
+assert(views.pianorollColumns.cursor == "resize_horizontal")
+prefs.resizeNotesFromLeftEdge.value = true
+local findNoteByButtonId = modules.grid.findNoteByButtonId
+modules.grid.findNoteByButtonId = function() return delayed, true end
+mouseEvent("move", 82, 75, hoverNote)
+assert(views.pianorollColumns.cursor == "move")
+modules.grid.findNoteByButtonId = findNoteByButtonId
+views.first.width = 6
+mouseEvent("move", 84, 75, hoverNote)
+assert(views.pianorollColumns.cursor == "move")
+mouseEvent("move", 86, 75, hoverNote)
+assert(views.pianorollColumns.cursor == "resize_horizontal")
+delayed.step = 0
+mouseEvent("move", 82, 75, hoverNote)
+assert(views.pianorollColumns.cursor == "move")
+delayed.step, views.first.width = 6, 32
+modules.grid.startDragMeasurement = function() end
+local redrawn
+modules.grid.redrawNotes = function(notes) redrawn = notes[1] end
+modules.session.editDraggedNotes = function(edit, ...) return edit(...) end
+mouseEvent("down", 82, 75, hoverNote, {alt = true})
+mouseEvent("drag", 82, 64, nil, {alt = true})
+assert(delayed.line == 6 and delayed.dly == 16 and delayed.note == 60 and redrawn == nil)
+mouseEvent("drag", 78, 64, nil, {alt = true})
+assert(redrawn == delayed and delayed.line == 5 and delayed.dly == 208 and delayed.len == 3)
+local delayedOff = phrase:line(8):note_column(delayed.column)
+assert(delayedOff.note_value == 120 and delayedOff.delay_string == "20")
+mouseEvent("up", 78, 64, nil, {alt = true})
+assert(not modules.mouse.xypadpos.leftResize)
 
 -- Locked Phrase Scripts yield mouse and keyboard events without editing.
 modules.host.canEditNotes = function() return false end

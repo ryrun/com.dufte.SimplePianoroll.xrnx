@@ -131,7 +131,7 @@ return function(modules)
     end
 
     --search for a column, which have enough space for the line and length of a new note
-    function module.returnColumnWhenEnoughSpaceForNote(song, line, len, dly, end_dly)
+    function module.returnColumnWhenEnoughSpaceForNote(song, line, len, dly, end_dly, preserveEnd)
         local target = host.noteTarget(song)
         if not target then return nil end
         local sT = target.sequence
@@ -193,6 +193,9 @@ return function(modules)
                         elseif i == line and line > 1 and dly and dly > 0 and lVnC.note_value == 120 then
                             validSpace = false
                             break
+                        elseif preserveEnd and i > line and lVnC.note_value == 120 then
+                            validSpace = false
+                            break
                         elseif lVnC.note_value < 120 then
                             validSpace = false
                             break
@@ -212,6 +215,9 @@ return function(modules)
                             --check if there is enough space for note off with delay
                             if end_dly and end_dly > 0
                                 and lVnC.note_value < 121 then
+                                validSpace = false
+                            end
+                            if preserveEnd and lVnC.note_value == 120 and lVnC.delay_value > 0 then
                                 validSpace = false
                             end
                         end

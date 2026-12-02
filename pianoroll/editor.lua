@@ -828,6 +828,59 @@ return function(modules)
     end
 
     --change note length by micro steps
+    local function resizeSelectedNoteStarts(remember, microsteps)
+        local target = host.noteTarget()
+        local candidates = {}
+        for _, note in ipairs(selectionModule.noteSelection) do
+            local start = (note.line - 1) * 0x100 + note.dly + microsteps
+            local line, delay = math.floor(start / 0x100) + 1, start % 0x100
+            local len = note.line + note.len - line
+            if line < 1 or len < 1 or note.line + note.len > target.numberOfLines + 1 then return false end
+
+            -- A Cut on the note-on moves the audible end along with the start.
+            -- Qxx can also override the new start delay while it is in effect.
+            local columns = target.columns
+            local function preventsResize(value)
+                if value >= 0xc0 and value <= 0xcf then return true end
+                if delay == note.dly or value <= 0x1a0 or value > 0x1af then return false end
+                local ticks = value - 0x1a0
+                return ticks < target.tpl and math.min(delay, note.dly) < ticks * 0x100 / target.tpl
+            end
+            if (columns.volume_column_visible and preventsResize(note.vel))
+                or (columns.panning_column_visible and preventsResize(note.pan)) then return false end
+            if len ~= note.len and (len == 1 or note.len == 1) and note.end_vel ~= 255 then return false end
+            candidates[note] = {line = line, len = len, delay = delay}
+        end
+
+        prepareNoteEdit()
+        module.setUndoDescription("Resize note starts ...")
+        selectionModule.sortNoteSelection(selectionModule.sortFunc.sortLeftOneFirst)
+        for index = #selectionModule.noteSelection, 1, -1 do
+            local note = selectionModule.noteSelection[index]
+            module.removeNoteInPattern(host.song, note.column, note.line, note.len, remember)
+        end
+        for _, note in ipairs(selectionModule.noteSelection) do
+            local candidate = candidates[note]
+            local column = patternModule.returnColumnWhenEnoughSpaceForNote(
+                host.song, candidate.line, candidate.len, candidate.delay, note.end_dly, true)
+            if not column then return false end
+            note.line, note.len, note.dly, note.column = candidate.line, candidate.len, candidate.delay, column
+            note.step = note.line - geometry.stepOffset
+            note.noteoff = patternModule.writeNote(host.song, note, nil, remember)
+            if note.end_dly > 0 and not note.noteoff then return false end
+        end
+        if #selectionModule.noteSelection == 1 and preferences.setVelPanDlyLenFromLastNote.value then
+            controls.currentNoteLength = selectionModule.noteSelection[1].len
+            session.refreshStates.refreshControls = true
+        end
+        return true
+    end
+
+    function module.resizeSelectedNoteStarts(microsteps)
+        if microsteps == 0 then return false end
+        return editNotesWithRollback(resizeSelectedNoteStarts, microsteps)
+    end
+
     function module.changeSizeSelectedNotesByMicroSteps(microsteps)
         local column
         local state = true
