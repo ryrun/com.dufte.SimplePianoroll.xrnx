@@ -186,35 +186,7 @@ return function(modules)
         return false
     end
 
-    --move selected notes
-    local function moveSelectedNotes(remember, steps)
-        if #selectionModule.noteSelection > 1 then
-            local sort = selectionModule.sortFunc
-            selectionModule.sortNoteSelection(steps < 0 and sort.sortLeftOneFirst or sort.sortRightOneFirst)
-        end
-        prepareNoteEdit()
-        module.setUndoDescription("Move notes ...")
-        for _, note in ipairs(selectionModule.noteSelection) do
-            module.removeNoteInPattern(host.song, note.column, note.line, note.len, remember)
-            local column = patternModule.returnColumnWhenEnoughSpaceForNote(
-                host.song, note.line + steps, note.len, note.dly, note.end_dly
-            )
-            if not column then return false end
-            note.step = note.step + steps
-            note.line = note.line + steps
-            note.column = column
-            note.noteoff = patternModule.writeNote(host.song, note, nil, remember)
-        end
-        module.jumpToNoteInPattern("sel")
-        return true
-    end
-
-    function module.moveSelectedNotes(steps)
-        return editNotesWithRollback(moveSelectedNotes, steps)
-    end
-
-    --micro step movement selected notes using delay values
-    local function moveSelectedNotesByMicroSteps(remember, microsteps, snapSpecialGrid)
+    local function moveNotesByMicroSteps(remember, microsteps, snapSpecialGrid, exact)
         local column
         local steps
         local len
@@ -252,23 +224,25 @@ return function(modules)
                 end
             end
 
-            --try to snap microsteps to a special grid
-            if snapSpecialGrid then
-                microsteps = geometry.findNearestMicroStepValue(selectionModule.noteSelection[1].dly, microsteps, { 0, 0x55, 0x80, 0xaa })
-            end
+            if not exact then
+                --try to snap microsteps to a special grid
+                if snapSpecialGrid then
+                    microsteps = geometry.findNearestMicroStepValue(selectionModule.noteSelection[1].dly, microsteps, { 0, 0x55, 0x80, 0xaa })
+                end
 
-            --reduce microsteps when there is not enough space
-            if microsteps < 0 then
-                microsteps = -math.min(math.abs(microsteps), selectionModule.noteSelection[1].dly + ((selectionModule.noteSelection[1].line - 1) * 0x100))
-            elseif microsteps > 0 then
-                microsteps = math.min(microsteps, host.noteTarget().numberOfLines * 0x100 -
-                    ((selectionModule.noteSelection[1].line + selectionModule.noteSelection[1].len - 1) * 0x100 +
-                        selectionModule.noteSelection[1].end_dly))
-            end
+                --reduce microsteps when there is not enough space
+                if microsteps < 0 then
+                    microsteps = -math.min(math.abs(microsteps), selectionModule.noteSelection[1].dly + ((selectionModule.noteSelection[1].line - 1) * 0x100))
+                elseif microsteps > 0 then
+                    microsteps = math.min(microsteps, host.noteTarget().numberOfLines * 0x100 -
+                        ((selectionModule.noteSelection[1].line + selectionModule.noteSelection[1].len - 1) * 0x100 +
+                            selectionModule.noteSelection[1].end_dly))
+                end
 
-            --no movement necessary?
-            if math.floor(microsteps) == 0 then
-                return false
+                --no movement necessary?
+                if math.floor(microsteps) == 0 then
+                    return false
+                end
             end
         end
         --
@@ -335,8 +309,12 @@ return function(modules)
         return delta
     end
 
+    function module.moveSelectedNotes(steps)
+        return editNotesWithRollback(moveNotesByMicroSteps, steps * 0x100, false, true) ~= false
+    end
+
     function module.moveSelectedNotesByMicroSteps(microsteps, snapSpecialGrid)
-        return editNotesWithRollback(moveSelectedNotesByMicroSteps, microsteps, snapSpecialGrid)
+        return editNotesWithRollback(moveNotesByMicroSteps, microsteps, snapSpecialGrid, false)
     end
 
     --transpose each selected notes

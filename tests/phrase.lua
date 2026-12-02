@@ -139,6 +139,28 @@ local function testGroupMove(phraseMode, microsteps)
     assert(data:line(6):note_column(1).note_value == 71 and data:line(6):note_column(2).note_value == 64)
     assert(data.visible_note_columns == 2)
 
+    -- An Alt move of exactly one line still clamps. A regular line move must fail atomically.
+    for _, direction in ipairs({-1, 1}) do
+        data = sequence(8)
+        data.max_note_columns = 2
+        local delayed = note(1, direction < 0 and 2 or 5, 60, 0)
+        delayed.noteoff = pattern.writeNote(song, delayed)
+        modules.selection.noteSelection = {delayed}
+        assert(editor.moveSelectedNotes(direction) == true)
+        local line = direction < 0 and 1 or 6
+        assert(delayed.line == line and delayed.step == line and delayed.len == 2)
+        assert(delayed.dly == 16 and delayed.end_dly == 32)
+        assert(data:line(line):note_column(1).delay_string == "10")
+        assert(data:line(line + 2):note_column(1).delay_string == "20")
+        local atBoundary = serializeCells()
+        assert(editor.moveSelectedNotes(direction < 0 and -1 or 2) == false)
+        assert(serializeCells() == atBoundary and delayed.line == line and delayed.end_dly == 32)
+
+        assert(editor.moveSelectedNotesByMicroSteps(direction * 256) == (direction < 0 and -16 or 224))
+        assert(delayed.line == line and delayed.dly == (direction < 0 and 0 or 240))
+        assert(delayed.end_dly == (direction < 0 and 16 or 0))
+    end
+
     modules.host.noteTarget, modules.host.isPhraseMode = getTarget, isPhraseMode
     song.transport.follow_player = follow
     song.transport.edit_mode = true
