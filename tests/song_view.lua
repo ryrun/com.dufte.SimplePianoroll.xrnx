@@ -769,3 +769,34 @@ assert(editLine == 3)
 timeline.refreshPlaybackPosIndicator()
 assert(not views.sp.visible)
 assert(not view.enabled())
+
+-- Switching targets rebuilds the views even when the timeline geometry stays the same.
+local viewMeta = {__eq = function() error("Renoise views do not support __eq") end}
+setmetatable(views.position_steps, viewMeta)
+setmetatable(ruler, viewMeta)
+local phraseContext = modules.host.phraseContext
+timeline.loopingrange = false
+timeline.setPlaybackPos = function() error("A click cannot finish on a replacement canvas") end
+for _, isPhrase in ipairs({false, true, false}) do
+    barEvent("down", 13)
+    modules.host.phraseContext = isPhrase and phraseContext or nil
+    modules.host.isPhraseMode = function() return isPhrase end
+    modules.host.noteTarget = function() return {numberOfLines = 20, lpb = 4, isPhrase = isPhrase} end
+    views.position_steps = setmetatable({update = views.position_steps.update}, viewMeta)
+    local rebuiltLabels = {}
+    views.timelinemousecontrol = setmetatable({
+        width = ruler.width,
+        height = ruler.height,
+        add_child = function(_, tile) rebuiltLabels[#rebuiltLabels + 1] = tile end,
+    }, viewMeta)
+
+    local positionRendersBefore, backgroundRendersBefore = repaints, backgroundRenders
+    timeline.fillTimeline()
+    assert(repaints == positionRendersBefore + 1 and backgroundRenders == backgroundRendersBefore + 1)
+    barEvent("up", 13)
+    local labelCount = #rebuiltLabels
+    assert(labelCount > 0)
+    timeline.fillTimeline()
+    assert(repaints == positionRendersBefore + 1 and backgroundRenders == backgroundRendersBefore + 1)
+    assert(#rebuiltLabels == labelCount)
+end

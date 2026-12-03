@@ -78,7 +78,7 @@ return function(modules)
         if not canvas then return end
         local layout = positionLayout()
         canvas.visible = true
-        if paintedBar == layout and paintedCanvas == canvas and paintedColor == colors.colorStepOff then return end
+        if paintedBar == layout and rawequal(paintedCanvas, canvas) and paintedColor == colors.colorStepOff then return end
         paintedBar, paintedCanvas, paintedColor = layout, canvas, colors.colorStepOff
         canvas:update()
     end
@@ -178,7 +178,7 @@ return function(modules)
         elseif event.type == "up" then
             local pressed = pressedCell
             pressedCell = nil
-            if pressed and step == pressed.step and pressed.canvas == dialog.vbw.position_steps
+            if pressed and step == pressed.step and rawequal(pressed.canvas, dialog.vbw.position_steps)
                 and pressed.target == host.song.selected_sequence_index and pressed.track == host.song.selected_track_index
                 and pressed.start == layout.start and pressed.count == layout.count
                 and pressed.slots == layout.slots and pressed.skip == layout.skip then
@@ -273,8 +273,8 @@ return function(modules)
     end
 
     local function fillTimelineLabels(ruler, songView, steps, visibleLines, pixelsPerLine, lpb)
-        local backgroundChanged = labelRuler ~= ruler
-        if labelRuler ~= ruler then
+        local backgroundChanged = not rawequal(labelRuler, ruler)
+        if backgroundChanged then
             labelRuler, labelCells = ruler, {}
             visibleLabelCount = 0
         end
