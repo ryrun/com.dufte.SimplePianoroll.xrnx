@@ -19,7 +19,7 @@ return function(modules)
 
     module.notesPlayingLine = {}
 
-    local cachedLayout, paintedBar, paintedCanvas, paintedColor, pressedCell
+    local cachedLayout, paintedSteps, paintedCanvas, paintedColor, paintedWidth, paintedHeight, pressedCell
     local editColor, playColor, editMarkerAtEnd, editMarkerBase
 
     local function positionLayout()
@@ -73,16 +73,6 @@ return function(modules)
         return left, right, first + 1, finish
     end
 
-    function module.refreshPositionSteps()
-        local canvas = dialog.vbw.position_steps
-        if not canvas then return end
-        local layout = positionLayout()
-        canvas.visible = true
-        if paintedBar == layout and rawequal(paintedCanvas, canvas) and paintedColor == colors.colorStepOff then return end
-        paintedBar, paintedCanvas, paintedColor = layout, canvas, colors.colorStepOff
-        canvas:update()
-    end
-
     function module.positionStepGeometry(height)
         local stepHeight = 6
         return math.floor((height - stepHeight) / 2), stepHeight
@@ -94,20 +84,53 @@ return function(modules)
         return left + inset, right - inset
     end
 
-    function module.renderPositionSteps(context)
-        local layout = paintedBar
-        if not layout then return end
-        context.fill_color = paintedColor
-        local y, height = module.positionStepGeometry(geometry.gridStepSizeH)
+    local function positionRectangles(layout)
+        if layout.rectangles then return layout.rectangles end
+        local rectangles = {}
         local step = 1
         while step <= layout.count do
             local left, right, _, finish = positionCell(layout, step)
             if not left then break end
             left, right = stepBounds(left, right)
             if right > left then
-                context:fill_rect(left, y, right - left, height)
+                rectangles[#rectangles + 1] = left
+                rectangles[#rectangles + 1] = right - left
             end
             step = finish + 1
+        end
+        layout.rectangles = rectangles
+        return rectangles
+    end
+
+    local function samePositionRectangles(previous, current)
+        if previous == current then return true end
+        if not previous or #previous ~= #current then return false end
+        for index, value in ipairs(current) do
+            if previous[index] ~= value then return false end
+        end
+        return true
+    end
+
+    function module.refreshPositionSteps()
+        local canvas = dialog.vbw.position_steps
+        if not canvas then return end
+        local rectangles = positionRectangles(positionLayout())
+        local width, height, color = canvas.width, geometry.gridStepSizeH, colors.colorStepOff
+        local redraw = not rawequal(paintedCanvas, canvas) or paintedColor ~= color
+            or paintedWidth ~= width or paintedHeight ~= height
+            or not samePositionRectangles(paintedSteps, rectangles)
+        paintedSteps, paintedCanvas, paintedColor = rectangles, canvas, color
+        paintedWidth, paintedHeight = width, height
+        canvas.visible = true
+        if redraw then canvas:update() end
+    end
+
+    function module.renderPositionSteps(context)
+        if not paintedSteps then return end
+        context.fill_color = paintedColor
+        local y, height = module.positionStepGeometry(paintedHeight)
+        for index = 1, #paintedSteps, 2 do
+            context:fill_rect(paintedSteps[index], y, paintedSteps[index + 1], height)
         end
     end
 
@@ -262,14 +285,17 @@ return function(modules)
         local height = context.size.height
         context.fill_color = {0, 0, 0, 255}
         context:fill_rect(0, 0, context.size.width, 1)
+        if visibleLabelCount == 0 then return end
 
         context:set_fill_linear_gradient(0, 1, 0, height)
         context:add_fill_color_stop(0, {28, 28, 28, 255})
         context:add_fill_color_stop(1, {16, 16, 16, 255})
+        context:begin_path()
         for index = 1, visibleLabelCount do
             local cell = labelCells[index]
-            context:fill_rect(cell.left, 1, cell.width, height - 1)
+            context:rect(cell.left, 1, cell.width, height - 1)
         end
+        context:fill()
     end
 
     local function fillTimelineLabels(ruler, songView, steps, visibleLines, pixelsPerLine, lpb)

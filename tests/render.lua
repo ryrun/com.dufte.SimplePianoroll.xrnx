@@ -327,10 +327,14 @@ local function testRedraw()
     print = function(report) reports[#reports + 1] = report end
     grid.recordCanvasRender("ghost")
     grid.recordCanvasRender("ghost")
+    grid.recordCanvasRender("position")
+    grid.recordCanvasRender("ruler")
+    grid.recordCanvasRender("ruler")
     grid.flushCanvasMeasurement(os.clock())
     assert(#reports == 2)
     grid.flushCanvasMeasurement(os.clock() + 1)
     assert(#reports == 3 and reports[3]:find("0 background renders, 2 ghost renders, 0 selection renders", 1, true))
+    assert(reports[3]:find("1 position bar renders, 2 timeline ruler renders", 1, true))
     print = originalPrint
     modules.host.isDevelopmentBuild = false
 

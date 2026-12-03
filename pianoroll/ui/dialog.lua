@@ -664,7 +664,10 @@ return function(modules)
                 width = gridStepSizeW * gridWidth,
                 height = timelineHeight,
                 mode = "transparent",
-                render = timelineModule.renderTimelineBackground,
+                render = function(context)
+                    grid.recordCanvasRender("ruler")
+                    timelineModule.renderTimelineBackground(context)
+                end,
             },
             module.vb:canvas {
                 id = "blockloop",

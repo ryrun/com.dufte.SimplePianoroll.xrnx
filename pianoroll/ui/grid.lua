@@ -198,12 +198,12 @@ return function(modules)
     local dragMeasurement, canvasMeasurement
 
     local function newCanvasMeasurement()
-        return {background = 0, ghost = 0, selection = 0, position = 0}
+        return {background = 0, ghost = 0, selection = 0, position = 0, ruler = 0}
     end
 
     local function formatCanvasMeasurement(result)
-        return string.format("%d background renders, %d ghost renders, %d selection renders, %d position bar renders",
-            result.background, result.ghost, result.selection, result.position)
+        return string.format("%d background renders, %d ghost renders, %d selection renders, %d position bar renders, %d timeline ruler renders",
+            result.background, result.ghost, result.selection, result.position, result.ruler)
     end
 
     function module.recordCanvasRender(layer)

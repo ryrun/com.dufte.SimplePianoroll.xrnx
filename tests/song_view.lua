@@ -662,7 +662,7 @@ checkTile(1, "1.1", 0, 79)
 checkTile(2, "1.2", 80, 59)
 checkTile(3, "2.1", 140, 20)
 assert(tiles[1][1].visible)
-local paintedTiles, gradientStops = 0, {}
+local paintedTiles, gradientStops, gradientFills = 0, {}, 0
 local paintedTopEdge = false
 timeline.renderTimelineBackground({
     size = {width = ruler.width, height = ruler.height},
@@ -675,20 +675,25 @@ timeline.renderTimelineBackground({
         assert(color[1] == color[2] and color[2] == color[3] and color[4] == 255)
     end,
     fill_rect = function(context, x, y, width, height)
-        if y == 0 then
-            local color = context.fill_color
-            assert(x == 0 and width == context.size.width and height == 1)
-            assert(color[1] == 0 and color[2] == 0 and color[3] == 0 and color[4] == 255)
-            paintedTopEdge = true
-            return
-        end
+        local color = context.fill_color
+        assert(x == 0 and y == 0 and width == context.size.width and height == 1)
+        assert(color[1] == 0 and color[2] == 0 and color[3] == 0 and color[4] == 255)
+        assert(not paintedTopEdge)
+        paintedTopEdge = true
+    end,
+    begin_path = function() assert(paintedTopEdge and paintedTiles == 0) end,
+    rect = function(context, x, y, width, height)
         paintedTiles = paintedTiles + 1
         assert(x == tiles[paintedTiles].origin.x and width == tiles[paintedTiles].size.width)
         assert(y == 1 and height == context.size.height - 1)
     end,
+    fill = function()
+        assert(paintedTiles == 3)
+        gradientFills = gradientFills + 1
+    end,
 })
 assert(gradientStops[0] > gradientStops[1])
-assert(paintedTiles == 3 and backgroundRenders == 1)
+assert(gradientFills == 1 and backgroundRenders == 1)
 assert(tiles[1][1].style == "strong" and tiles[2][1].style == "disabled")
 assert(views.blockloop.visible and views.blockloop.origin.x == 40 and views.blockloop.width == 120)
 assert(views.blockloop.height == 2 and views.blockloop.origin.y == ruler.height - 2)
@@ -769,6 +774,32 @@ assert(editLine == 3)
 timeline.refreshPlaybackPosIndicator()
 assert(not views.sp.visible)
 assert(not view.enabled())
+
+-- A line of horizontal scroll can change hit targets without changing a pixel in the upper bar.
+local zoomBeforeScroll, offsetBeforeScroll = modules.settings.preferences.gridXZoom.value, geometry.stepOffset
+modules.settings.preferences.gridXZoom.value = 1.05
+geometry.stepOffset = 0
+timeline.fillTimeline()
+barEvent("down", 13)
+barEvent("up", 13)
+assert(editLine == 2)
+modules.host.phraseContext.editLine = editLine
+timeline.refreshEditPosIndicator()
+local previousRepaints, markerX, markerWidth = repaints, views.se.origin.x, views.se.width
+
+geometry.stepOffset = 1
+timeline.fillTimeline()
+assert(repaints == previousRepaints)
+barEvent("down", 13)
+barEvent("up", 13)
+assert(editLine == 3)
+modules.host.phraseContext.editLine = editLine
+timeline.refreshEditPosIndicator()
+assert(views.se.origin.x == markerX and views.se.width == markerWidth)
+
+modules.settings.preferences.gridXZoom.value, geometry.stepOffset = zoomBeforeScroll, offsetBeforeScroll
+timeline.fillTimeline()
+assert(repaints == previousRepaints + 1)
 
 -- Switching targets rebuilds the views even when the timeline geometry stays the same.
 local viewMeta = {__eq = function() error("Renoise views do not support __eq") end}
