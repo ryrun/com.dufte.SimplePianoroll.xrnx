@@ -149,6 +149,7 @@ return function(modules)
     end
 
     local hiddenNoteRow = -120
+    local minCutButtonWidth = 8
 
     function module.noteRowForIndex(note)
         -- Keep a note in the data model if its new pitch is hidden during a drag.
@@ -494,8 +495,9 @@ return function(modules)
                         end
 
                         local endStep = current_note_step - 1 + current_note_len
-                        if cutValue and cutValue - 192 < ticksPerLine then
-                            endStep = endStep - 1 + (cutValue - 192) / ticksPerLine
+                        local cutTicks = cutValue and cutValue - 192
+                        if cutTicks and cutTicks < ticksPerLine then
+                            endStep = endStep - 1 + cutTicks / ticksPerLine
                         end
                         if l_song_st.delay_column_visible then
                             delayWidth = l_math_max(current_note_dly, delayWidth)
@@ -508,7 +510,14 @@ return function(modules)
                         -- Snap shared endpoints before sizing the native button. Rounding its
                         -- origin and width separately can split notes with the same end.
                         local buttonEndX = l_math_max(1, l_math_floor(endX + 0.5))
-                        local startX = l_math_min(l_math_floor(noteStartX + 0.5), buttonEndX - 1)
+                        local snappedStartX = l_math_floor(noteStartX + 0.5)
+                        if cutTicks and cutTicks > 0 and cutTicks < ticksPerLine and current_note_step >= 1
+                            and buttonEndX - snappedStartX < minCutButtonWidth then
+                            local lineEndX = l_math_floor(current_note_step * gridStepSizeWScaled + 0.5)
+                            local minEndX = snappedStartX + minCutButtonWidth
+                            if minEndX <= l_math_min(lineEndX, gridWidthPx) then buttonEndX = minEndX end
+                        end
+                        local startX = l_math_min(snappedStartX, buttonEndX - 1)
                         buttonWidth = buttonEndX - startX
 
                         --recalc retrigger value, reset it to 0, when greater than tpl

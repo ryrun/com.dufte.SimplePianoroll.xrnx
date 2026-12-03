@@ -241,6 +241,31 @@ local function testRedraw()
         checkBounds(edge, 68, 1, 0xff, 0, 0, edge * 16 - lineScale, edge * 16)
     end
     autoSizeLabels = false
+
+    -- Cut notes get a minimum visible width only when it fits inside their tracker line.
+    geometry.stepOffset = 0
+    for _, case in ipairs({
+        {zoom = 1, step = 1, volume = 0xC1, x = 0, width = 8},
+        {zoom = 1.05, step = 68, pan = 0xC1, x = 1009, width = 8},
+        {zoom = 2, step = 128, volume = 0xC1, x = 1016, width = 8},
+        {zoom = 4, step = 1, volume = 0xC1, x = 0, width = 1},
+        {zoom = 1, step = 64, volume = 0xC8, delay = 0xA0, x = 1018, width = 1},
+    }) do
+        prefs.gridXZoom.value = case.zoom
+        grid.clearNoteButtons()
+        local row = 13
+        grid.drawNotesToGrid({{
+            column = 1, line = case.step, step = case.step, rowIndex = row, note = 60,
+            len = 1, noteString = "Note", ins = 0, vel = case.volume, pan = case.pan, dly = case.delay,
+        }})
+        local key = grid.noteKey(case.step, row, 1)
+        local button = assert(grid.getNoteButtons(key))
+        assert(button.origin.x == case.x and button.size.width == case.width)
+        grid.redrawNotes({assert(grid.findNoteAt(case.step, row, 1))})
+        assert(grid.getNoteButtons(key) == button and button.origin.x == case.x and button.size.width == case.width)
+    end
+
+    prefs.gridXZoom.value = 4
     grid.clearNoteButtons()
     geometry.stepOffset = 0
     modules.host.song.selected_pattern.number_of_lines = 256
