@@ -71,7 +71,7 @@ return function(modules)
         local skip = geometry.computeAlignedGridSkipX()
         for line = 0, visibleLines do
             context.stroke_color = (line + geometry.stepOffset) % skip == 0 and primaryColor or secondaryColor
-            local x = line * pixelsPerLine
+            local x = geometry.lineToX(line, pixelsPerLine)
             context:begin_path()
             context:move_to(x, 0)
             context:line_to(x, height)
@@ -82,15 +82,16 @@ return function(modules)
 
     local function drawSongPreview(context, width, rowHeight, activeRows)
         local songView = geometry.songView
-        local visible = songView.visibleLines()
+        local firstVisible = geometry.horizontalPhase
+        local visibleEnd = firstVisible + geometry.horizontalSpan()
         local active = host.song.selected_sequence_index
         local originRows = geometry.foldedRows() and 0 or 12 - geometry.noteOffset % 12
         for _, slot in ipairs(songView.visibleSlots()) do
             local start = slot.start - songView.start
-            local first, last = math.max(0, start), math.min(visible, start + slot.length)
+            local first, last = math.max(firstVisible, start), math.min(visibleEnd, start + slot.length)
             if slot.index ~= active then
                 context.fill_color = {0, 0, 0, 78}
-                context:fill_rect(first * width, 0, (last - first) * width, context.size.height)
+                context:fill_rect(geometry.lineToX(first, width), 0, (last - first) * width, context.size.height)
                 context.fill_color = {166, 174, 178, 160}
                 for _, note in ipairs(songView.previewNotes(slot)) do
                     local row = geometry.noteValue2GridRowOffset(note.note)
@@ -98,7 +99,7 @@ return function(modules)
                         local left = math.max(first, start + note.line - 1 + (note.dly or 0) / 256)
                         local right = math.min(last, start + note.line - 1 + note.len + (note.end_dly or 0) / 256)
                         if left < right then
-                            context:fill_rect(left * width, (originRows + activeRows - row) * rowHeight + 1,
+                            context:fill_rect(geometry.lineToX(left, width), (originRows + activeRows - row) * rowHeight + 1,
                                 (right - left) * width, rowHeight - 2)
                         end
                     end
@@ -109,14 +110,15 @@ return function(modules)
 
     local function drawPatternBoundaries(context, width, height)
         local songView = geometry.songView
-        local columns = songView.visibleLines()
+        local firstVisible = geometry.horizontalPhase
+        local visibleEnd = firstVisible + geometry.horizontalSpan()
         local base = colors.colorBaseGridColor
         local separator = colors.shadeColor(base, 0.82)
         local brightness = 0.2126 * base[1] + 0.7152 * base[2] + 0.0722 * base[3]
         local darkGrid = brightness < 44
         local function addBoundary(column)
-            if column > 0 and column < columns then
-                local x = math.floor(column * width + 0.5) - 1
+            if column > firstVisible and column < visibleEnd then
+                local x = math.floor(geometry.lineToX(column, width) + 0.5) - 1
                 context.fill_color = separator
                 context:fill_rect(x, 0, 2, height)
                 if darkGrid then
@@ -152,9 +154,38 @@ return function(modules)
     function module.syncStepScrollbar(count, page, value)
         syncingStepScrollbar = true
         local slider = module.stepSlider
+        local atEnd = value >= count - page
+        page = math.max(1, math.floor(page))
         if slider.max ~= count or slider.pagestep ~= page then module.setScrollbarMax(count, page, slider) end
-        module.setScrollbarValue(value, slider)
+        module.setScrollbarValue(atEnd and slider.max - slider.pagestep or math.floor(value + 0.5), slider)
         syncingStepScrollbar = false
+    end
+
+    function module.setHorizontalScrollStart(start)
+        local target = host.noteTarget()
+        if not target then return end
+        local songView = geometry.songView
+        local songMode = songView and songView.enabled()
+        local length = songMode and songView.total or target.numberOfLines
+        local before = (songMode and songView.start or geometry.stepOffset) + geometry.horizontalPhase
+        if songMode then songView.setStart(start) else geometry.setHorizontalStart(start, length) end
+        local after = (songMode and songView.start or geometry.stepOffset) + geometry.horizontalPhase
+        module.syncStepScrollbar(length, geometry.horizontalSpan(), after)
+        if before ~= after then
+            session.refreshStates.updateGridCanvas = true
+            session.refreshStates.refreshPianoRollNeeded = true
+            session.refreshStates.refreshTimeline = true
+        end
+    end
+
+    function module.scrollHorizontalLines(lines)
+        if not geometry.continuousHorizontalZoom then
+            module.setScrollbarValue(module.stepSlider.value + lines, module.stepSlider)
+            return
+        end
+        local songView = geometry.songView
+        local base = songView and songView.enabled() and songView.start or geometry.stepOffset
+        module.setHorizontalScrollStart(base + geometry.horizontalPhase + lines)
     end
 
     function module.syncNoteScrollbar()
@@ -229,10 +260,14 @@ return function(modules)
 
     function module.setTimelineSliderPosition(x)
         local width = module.vbw.timelinemousecontrol.width
-        local resolution = defaultPreferences.sliderResolution
-        local n = geometry.clamp(math.floor(x / width * resolution + 0.5), 1, resolution)
-        local nScaled = math.ceil(n / defaultPreferences.sliderResolution * preferences.gridWidth.value *
-            preferences.gridXZoom.value)
+        local nScaled
+        if geometry.continuousHorizontalZoom then
+            nScaled = math.max(1, math.ceil(geometry.xToLine(x, geometry.pixelsPerLine(width))))
+        else
+            local resolution = defaultPreferences.sliderResolution
+            local n = geometry.clamp(math.floor(x / width * resolution + 0.5), 1, resolution)
+            nScaled = math.ceil(n / resolution * preferences.gridWidth.value * preferences.gridXZoom.value)
+        end
         if host.isPhraseMode() then
             if host.canEditNotes() then editor.jumpToNoteInPattern(nScaled + geometry.stepOffset, true) end
             return
@@ -371,8 +406,9 @@ return function(modules)
                         local folded = geometry.foldedRows()
                         local gH = folded and gridHeight or gridHeight + 12
                         local activeRows = folded and geometry.visibleNoteRows() or gH
-                        local gW = math.ceil(gridWidth * preferences.gridXZoom.value)
-                        local w = context.size.width / gW
+                        local gW = geometry.horizontalColumns()
+                        local canvasWidth = context.size.width
+                        local w = geometry.pixelsPerLine(canvasWidth)
                         local h = gridStepSizeH
                         local target = host.noteTarget()
                         if not target then
@@ -380,7 +416,7 @@ return function(modules)
                             context:fill_rect(0, 0, context.size.width, context.size.height)
                             return
                         end
-                        local lpb, steps = target.lpb, target.numberOfLines
+                        local lpb, steps = target.lpb, target.numberOfLines - geometry.stepOffset
 
                         --fill color
                         context.fill_color = colors.colorBaseGridColor
@@ -394,8 +430,8 @@ return function(modules)
                             if pitch and not scale.noteInScale(pitch % 12) then
                                 context:begin_path()
                                 context:move_to(0, y * h)
-                                context:line_to(w * gW, y * h)
-                                context:line_to(w * gW, (y + 1) * h)
+                                context:line_to(canvasWidth, y * h)
+                                context:line_to(canvasWidth, (y + 1) * h)
                                 context:line_to(0, (y + 1) * h)
                                 context:fill()
                             end
@@ -408,7 +444,7 @@ return function(modules)
                         for y = 0, gH do
                             context:begin_path()
                             context:move_to(0, y * h)
-                            context:line_to(w * gW, y * h)
+                            context:line_to(canvasWidth, y * h)
                             context:stroke()
                         end
 
@@ -421,14 +457,14 @@ return function(modules)
                             context.stroke_color = { 255, 255, 255, 30 * preferences.gridEmbossEffectAmount.value }
                             for x = 0, gW do
                                 context:begin_path()
-                                context:move_to((x * w) + 1, 0)
-                                context:line_to((x * w) + 1, h * gH)
+                                context:move_to(geometry.lineToX(x, w) + 1, 0)
+                                context:line_to(geometry.lineToX(x, w) + 1, h * gH)
                                 context:stroke()
                             end
                             for y = 0, gH do
                                 context:begin_path()
                                 context:move_to(0, ((y + 1) * h) + 1)
-                                context:line_to(w * gW, ((y + 1) * h) + 1)
+                                context:line_to(canvasWidth, ((y + 1) * h) + 1)
                                 context:stroke()
                             end
                         end
@@ -453,7 +489,7 @@ return function(modules)
                             if octaveLine then
                                 context:begin_path()
                                 context:move_to(0, (y + 1) * h)
-                                context:line_to(w * gW, (y + 1) * h)
+                                context:line_to(canvasWidth, (y + 1) * h)
                                 context:stroke()
                             end
                         end
@@ -464,8 +500,8 @@ return function(modules)
                                 (preferences.gridVLines.value == 3 and (x + geometry.stepOffset) % lpb == 0)
                             then
                                 context:begin_path()
-                                context:move_to(x * w, 0)
-                                context:line_to(x * w, h * gH)
+                                context:move_to(geometry.lineToX(x, w), 0)
+                                context:line_to(geometry.lineToX(x, w), h * gH)
                                 context:stroke()
                             end
                         end
@@ -477,8 +513,8 @@ return function(modules)
                             if (preferences.gridVLines.value == 2 and (x + geometry.stepOffset) % lpb == 0)
                             then
                                 context:begin_path()
-                                context:move_to(x * w, 0)
-                                context:line_to(x * w, h * gH)
+                                context:move_to(geometry.lineToX(x, w), 0)
+                                context:line_to(geometry.lineToX(x, w), h * gH)
                                 context:stroke()
                             end
                         end
@@ -490,15 +526,15 @@ return function(modules)
                                 (preferences.gridVLines.value == 3 and (x + geometry.stepOffset + lpb) % (lpb * 2) == 0)
                             then
                                 context:begin_path()
-                                context:move_to(x * w, 0)
+                                context:move_to(geometry.lineToX(x, w), 0)
                                 if preferences.gridVLines.value == 3 then
-                                    context:line_to((x + lpb) * w, 0)
-                                    context:line_to((x + lpb) * w, h * gH)
+                                    context:line_to(geometry.lineToX(x + lpb, w), 0)
+                                    context:line_to(geometry.lineToX(x + lpb, w), h * gH)
                                 else
-                                    context:line_to((x + (lpb * 4)) * w, 0)
-                                    context:line_to((x + (lpb * 4)) * w, h * gH)
+                                    context:line_to(geometry.lineToX(x + (lpb * 4), w), 0)
+                                    context:line_to(geometry.lineToX(x + (lpb * 4), w), h * gH)
                                 end
-                                context:line_to(x * w, h * gH)
+                                context:line_to(geometry.lineToX(x, w), h * gH)
                                 context:fill()
                             end
                         end
@@ -510,8 +546,9 @@ return function(modules)
                         end
                         --Darken sections in the grid that cannot be used
                         context.fill_color = { 0, 0, 0, 125 }
-                        if steps < gW then
-                            context:fill_rect(w * steps, 0, w * (gW - steps), activeRows * h)
+                        local activeEnd = math.max(0, geometry.lineToX(steps, w))
+                        if activeEnd < canvasWidth then
+                            context:fill_rect(activeEnd, 0, canvasWidth - activeEnd, activeRows * h)
                         end
                         if activeRows < gH then
                             context:fill_rect(0, activeRows * h, context.size.width, (gH - activeRows) * h)
@@ -551,17 +588,17 @@ return function(modules)
                         context:line_to(0, geometry.noteRowTop(0))
                     else
                         -- Calculate grid dimensions
-                        local gW = math.ceil(gridWidth * preferences.gridXZoom.value)
-                        local w = context.size.width / gW
+                        local w = geometry.pixelsPerLine(context.size.width)
                         local rx, rx2 = math.min(mouse.xypadpos.nx, mouse.xypadpos.x) - 1, math.max(mouse.xypadpos.nx, mouse.xypadpos.x)
                         local ry = geometry.noteRowTop(math.max(mouse.xypadpos.ny, mouse.xypadpos.y))
                         local ry2 = geometry.noteRowTop(math.min(mouse.xypadpos.ny, mouse.xypadpos.y) - 1)
                         -- Draws a rectangle based on the current xypadpos coordinates
-                        context:move_to(rx * w, ry)
-                        context:line_to(rx2 * w, ry)
-                        context:line_to(rx2 * w, ry2)
-                        context:line_to(rx * w, ry2)
-                        context:line_to(rx * w, ry)
+                        local left, right = geometry.lineToX(rx, w), geometry.lineToX(rx2, w)
+                        context:move_to(left, ry)
+                        context:line_to(right, ry)
+                        context:line_to(right, ry2)
+                        context:line_to(left, ry2)
+                        context:line_to(left, ry)
                     end
                     context:stroke()
                 end
@@ -589,12 +626,12 @@ return function(modules)
                 number = math.floor(number)
                 local songView = geometry.songView
                 local songMode = songView and songView.enabled()
-                if number ~= (songMode and songView.start or geometry.stepOffset) then
-                    if songMode then songView.setStart(number) else geometry.stepOffset = number end
-                    session.refreshStates.updateGridCanvas = true
-                    session.refreshStates.refreshPianoRollNeeded = true
-                    session.refreshStates.refreshTimeline = true
-                end
+                local target = host.noteTarget()
+                if not target then return end
+                local length = songMode and songView.total or target.numberOfLines
+                local span = geometry.horizontalSpan()
+                local start = number >= length - math.floor(span) and math.max(0, length - span) or number
+                module.setHorizontalScrollStart(start)
             end,
         }, true)
 

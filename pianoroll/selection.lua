@@ -662,8 +662,7 @@ return function(modules)
         end
 
         -- convert mouse position to integer grid coordinates
-        local gridWidth = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
-        local cval_x = math.floor((gridWidth / pianorollColumns.width * event.position.x) + 1)
+        local cval_x = math.floor(geometry.xToLine(event.position.x, geometry.pixelsPerLine(pianorollColumns.width))) + 1
         local cval_y = math.floor(geometry.noteRowAtY(event.position.y))
         if geometry.foldedRows() then
             cval_y = geometry.clamp(cval_y, 1, geometry.visibleNoteRows())

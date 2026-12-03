@@ -358,6 +358,7 @@ return function(modules)
         if not host.song then return end
         host.documentChanging = false
         --reset zoom state
+        geometry.resetHorizontalViewport()
         preferences.gridXZoom.value = geometry.maxHorizontalZoom(host.song.selected_pattern.number_of_lines, preferences.gridWidth.value)
         --reset vars
         grid.lastTrackIndex = nil
@@ -390,7 +391,10 @@ return function(modules)
             input.clearHeldNotes()
             obsPianoRefresh()
             editor.pasteCursor = {}
-            if dialog.stepSlider and not (geometry.songView and geometry.songView.enabled()) then dialog.stepSlider.value = 0 end
+            if dialog.stepSlider and not (geometry.songView and geometry.songView.enabled()) then
+                geometry.setHorizontalStart(0, host.song.selected_pattern.number_of_lines)
+                dialog.stepSlider.value = 0
+            end
             module.refreshStates.updateGridCanvas = true
             module.refreshStates.refreshPianoRollNeeded = true
             module.refreshStates.refreshTimeline = true
@@ -728,6 +732,7 @@ return function(modules)
                 geometry.gridWidth = preferences.gridWidth.value
                 geometry.pianoKeyWidth = geometry.gridStepSizeW * 4
                 --reset zoom state
+                geometry.resetHorizontalViewport()
                 local steps = host.canEditNotes() and host.noteTarget().numberOfLines or host.song.selected_pattern.number_of_lines
                 preferences.gridXZoom.value = geometry.maxHorizontalZoom(steps)
                 --limit gridHeight

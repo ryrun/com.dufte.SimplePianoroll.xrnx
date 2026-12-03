@@ -29,12 +29,13 @@ return function(modules)
         local start = songView and songView.start or geometry.stepOffset
         local slots = songView and songView.slots
         local total = songView and songView.total or target.numberOfLines
-        local count = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
-        local width = geometry.gridStepSizeW * geometry.gridWidth / count
+        local count, phase = geometry.horizontalColumns(), geometry.horizontalPhase
+        local barWidth = geometry.gridStepSizeW * geometry.gridWidth
+        local width = geometry.pixelsPerLine(barWidth)
         local canvasWidth = dialog.vbw.canvas.width
         if cachedLayout and cachedLayout.songView == songView and cachedLayout.slots == slots
             and cachedLayout.start == start and cachedLayout.total == total and cachedLayout.count == count
-            and cachedLayout.width == width and cachedLayout.canvasWidth == canvasWidth
+            and cachedLayout.width == width and cachedLayout.phase == phase and cachedLayout.canvasWidth == canvasWidth
             and cachedLayout.stepWidth == geometry.gridStepSizeW and cachedLayout.lpb == target.lpb then
             return cachedLayout
         end
@@ -46,6 +47,8 @@ return function(modules)
             count = count,
             skip = geometry.computeAlignedGridSkipX(),
             width = width,
+            barWidth = barWidth,
+            phase = phase,
             canvasWidth = canvasWidth,
             stepWidth = geometry.gridStepSizeW,
             lpb = target.lpb,
@@ -66,8 +69,8 @@ return function(modules)
         local aligned = pos - (pos - start) % layout.skip
         local first = math.max(aligned, layout.start) - layout.start
         local finish = math.min(aligned + layout.skip, limit, layout.start + layout.count) - layout.start
-        local left = math.floor(first * layout.width + 0.5)
-        local right = math.floor(finish * layout.width + 0.5)
+        local left = math.floor(math.max(0, geometry.lineToX(first, layout.width, layout.phase)) + 0.5)
+        local right = math.floor(math.min(layout.barWidth, geometry.lineToX(finish, layout.width, layout.phase)) + 0.5)
         cell = {left = left, right = right, first = first + 1, finish = finish}
         for index = first + 1, finish do layout.cells[index] = cell end
         return left, right, first + 1, finish
@@ -189,8 +192,8 @@ return function(modules)
         local layout = positionLayout()
         local x, y = event.position.x, event.position.y
         local step
-        if x >= 0 and x < layout.count * layout.width and y >= 4 and y < math.max(5, geometry.gridStepSizeH - 3) then
-            local pixelStep = math.ceil((math.floor(x) + 0.5) / layout.width)
+        if x >= 0 and x < layout.barWidth and y >= 4 and y < math.max(5, geometry.gridStepSizeH - 3) then
+            local pixelStep = math.ceil(geometry.xToLine(math.floor(x) + 0.5, layout.width))
             local _, _, hit = positionCell(layout, pixelStep)
             step = hit
         end
@@ -298,7 +301,7 @@ return function(modules)
         context:fill()
     end
 
-    local function fillTimelineLabels(ruler, songView, steps, visibleLines, pixelsPerLine, lpb)
+    local function fillTimelineLabels(ruler, songView, steps, pixelsPerLine, lpb)
         local backgroundChanged = not rawequal(labelRuler, ruler)
         if backgroundChanged then
             labelRuler, labelCells = ruler, {}
@@ -309,8 +312,8 @@ return function(modules)
         if stride * pixelsPerLine < 40 then stride = stride * 2 end
         if stride * pixelsPerLine < 32 then stride = stride * 2 end
 
-        local start = songView and songView.start or geometry.stepOffset
-        local finish = math.min(start + visibleLines, songView and songView.total or steps)
+        local start = (songView and songView.start or geometry.stepOffset) + geometry.horizontalPhase
+        local finish = math.min(start + geometry.horizontalSpan(), songView and songView.total or steps)
         local evenStyle = labelStyles[preferences.timelineEven.value] or "normal"
         local oddStyle = labelStyles[preferences.timelineOdd.value] or "normal"
         local height = ruler.height - 2  -- Reserve space for the loop strip.
@@ -320,7 +323,7 @@ return function(modules)
             local first = math.max(start, patternStart)
             local last = math.min(finish, patternEnd)
             local aligned = patternStart + math.floor((first - patternStart) / stride) * stride
-            for position = aligned, last - 1, stride do
+            for position = aligned, math.ceil(last) - 1, stride do
                 local cellLeft = math.floor((position - start) * pixelsPerLine + 0.5)
                 local left = math.max(0, cellLeft)
                 local endPosition = math.min(last, position + stride)
@@ -381,7 +384,7 @@ return function(modules)
         end
     end
 
-    local function refreshTimelineLoop(target, songView, visibleLines, pixelsPerLine)
+    local function refreshTimelineLoop(target, songView, rulerWidth, pixelsPerLine)
         local strip = dialog.vbw.blockloop
         local transport = host.song.transport
         if target.isPhrase or not module.loopingrange
@@ -407,8 +410,8 @@ return function(modules)
             first, last = first - geometry.stepOffset, last - geometry.stepOffset
         end
 
-        local left = math.floor(math.max(0, first - 1) * pixelsPerLine + 0.5)
-        local right = math.floor(math.min(visibleLines, last - 1) * pixelsPerLine + 0.5)
+        local left = math.floor(math.max(0, geometry.lineToX(first - 1, pixelsPerLine)) + 0.5)
+        local right = math.floor(math.min(rulerWidth, geometry.lineToX(last - 1, pixelsPerLine)) + 0.5)
         if right <= left then
             strip.visible = false
             return
@@ -425,13 +428,12 @@ return function(modules)
     function module.fillTimeline()
         local target = host.noteTarget()
         local ruler = dialog.vbw.timelinemousecontrol
-        local visibleLines = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
-        local pixelsPerLine = ruler.width / visibleLines
+        local pixelsPerLine = geometry.pixelsPerLine(ruler.width)
         local songView = geometry.songView
         if not (songView and songView.enabled()) then songView = nil end
         module.refreshPositionSteps()
-        fillTimelineLabels(ruler, songView, target.numberOfLines, visibleLines, pixelsPerLine, target.lpb)
-        refreshTimelineLoop(target, songView, visibleLines, pixelsPerLine)
+        fillTimelineLabels(ruler, songView, target.numberOfLines, pixelsPerLine, target.lpb)
+        refreshTimelineLoop(target, songView, ruler.width, pixelsPerLine)
         session.refreshStates.refreshTimeline = false
     end
 
@@ -495,7 +497,7 @@ return function(modules)
                 step = position - songView.start + 1
                 if follow ~= false and not navigating and (step < 1 or step > gW)
                     and preferences.followPlayCursor.value and transport.follow_player then
-                    dialog.setScrollbarValue(math.min(position, math.max(0, songView.total - gW)), dialog.stepSlider)
+                    dialog.setScrollbarValue(position, dialog.stepSlider)
                     module.refreshPositionSteps()
                     step = position - songView.start + 1
                 end
@@ -513,12 +515,12 @@ return function(modules)
         end
         local line = host.song.transport.playback_pos.line
         local seq = host.song.sequencer:pattern(host.song.transport.playback_pos.sequence)
-        local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
+        local gW = geometry.horizontalColumns()
         if host.song.selected_pattern_index == seq and host.song.transport.playing then
             local step = line - geometry.stepOffset
             if not navigating and preferences.followPlayCursor.value and host.song.transport.follow_player
-                and (step > gW or step < 0) then
-                local v = geometry.computeAlignedGridSkipX(dialog.stepSlider.value + step) - 1
+                and (step > gW or step < (geometry.continuousHorizontalZoom and 1 or 0)) then
+                local v = geometry.computeAlignedGridSkipX(geometry.stepOffset + step) - 1
                 dialog.setScrollbarValue(v, dialog.stepSlider)
                 module.refreshPositionSteps()
                 step = line - geometry.stepOffset

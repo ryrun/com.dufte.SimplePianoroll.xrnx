@@ -138,7 +138,7 @@ return function(modules)
         local keyInfoText
         local isModifierKey = false
         local key
-        local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
+        local gW = geometry.horizontalColumns()
 
         if preferences.disableKeyHandler.value then
             return false
@@ -525,7 +525,7 @@ return function(modules)
                         end
                     else
                         keyInfoText = "Move through the grid"
-                        dialog.setScrollbarValue(dialog.stepSlider.value + steps, dialog.stepSlider)
+                        dialog.scrollHorizontalLines(steps)
                     end
                 elseif not module.modifier.keyAlt and module.modifier.keyControl and not module.modifier.keyShift and not module.modifier.keyRShift then
                     --got mouse x position so special we will zoom
@@ -540,7 +540,7 @@ return function(modules)
                         })
                     else
                         keyInfoText = "Move through the grid"
-                        dialog.setScrollbarValue(dialog.stepSlider.value + steps, dialog.stepSlider)
+                        dialog.scrollHorizontalLines(steps)
                     end
                 elseif not module.modifier.keyAlt and not module.modifier.keyControl and not module.modifier.keyShift and not module.modifier.keyRShift then
                     keyInfoText = "Move through the grid"

@@ -517,12 +517,11 @@ return function(modules)
 
     local function startTimelineNavigation(button, songMode, position)
         local timeline = dialog.vbw.timelinemousecontrol
-        local offset = songMode and geometry.songView.start or geometry.stepOffset
-        local zoom = preferences.gridXZoom.value
-        local page = math.ceil(geometry.gridWidth * zoom)
+        local start = (songMode and geometry.songView.start or geometry.stepOffset) + geometry.horizontalPhase
+        local span = geometry.horizontalSpan()
         timelineDrag = {button = button, view = timeline,
-            x = position.x, y = position.y, zoom = zoom, songMode = songMode,
-            anchor = offset + position.x / timeline.width * page}
+            x = position.x, y = position.y, span = span, songMode = songMode,
+            anchor = start + position.x / timeline.width * span}
     end
 
     local function moveTimeline(drag, position)
@@ -533,22 +532,23 @@ return function(modules)
         end
         local songView = geometry.songView
         local steps = drag.songMode and songView.total or host.noteTarget().numberOfLines
-        local zoom = geometry.clamp(drag.zoom * 2 ^ (-dy / 120),
-            defaultPreferences.gridXZoomMin, geometry.maxHorizontalZoom(steps))
-        local page = math.ceil(geometry.gridWidth * zoom)
-        local offset = math.floor(drag.anchor - position.x / drag.view.width * page + 0.5)
-        local previousOffset = drag.songMode and songView.start or geometry.stepOffset
-        local previousZoom = preferences.gridXZoom.value
-        preferences.gridXZoom.value = zoom
+        local minSpan = math.ceil(geometry.gridWidth * defaultPreferences.gridXZoomMin)
+        local maxSpan = math.ceil(geometry.gridWidth * geometry.maxHorizontalZoom(steps))
+        local span = geometry.clamp(drag.span * 2 ^ (-dy / 120), minSpan, maxSpan)
+        local start = drag.anchor - position.x / drag.view.width * span
+        local previousStart = (drag.songMode and songView.start or geometry.stepOffset) + geometry.horizontalPhase
+        local previousSpan = geometry.horizontalSpan()
+        geometry.continuousHorizontalZoom = true
+        preferences.gridXZoom.value = span / geometry.gridWidth
         if drag.songMode then
-            songView.setStart(offset)
-            offset = songView.start
+            songView.setStart(start)
+            start = songView.viewportStart()
         else
-            offset = geometry.clamp(offset, 0, math.max(0, steps - page))
-            geometry.stepOffset = offset
+            geometry.setHorizontalStart(start, steps)
+            start = geometry.stepOffset + geometry.horizontalPhase
         end
-        if previousOffset ~= offset or previousZoom ~= zoom then
-            dialog.syncStepScrollbar(steps, page, offset)
+        if previousStart ~= start or previousSpan ~= span then
+            dialog.syncStepScrollbar(steps, span, start)
             session.refreshStates.refreshPianoRollNeeded = true
             session.refreshStates.updateGridCanvas = true
             session.refreshStates.refreshTimeline = true
@@ -590,16 +590,16 @@ return function(modules)
             if event.type == "up" and (event.button == timelineDrag.button or not event.button) then
                 local drag = timelineDrag
                 module.cancelTimelineDrag()
-                if drag.button == "left" and drag.zoom and not drag.moving and drag.songMode == songMode then
+                if drag.button == "left" and drag.span and not drag.moving and drag.songMode == songMode then
                     clickTimeline(drag.x, songMode, false)
                 end
                 return
             end
             if (event.type == "move" or event.type == "enter") and flags and not flags[timelineDrag.button] then
                 module.cancelTimelineDrag()
-            elseif (event.type == "drag" or (event.type == "move" and timelineDrag.zoom))
+            elseif (event.type == "drag" or (event.type == "move" and timelineDrag.span))
                 and button == timelineDrag.button then
-                if timelineDrag.zoom then
+                if timelineDrag.span then
                     if timelineDrag.songMode ~= songMode then module.cancelTimelineDrag()
                     else moveTimeline(timelineDrag, event.position) end
                 else
@@ -628,6 +628,7 @@ return function(modules)
         if songMode and event.type == "double" then
             local slot = songView.activeSlot()
             if not slot then return end
+            geometry.resetHorizontalViewport()
             preferences.gridXZoom.value = geometry.maxHorizontalZoom(slot.length)
             songView.setStart(slot.start)
             dialog.syncStepScrollbar(songView.total, songView.visibleLines(), songView.start)
@@ -639,15 +640,17 @@ return function(modules)
         local steps = songMode and songView.total or host.noteTarget().numberOfLines
         local dynMaxZoom = geometry.maxHorizontalZoom(steps)
         local amount = 0.05
-        local oldgW = math.ceil(preferences.gridXZoom.value * geometry.gridWidth)
+        local oldSpan, oldPhase = geometry.horizontalSpan(), geometry.horizontalPhase
         local previousZoom = preferences.gridXZoom.value
         if event.type == "double" then
             if host.isPhraseMode() then
+                geometry.resetHorizontalViewport()
                 preferences.gridXZoom.value = previousZoom == 1 and dynMaxZoom or 1
             elseif transport.loop_pattern == true then
                 transport.loop_pattern = false
             else
                 if not dialog.vbw.blockloop.visible then
+                    geometry.resetHorizontalViewport()
                     if preferences.gridXZoom.value ~= 1 then
                         preferences.gridXZoom.value = 1
                     else
@@ -673,7 +676,7 @@ return function(modules)
             session.refreshStates.refreshAfterPreferencesClose = true
         end
         local phraseMode = host.isPhraseMode()
-        local zoomChanged = preferences.gridXZoom.value ~= previousZoom
+        local zoomChanged = preferences.gridXZoom.value ~= previousZoom or geometry.horizontalPhase ~= oldPhase
         if phraseMode or songMode then
             session.refreshStates.refreshAfterPreferencesClose = false
             if zoomChanged then
@@ -684,16 +687,19 @@ return function(modules)
         end
         --set new max for stepslider
         if zoomChanged or (not phraseMode and session.refreshStates.refreshAfterPreferencesClose) then
-            local gW = math.ceil(preferences.gridXZoom.value * geometry.gridWidth)
+            local span = geometry.horizontalSpan()
             local mouseRel = event.position.x / dialog.vbw.timelinemousecontrol.width
-            local oldHoverDisplayIndex = math.floor(mouseRel * oldgW)
-            local cellIndex = (songMode and songView.start or geometry.stepOffset) + oldHoverDisplayIndex
-            local newStepOffset = cellIndex - math.floor(mouseRel * gW)
+            local base = songMode and songView.start or geometry.stepOffset
+            if geometry.continuousHorizontalZoom then
+                dialog.setHorizontalScrollStart(base + oldPhase + mouseRel * (oldSpan - span))
+                return
+            end
+            local newStepOffset = base + math.floor(oldPhase + mouseRel * oldSpan) - math.floor(mouseRel * span)
             if songMode then
                 songView.setStart(newStepOffset)
-                dialog.syncStepScrollbar(songView.total, gW, songView.start)
+                dialog.syncStepScrollbar(songView.total, span, songView.start)
             else
-                dialog.setScrollbarMax(steps, gW, dialog.stepSlider)
+                dialog.setScrollbarMax(steps, span, dialog.stepSlider)
                 dialog.setScrollbarValue(newStepOffset, dialog.stepSlider)
             end
         end
@@ -705,7 +711,7 @@ return function(modules)
         local songView = geometry.songView
         if songView and songView.enabled() and (event.direction == "left" or event.direction == "right") then
             local direction = event.direction == "left" and -1 or 1
-            dialog.setScrollbarValue(dialog.stepSlider.value + direction * preferences.scrollWheelSpeed.value, dialog.stepSlider)
+            dialog.scrollHorizontalLines(direction * preferences.scrollWheelSpeed.value)
             return
         end
         local mouseXPosition
@@ -735,8 +741,12 @@ return function(modules)
                     return
                 end
             end
-            local slider = (horizontal or modifiers.shift) and dialog.stepSlider or dialog.noteSlider
-            dialog.setScrollbarValue(slider.value + delta * preferences.scrollWheelSpeed.value, slider)
+            if horizontal or modifiers.shift then
+                dialog.scrollHorizontalLines(delta * preferences.scrollWheelSpeed.value)
+            else
+                local slider = dialog.noteSlider
+                dialog.setScrollbarValue(slider.value + delta * preferences.scrollWheelSpeed.value, slider)
+            end
             return
         end
         if event.direction == "up" then
@@ -962,6 +972,12 @@ return function(modules)
             if songView and songView.enabled() then
                 local width = dialog.vbw.pianorollColumns.width
                 nextX = songView.dragScrollStart(xDirection < 0 and -1 or width, width)
+            elseif geometry.continuousHorizontalZoom then
+                local start = geometry.stepOffset + geometry.horizontalPhase
+                local target = host.noteTarget()
+                local value = geometry.clamp(start + xDirection, 0,
+                    math.max(0, target.numberOfLines - geometry.horizontalSpan()))
+                if value ~= start then nextX = value end
             else
                 local slider = dialog.stepSlider
                 local value = geometry.clamp(slider.value + xDirection, slider.min, slider.max - slider.pagestep)
@@ -993,11 +1009,21 @@ return function(modules)
         end
 
         local oldStepOffset, oldNoteOffset = geometry.stepOffset, geometry.noteOffset
-        if nextX then dialog.setScrollbarValue(nextX, dialog.stepSlider) end
+        local oldPhase = geometry.horizontalPhase
+        if nextX then
+            if geometry.continuousHorizontalZoom then
+                dialog.setHorizontalScrollStart(nextX)
+            else
+                dialog.setScrollbarValue(nextX, dialog.stepSlider)
+            end
+        end
         if nextY then dialog.setScrollbarValue(nextY, dialog.noteSlider) end
         local dx, dy = geometry.stepOffset - oldStepOffset, geometry.noteOffset - oldNoteOffset
         state.x, state.nx, state.lastx = state.x - dx, state.nx - dx, state.lastx - dx
         state.y, state.ny = state.y - dy, state.ny - dy
+        if geometry.horizontalPhase ~= oldPhase then
+            scroll.x = scroll.xDirection < 0 and 1 or geometry.horizontalColumns()
+        end
         local quickRefresh = moveDraggedNotes(scroll.x, scroll.y, geometry.computeAlignedGridSkipX())
         redrawDraggedNotes(quickRefresh, true)
         nextX, nextY = dragScrollTargets(scroll.xDirection, scroll.yDirection)
@@ -1253,7 +1279,9 @@ return function(modules)
         end
         local pianorollColumns = dialog.vbw["pianorollColumns"]
         local x, y, clickedNote, hitGrid, forceScaling, val_x, val_y, quickRefresh, forceFullRefresh
-        local gridWidthScaled = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
+        local gridWidthScaled = geometry.horizontalColumns()
+        local visibleLineEnd = geometry.horizontalSpan() + geometry.horizontalPhase
+        local pixelsPerLine = geometry.pixelsPerLine(pianorollColumns.width)
         local minGridStep = geometry.computeAlignedGridSkipX()
         local visibleRows = geometry.visibleNoteRows()
 
@@ -1268,7 +1296,7 @@ return function(modules)
                 end
             end
             if startButton or module.xypadpos.phraseRectangle then
-                local column = math.floor(gridWidthScaled * event.position.x / pianorollColumns.width) + 1
+                local column = math.floor(geometry.xToLine(event.position.x, pixelsPerLine)) + 1
                 local row = math.floor(geometry.noteRowAtY(event.position.y))
                 column = geometry.clamp(column, 1, gridWidthScaled)
                 row = geometry.clamp(row, 1, visibleRows)
@@ -1350,10 +1378,10 @@ return function(modules)
             return module.handleMouse(event)
         else
             --calculate grid pos
-            val_x = (gridWidthScaled / pianorollColumns.width * event.position.x) + 1
+            val_x = geometry.xToLine(event.position.x, pixelsPerLine) + 1
             if songMode and event.type == "drag" then
-                local first = math.max(1, 1 - geometry.stepOffset)
-                local last = math.min(gridWidthScaled + 1, host.noteTarget().numberOfLines + 1 - geometry.stepOffset)
+                local first = math.max(geometry.horizontalPhase + 1, 1 - geometry.stepOffset)
+                local last = math.min(visibleLineEnd + 1, host.noteTarget().numberOfLines + 1 - geometry.stepOffset)
                 if val_x < first or val_x > last then
                     val_x = geometry.clamp(val_x, first, last)
                 end
@@ -1476,7 +1504,7 @@ return function(modules)
                     end
 
                     --mouse dragging and scaling
-                    local max = math.min(host.noteTarget().numberOfLines - geometry.stepOffset, gridWidthScaled) + 1
+                    local max = math.min(host.noteTarget().numberOfLines - geometry.stepOffset, visibleLineEnd) + 1
 
                     --prevent moving and scaling outside the grid
                     if val_x > max then
@@ -1600,7 +1628,7 @@ return function(modules)
                         clickedNote = note
                         local button = dialog.vbw[view.id]
                         module.xypadpos.mouseCursor = "move"
-                        forceScaling = noteResizeEdge(note, button, event.position.x, gridWidthScaled, isRetrigger)
+                        forceScaling = noteResizeEdge(note, button, event.position.x, visibleLineEnd, isRetrigger)
                         if forceScaling then module.xypadpos.mouseCursor = "resize_horizontal" end
                         break
                     end
@@ -1608,7 +1636,7 @@ return function(modules)
                         hitGrid = true
                     end
                 end
-                if host.isPhraseMode() and val_x >= 1 and val_x < gridWidthScaled + 1
+                if host.isPhraseMode() and val_x >= geometry.horizontalPhase + 1 and val_x < visibleLineEnd + 1
                     and val_y > 1 and val_y <= visibleRows + 1 then
                     hitGrid = true
                 end
@@ -1651,8 +1679,13 @@ return function(modules)
         if songMode and event.type == "drag" and module.xypadpos.notemode and module.xypadpos.scalemode then
             local nextStart = songView.dragScrollStart(event.position.x, pianorollColumns.width)
             if nextStart then
-                local delta = nextStart - songView.start
-                dialog.setScrollbarValue(nextStart, dialog.stepSlider)
+                local previousOffset = geometry.stepOffset
+                if geometry.continuousHorizontalZoom then
+                    dialog.setHorizontalScrollStart(nextStart)
+                else
+                    dialog.setScrollbarValue(nextStart, dialog.stepSlider)
+                end
+                local delta = geometry.stepOffset - previousOffset
                 local state = module.xypadpos
                 state.x, state.nx, state.lastx = state.x - delta, state.nx - delta, state.lastx - delta
                 forceFullRefresh = true

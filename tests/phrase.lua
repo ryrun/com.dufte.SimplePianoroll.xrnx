@@ -62,7 +62,7 @@ local modules = {
     settings = {preferences = {
         addNoteColumnsIfNeeded = {value = true},
         setVelPanDlyLenFromLastNote = {value = false},
-    }},
+    }, defaultPreferences = {gridXZoomMin = 0.05, gridXZoomMax = 4}},
     session = {refreshStates = {}},
     geometry = {gridWidth = 64, clamp = function(value, min, max) return math.max(min, math.min(max, value)) end},
 }
@@ -776,6 +776,29 @@ for _, edge in ipairs({
     assert(redrawsAfterScroll == previousRedraws + 2)
 end
 phrase, context.phrase = phraseBeforeScrollTests, phraseBeforeScrollTests
+
+-- Phrase navigation keeps the same fractional timeline anchor and still clicks whole lines.
+require("pianoroll.ui.dialog")(modules)
+geometry.resetHorizontalViewport()
+prefs.gridXZoom.value = 1
+geometry.stepOffset = 0
+views.timelinemousecontrol = {width = 128}
+local function timelineEvent(kind, button, x, y)
+    modules.mouse.handleTimelineMouse({type = kind, button = button, position = {x = x, y = y}})
+end
+for _, button in ipairs({"middle", "left"}) do
+    geometry.resetHorizontalViewport()
+    prefs.gridXZoom.value = 1
+    timelineEvent("down", button, 58, 10)
+    timelineEvent("drag", button, 58, 16)
+    timelineEvent("up", button, 58, 16)
+    local span = geometry.horizontalSpan()
+    assert(span < 8 and span > 7 and geometry.stepOffset == 0 and geometry.horizontalPhase > 0)
+    assert(math.abs(geometry.xToLine(58, geometry.pixelsPerLine(128)) - 58 / 128 * 8) < 1e-8)
+    timelineEvent("down", "left", 58, 16)
+    timelineEvent("up", "left", 58, 16)
+    assert(context.editLine == 4)
+end
 
 -- Locked Phrase Scripts yield mouse and keyboard events without editing.
 modules.host.canEditNotes = function() return false end

@@ -45,7 +45,11 @@ return function(modules)
                                     width = "50%",
                                     notifier = function(value)
                                         if value == 1 then modules.mouse.cancelSongScrub() end
-                                        preferences.songSequenceView.value = value == 2
+                                        local songMode = value == 2
+                                        if songMode ~= preferences.songSequenceView.value then
+                                            modules.geometry.resetHorizontalViewport()
+                                            preferences.songSequenceView.value = songMode
+                                        end
                                         session.refreshStates.refreshAfterPreferencesClose = true
                                     end,
                                 },

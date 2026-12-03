@@ -5,6 +5,7 @@ return function(modules)
     local dialog = modules.dialog
 
     module.stepOffset = 0
+    module.horizontalPhase = 0
     module.songView = require("pianoroll.song_view")(modules)
     local pitchCount = 120
     local foldedPitches, foldedIndices
@@ -124,10 +125,48 @@ return function(modules)
         return math.min(math.max(1, numberOfLines / gridWidth), modules.settings.defaultPreferences.gridXZoomMax)
     end
 
+    function module.horizontalSpan()
+        local span = module.gridWidth * preferences.gridXZoom.value
+        return module.continuousHorizontalZoom and span or math.ceil(span)
+    end
+
+    function module.horizontalColumns()
+        return math.ceil(module.horizontalPhase + module.horizontalSpan() - 1e-9)
+    end
+
+    function module.pixelsPerLine(width)
+        return width / module.horizontalSpan()
+    end
+
+    -- Coordinates inside the viewport use zero-based lines relative to the integer step offset.
+    function module.lineToX(line, pixelsPerLine, phase)
+        return (line - (phase or module.horizontalPhase)) * pixelsPerLine
+    end
+
+    function module.xToLine(x, pixelsPerLine)
+        return x / pixelsPerLine + module.horizontalPhase
+    end
+
+    function module.splitHorizontalStart(start, length)
+        start = module.clamp(start, 0, math.max(0, length - module.horizontalSpan()))
+        if not module.continuousHorizontalZoom then start = math.floor(start) end
+        local whole = math.floor(start)
+        module.horizontalPhase = start - whole
+        return whole
+    end
+
+    function module.setHorizontalStart(start, length)
+        module.stepOffset = module.splitHorizontalStart(start, length)
+    end
+
+    function module.resetHorizontalViewport()
+        module.continuousHorizontalZoom = false
+        module.horizontalPhase = 0
+    end
+
     --calculate x-skip value for grid when zoom out, also align x value to grid when parameter is passsed
     function module.computeAlignedGridSkipX(x)
-        local gW = math.ceil(module.gridWidth * preferences.gridXZoom.value)
-        local w = dialog.vbw["canvas"].width / gW
+        local w = module.pixelsPerLine(dialog.vbw["canvas"].width)
         local lpb = host.noteTarget().lpb
         local minPx = module.gridStepSizeW * 0.8
         local skipX = 1

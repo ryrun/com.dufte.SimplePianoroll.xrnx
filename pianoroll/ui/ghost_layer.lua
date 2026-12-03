@@ -135,10 +135,12 @@ return function(modules)
         local steps = song.selected_pattern.number_of_lines
         local stepOffset, noteOffset = geometry.stepOffset, geometry.noteOffset
         local visibleTop = noteOffset + geometry.visibleNoteRows()
-        local gridColumns = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
+        local gridColumns = geometry.horizontalColumns()
+        local span, phase = geometry.horizontalSpan(), geometry.horizontalPhase
         local mirror = preferences.mirroringGhostTrack.value
         local redraw = session.refreshStates.updateGhostTrackCanvas or not (rendered and rendered.binding == binding
             and rawequal(rendered.canvas, canvas) and rendered.steps == steps and rendered.gridColumns == gridColumns
+            and rendered.span == span and rendered.phase == phase
             and rendered.stepOffset == stepOffset and rendered.mirror == mirror)
         if redraw then
             local stepCount = math.max(0, math.min(steps - stepOffset, gridColumns))
@@ -146,7 +148,8 @@ return function(modules)
                 stepOffset, stepCount, mirror)
             local shown = rendered and rawequal(rendered.canvas, canvas) and rendered.shown or false
             rendered = {binding = binding, canvas = canvas, steps = steps, gridColumns = gridColumns,
-                stepOffset = stepOffset, mirror = mirror, segments = segments, bottom = bottom, top = top, shown = shown}
+                span = span, phase = phase, stepOffset = stepOffset, mirror = mirror,
+                segments = segments, bottom = bottom, top = top, shown = shown}
             session.refreshStates.updateGhostTrackCanvas = false
         end
 
@@ -172,12 +175,13 @@ return function(modules)
 
     function module.render(context)
         if not rendered or not rendered.top then return end
-        local width = context.size.width / rendered.gridColumns
+        local width = context.size.width / rendered.span
         local height = geometry.gridStepSizeH
         context.fill_color = {255, 255, 255, 100}
         context:begin_path()
         for _, segment in ipairs(rendered.segments) do
-            local xStart, xEnd = segment.first * width, segment.last * width
+            local xStart = geometry.lineToX(segment.first, width, rendered.phase)
+            local xEnd = geometry.lineToX(segment.last, width, rendered.phase)
             local y = (rendered.top - segment.row) * height
             context:move_to(xStart, y)
             context:line_to(xEnd, y)

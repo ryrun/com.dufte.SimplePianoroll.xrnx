@@ -986,10 +986,20 @@ do
     refreshGhost()
     assert(redraws == 10 and ghostCanvas.origin.y == 60)
 
+    -- Fractional horizontal movement also shifts the cached ghost geometry.
+    ghostGeometry.continuousHorizontalZoom = true
+    ghostGeometry.setHorizontalStart(12.5, 64)
+    refreshGhost()
+    local shiftedSegments = drawnSegments()
+    assert(redraws == 11 and #shiftedSegments == #segments)
+    assert(shiftedSegments[1].x == segments[1].x - 2.5)
+    ghostGeometry.resetHorizontalViewport()
+    refreshGhost()
+
     selectedColumn.is_empty = true
     sourceLines:notify({track = 2})
     refreshGhost()
-    assert(redraws == 10 and not ghostModules.dialog.vbw.canvas_ghosttrack.visible)
+    assert(redraws == 12 and not ghostModules.dialog.vbw.canvas_ghosttrack.visible)
     selectedColumn.alias_pattern_index = 0
     selectedColumn.alias_pattern_index_observable:notify()
     refreshGhost()
@@ -1022,6 +1032,7 @@ do
     ghostGrid.currentGhostTrack = 2
     ghostGrid.refreshGhostLayer()
     assert(ghostCanvas.visible and replacement.visible_note_columns_observable.count == 1)
+
     ghostGrid.resetGhostLayer()
 end
 

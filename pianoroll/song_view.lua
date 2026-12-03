@@ -71,12 +71,15 @@ return function(modules)
     end
 
     function view.visibleLines()
-        return math.ceil(geometry.gridWidth * prefs.gridXZoom.value)
+        return geometry.horizontalColumns()
+    end
+
+    function view.viewportStart()
+        return view.start + geometry.horizontalPhase
     end
 
     function view.setStart(start)
-        local lastStart = math.max(0, view.total - view.visibleLines())
-        view.start = geometry.clamp(math.floor(start), 0, lastStart)
+        view.start = geometry.splitHorizontalStart(start, view.total)
         local slot = view.activeSlot()
         if slot then geometry.stepOffset = view.start - slot.start end
     end
@@ -90,11 +93,11 @@ return function(modules)
         if layoutDirty then buildLayout() end
         local slot = view.activeSlot()
         if not slot then return end
-        local start = view.start
+        local start = view.viewportStart()
         if not oldSlot then
             start = slot.start + math.max(0, geometry.stepOffset)
         elseif slot.index ~= oldSlot.index then
-            if slot.start >= start + view.visibleLines() or slot.start + slot.length <= start then
+            if slot.start >= start + geometry.horizontalSpan() or slot.start + slot.length <= start then
                 start = slot.start
             end
         elseif slot.start ~= oldSlot.start then
@@ -134,7 +137,7 @@ return function(modules)
         local slots = {}
         local first = view.slotAt(view.start)
         if not first then return slots end
-        local finish = view.start + view.visibleLines()
+        local finish = view.viewportStart() + geometry.horizontalSpan()
         for index = first.index, #view.slots do
             local slot = view.slots[index]
             if slot.start >= finish then break end
@@ -145,22 +148,25 @@ return function(modules)
 
     function view.hasVisibleNeighbors()
         local slot = view.activeSlot()
-        return slot and (view.start < slot.start
-            or math.min(view.start + view.visibleLines(), view.total) > slot.start + slot.length)
+        local start = view.viewportStart()
+        return slot and (start < slot.start
+            or math.min(start + geometry.horizontalSpan(), view.total) > slot.start + slot.length)
     end
 
     function view.positionAtX(x, width, fractional)
         if x < 0 or x >= width then return end
-        local position = view.start + x / width * view.visibleLines()
+        local position = view.start + geometry.xToLine(x, geometry.pixelsPerLine(width))
         return fractional and position or math.floor(position)
     end
 
     function view.dragScrollStart(x, width)
         local slot = view.activeSlot()
         if not slot then return end
-        if x < 0 and view.start > slot.start then return view.start - 1 end
-        if x >= width and view.start + view.visibleLines() < slot.start + slot.length then
-            return view.start + 1
+        local start = view.viewportStart()
+        if x < 0 and start > slot.start then return math.max(slot.start, start - 1) end
+        local lastStart = slot.start + slot.length - geometry.horizontalSpan()
+        if x >= width and start < lastStart then
+            return math.min(lastStart, start + 1)
         end
     end
 

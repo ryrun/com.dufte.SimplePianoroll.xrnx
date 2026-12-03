@@ -306,9 +306,9 @@ return function(modules)
         local delayWidth
         local addWidth
         local cutValue
-        local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
+        local gW = geometry.horizontalColumns()
         local gridWidthPx = geometry.gridWidth * geometry.gridStepSizeW
-        local gridStepSizeWScaled = gridWidthPx / gW
+        local gridStepSizeWScaled = geometry.pixelsPerLine(gridWidthPx)
 
 
         --resort, left ones first, higest column
@@ -504,8 +504,10 @@ return function(modules)
                             addWidth = current_note_end_dly
                         end
 
-                        local noteStartX = l_math_max(0, (current_note_step - 1 + delayWidth / 0x100) * gridStepSizeWScaled)
-                        local endX = l_math_min(gridWidthPx, (endStep + addWidth / 0x100) * gridStepSizeWScaled)
+                        local noteStartX = l_math_max(0,
+                            geometry.lineToX(current_note_step - 1 + delayWidth / 0x100, gridStepSizeWScaled))
+                        local endX = l_math_min(gridWidthPx,
+                            geometry.lineToX(endStep + addWidth / 0x100, gridStepSizeWScaled))
                         if endX <= noteStartX then goto continue end
                         -- Snap shared endpoints before sizing the native button. Rounding its
                         -- origin and width separately can split notes with the same end.
@@ -513,7 +515,7 @@ return function(modules)
                         local snappedStartX = l_math_floor(noteStartX + 0.5)
                         if cutTicks and cutTicks > 0 and cutTicks < ticksPerLine and current_note_step >= 1
                             and buttonEndX - snappedStartX < minCutButtonWidth then
-                            local lineEndX = l_math_floor(current_note_step * gridStepSizeWScaled + 0.5)
+                            local lineEndX = l_math_floor(geometry.lineToX(current_note_step, gridStepSizeWScaled) + 0.5)
                             local minEndX = snappedStartX + minCutButtonWidth
                             if minEndX <= l_math_min(lineEndX, gridWidthPx) then buttonEndX = minEndX end
                         end
@@ -561,7 +563,7 @@ return function(modules)
                             local tickWidth = gridStepSizeWScaled / ticksPerLine
                             local markerWidth = l_math_max(1, l_math_min(3, retriggerWidth * tickWidth))
                             local rightEdge = l_math_min(startX + buttonWidth, endX,
-                                current_note_step * gridStepSizeWScaled)
+                                geometry.lineToX(current_note_step, gridStepSizeWScaled))
                             for tick = retriggerWidth, ticksPerLine - 1, retriggerWidth do
                                 local x = noteStartX + tick * tickWidth
                                 local width = l_math_min(markerWidth, rightEdge - x)
@@ -816,25 +818,23 @@ return function(modules)
         local songView = geometry.songView
         if songView and songView.enabled() then
             songView.sync()
-            local visibleLines = songView.visibleLines()
-            dialog.syncStepScrollbar(songView.total, visibleLines, songView.start)
+            dialog.syncStepScrollbar(songView.total, geometry.horizontalSpan(), songView.viewportStart())
             modules.mouse.updateCursor()
             songView.refreshPreviews()
-            return visibleLines
+            return
         end
         if songView and songView.total > 0 then songView.reset() end
         local zoom = math.min(preferences.gridXZoom.value, geometry.maxHorizontalZoom(steps))
-        local visibleLines = math.ceil(geometry.gridWidth * zoom)
-        local offset = geometry.clamp(geometry.stepOffset, 0, math.max(0, steps - visibleLines))
-        if zoom ~= preferences.gridXZoom.value or offset ~= geometry.stepOffset then
+        local oldZoom = preferences.gridXZoom.value
+        local start = geometry.stepOffset + geometry.horizontalPhase
+        preferences.gridXZoom.value = zoom
+        geometry.setHorizontalStart(start, steps)
+        local offset = geometry.stepOffset + geometry.horizontalPhase
+        if zoom ~= oldZoom or offset ~= start then
             session.refreshStates.updateGridCanvas = true
             session.refreshStates.refreshTimeline = true
         end
-        preferences.gridXZoom.value = zoom
-        dialog.setScrollbarMax(steps, visibleLines, dialog.stepSlider)
-        dialog.setScrollbarValue(offset, dialog.stepSlider)
-        geometry.stepOffset = offset
-        return visibleLines
+        dialog.syncStepScrollbar(steps, geometry.horizontalSpan(), offset)
     end
 
     function module.fillPianoRoll(quickRefresh)
@@ -850,7 +850,7 @@ return function(modules)
         local l_song = host.song
         local target = host.noteTarget()
         local steps = target.numberOfLines
-        local gW = fitHorizontalViewport(steps)
+        fitHorizontalViewport(steps)
         local temp
 
         --hide all elements, so renoise doesn't render it instant

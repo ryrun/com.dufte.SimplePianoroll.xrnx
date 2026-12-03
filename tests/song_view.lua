@@ -73,6 +73,8 @@ require("pianoroll.mouse")(modules)
 require("pianoroll.ui.timeline")(modules)
 require("pianoroll.ui.dialog")(modules)
 local geometry, view = modules.geometry, modules.geometry.songView
+local syncNativeStepScrollbar = modules.dialog.syncStepScrollbar
+local setNativeScrollbarValue = modules.dialog.setScrollbarValue
 modules.dialog.stepSlider = {value = 0}
 modules.dialog.setScrollbarValue = function(value, slider)
     view.setStart(value)
@@ -80,9 +82,9 @@ modules.dialog.setScrollbarValue = function(value, slider)
 end
 modules.dialog.syncStepScrollbar = function(count, page, value)
     if view.enabled() then
-        assert(count == view.total and page == view.visibleLines() and value == view.start)
+        assert(count == view.total and page == geometry.horizontalSpan() and value == view.viewportStart())
     else
-        assert(count == modules.host.noteTarget().numberOfLines and value == geometry.stepOffset)
+        assert(count == modules.host.noteTarget().numberOfLines and value == geometry.stepOffset + geometry.horizontalPhase)
     end
     modules.dialog.stepSlider.value = value
 end
@@ -256,11 +258,11 @@ timelineEvent("down", "middle", 80, 10)
 timelineEvent("drag", "middle", 80, 130)
 assert(view.start == 75 and view.visibleLines() == 16)
 timelineEvent("drag", "middle", 96, -110)
-assert(view.start == 45 and view.visibleLines() == 64)
+assert(math.abs(view.viewportStart() - 44.6) < 1e-9 and view.visibleLines() == 65)
 song.transport.follow_player = true
 song.transport.playback_pos = {sequence = 1, line = 1}
 modules.timeline.refreshPlaybackPosIndicator()
-assert(view.start == 45 and song.transport.follow_player and song.selected_sequence_index == 4)
+assert(math.abs(view.viewportStart() - 44.6) < 1e-9 and song.transport.follow_player and song.selected_sequence_index == 4)
 assert(song.transport.playback_pos.sequence == 1 and song.transport.playback_pos.line == 1)
 modules.mouse.cancelTimelineDrag()
 assert(ruler.cursor == "zoom")
@@ -323,6 +325,65 @@ assert(geometry.stepOffset == 16 and ruler.cursor == "zoom")
 timelineEvent("up", "left", 40, 10)
 assert(editLine == 16 and ruler.cursor == "zoom")
 
+-- A small zoom drag keeps a fractional span and the same line under the pointer.
+local function closeTo(actual, expected)
+    assert(math.abs(actual - expected) < 1e-8, string.format("Expected %.9f, got %.9f", expected, actual))
+end
+for _, songMode in ipairs({false, true}) do
+    modules.settings.preferences.songSequenceView.value = songMode
+    for _, button in ipairs({"left", "middle"}) do
+        geometry.resetHorizontalViewport()
+        modules.settings.preferences.gridXZoom.value = 1
+        if songMode then view.setStart(24) else geometry.stepOffset = 24 end
+        local anchor = 32
+        timelineEvent("down", button, 80, 10)
+        timelineEvent("drag", button, 80, 14)
+        local function viewportStart()
+            return (songMode and view.start or geometry.stepOffset) + geometry.horizontalPhase
+        end
+        closeTo(geometry.horizontalSpan(), 16 * 2 ^ (-4 / 120))
+        closeTo(viewportStart() + geometry.horizontalSpan() / 2, anchor)
+        assert(geometry.horizontalPhase > 0 and geometry.stepOffset == math.floor(geometry.stepOffset))
+
+        timelineEvent("drag", button, 81, 14)
+        closeTo(viewportStart() + 81 / 160 * geometry.horizontalSpan(), anchor)
+        if songMode then
+            closeTo(view.positionAtX(81, 160, true), anchor)
+            local playbackPosition = anchor + 1
+            local slot = assert(view.slotAt(playbackPosition))
+            local previousPlaying, previousPlaybackPos = song.transport.playing, song.transport.playback_pos
+            song.transport.playing = true
+            song.transport.playback_pos = {sequence = slot.index, line = playbackPosition - slot.start + 1}
+            modules.timeline.refreshPlaybackPosIndicator(false)
+            local expectedStart = math.floor(81 + geometry.pixelsPerLine(160) + 0.5) + 2
+            assert(modules.dialog.vbw.sp.visible and modules.dialog.vbw.sp.origin.x == expectedStart)
+            song.transport.playing, song.transport.playback_pos = previousPlaying, previousPlaybackPos
+        end
+        local endOfDrag = viewportStart()
+        timelineEvent("up", button, 81, 14)
+        closeTo(viewportStart(), endOfDrag)
+
+        timelineEvent("down", button, 80, 10)
+        timelineEvent("drag", button, 1000, 10)
+        assert(viewportStart() == 0)
+        timelineEvent("drag", button, -2000, 10)
+        local length = songMode and view.total or modules.host.noteTarget().numberOfLines
+        closeTo(viewportStart() + geometry.horizontalSpan(), length)
+        timelineEvent("up", button, -2000, 10)
+
+        local slider = modules.dialog.stepSlider
+        slider.min, slider.max, slider.pagestep = 0, 1, 1
+        local simulatedScrollbar = modules.dialog.setScrollbarValue
+        modules.dialog.setScrollbarValue = setNativeScrollbarValue
+        syncNativeStepScrollbar(length, geometry.horizontalSpan(), viewportStart())
+        modules.dialog.setScrollbarValue = simulatedScrollbar
+        assert(slider.value == math.floor(slider.value) and slider.pagestep == math.floor(slider.pagestep))
+        assert(slider.value == slider.max - slider.pagestep)
+        closeTo(viewportStart() + geometry.horizontalSpan(), length)
+    end
+end
+
+geometry.resetHorizontalViewport()
 modules.settings.preferences.songSequenceView.value = true
 modules.settings.preferences.gridXZoom.value = 4
 song.sequencer.pattern_sequence = {2}
@@ -800,6 +861,17 @@ assert(views.se.origin.x == markerX and views.se.width == markerWidth)
 modules.settings.preferences.gridXZoom.value, geometry.stepOffset = zoomBeforeScroll, offsetBeforeScroll
 timeline.fillTimeline()
 assert(repaints == previousRepaints + 1)
+
+geometry.continuousHorizontalZoom = true
+modules.settings.preferences.gridXZoom.value = 1.05
+geometry.setHorizontalStart(1.5, 20)
+timeline.fillTimeline()
+barEvent("down", 10)
+barEvent("up", 10)
+assert(editLine == 3)
+modules.host.phraseContext.editLine = editLine
+timeline.refreshEditPosIndicator()
+assert(views.se.origin.x == 7 and views.se.width == 5)
 
 -- Switching targets rebuilds the views even when the timeline geometry stays the same.
 local viewMeta = {__eq = function() error("Renoise views do not support __eq") end}

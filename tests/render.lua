@@ -307,6 +307,28 @@ local function testRedraw()
         assert(recorded.lines[0] == primary and recorded.lines[visibleLines * pixelsPerLine])
         for line = 0, visibleLines do assert(recorded.lines[line * pixelsPerLine]) end
     end
+
+    -- Both partially visible tracker lines are drawn at their exact clipped positions.
+    geometry.continuousHorizontalZoom = true
+    prefs.gridXZoom.value = 63.5 / 64
+    geometry.setHorizontalStart(14.25, 256)
+    assert(geometry.stepOffset == 14 and geometry.horizontalColumns() == 64)
+    local pixelsPerLine = geometry.pixelsPerLine(1024)
+    recorded = {lines = {}}
+    modules.dialog.drawVerticalGrid(canvas, 64, pixelsPerLine, 100, primary, secondary)
+    assert(recorded.lines[0.75 * pixelsPerLine] and recorded.lines[62.75 * pixelsPerLine])
+    grid.drawNotesToGrid({
+        {column = 1, line = 15, step = 1, rowIndex = 13, note = 60, len = 1, noteString = "C-4"},
+        {column = 1, line = 78, step = 64, rowIndex = 13, note = 60, len = 1, noteString = "C-4"},
+    })
+    local firstButton = assert(grid.getNoteButtons("1_13_1"))
+    local lastButton = assert(grid.getNoteButtons("64_13_1"))
+    assert(firstButton.origin.x == 0 and firstButton.size.width == 12)
+    assert(lastButton.origin.x == 1012 and lastButton.origin.x + lastButton.size.width == 1024)
+    grid.clearNoteButtons()
+    geometry.resetHorizontalViewport()
+    geometry.stepOffset = 0
+
     prefs.gridXZoom.value = 4
     local short = {column = 1, line = 2, step = 2, rowIndex = 13, note = 60, len = 1,
         noteString = "C-4", ins = 0}
