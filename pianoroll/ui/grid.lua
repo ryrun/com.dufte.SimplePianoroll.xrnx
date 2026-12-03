@@ -579,12 +579,12 @@ return function(modules)
                 end
                 ::continue::
                 if views then
-                    if not buttonShown and views.button.visible then
+                    -- Renoise reports children as invisible while the grid is hidden.
+                    if not buttonShown then
                         views.button.visible = false
                     end
                     for segment = segmentsShown + 1, #views.retriggers do
-                        local retrigger = views.retriggers[segment]
-                        if retrigger.visible then retrigger.visible = false end
+                        views.retriggers[segment].visible = false
                     end
                 end
             end

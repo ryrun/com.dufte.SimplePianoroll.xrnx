@@ -9,20 +9,21 @@ local function testRedraw()
     local autoSizeLabels = false
     function viewBuilder:button(props)
         props.visible = true
-        local button = props
-        if autoSizeLabels and props.text then
-            local function applyLabel(text)
-                props.text = text
-                if text ~= "" then props.size = {width = 28, height = 17} end
-            end
-            applyLabel(props.text)
-            button = setmetatable({}, {
-                __index = props,
-                __newindex = function(_, key, value)
-                    if key == "text" then applyLabel(value) else props[key] = value end
-                end,
-            })
+        local resizesToLabel = autoSizeLabels and props.text ~= nil
+        local function applyLabel(text)
+            props.text = text
+            if text ~= "" then props.size = {width = 28, height = 17} end
         end
+        if resizesToLabel then applyLabel(props.text) end
+        local button = setmetatable({}, {
+            __index = function(_, key)
+                if key == "visible" and views.pianorollColumns.visible == false then return false end
+                return props[key]
+            end,
+            __newindex = function(_, key, value)
+                if key == "text" and resizesToLabel then applyLabel(value) else props[key] = value end
+            end,
+        })
         views[props.id] = button
         return button
     end
@@ -142,6 +143,34 @@ local function testRedraw()
     grid.redrawNotes(modules.selection.noteSelection)
     assert(button.visible and grid.findNoteByButtonId(button.id) == selected())
     assert(#rendered == allocated + 1)
+
+    -- Move one selected note out of the viewport while the grabbed note stays inside.
+    local higherNote = assert(grid.findNoteAt(1, 17, 2))
+    local higherButton = assert(grid.getNoteButtons(higherNote.idx))
+    local selectedNotes = modules.selection.noteSelection
+    selectedNotes[2] = higherNote
+    selected().vel = 435
+    grid.redrawNotes(selectedNotes)
+    assert(retrigger.visible)
+    local function moveSelectionByPitch(delta)
+        for _, selectedNote in ipairs(selectedNotes) do selectedNote.note = selectedNote.note + delta end
+        grid.redrawNotes(selectedNotes)
+    end
+    local buttonCount = #rendered
+    for _, delta in ipairs({9, -14}) do
+        moveSelectionByPitch(delta)
+        assert(#selectedNotes == 2 and selectedNotes[1].note == 60 + delta and selectedNotes[2].note == 64 + delta)
+        assert(button.visible == (delta > 0) and retrigger.visible == button.visible)
+        assert(higherButton.visible == (delta < 0))
+        moveSelectionByPitch(-delta)
+        assert(grid.findNoteByButtonId(button.id) == selectedNotes[1])
+        assert(grid.findNoteByButtonId(retrigger.id) == selectedNotes[1])
+        assert(grid.findNoteByButtonId(higherButton.id) == selectedNotes[2])
+        assert(#rendered == buttonCount)
+    end
+    selectedNotes[2] = nil
+    selected().vel = 64
+    grid.redrawNotes(selectedNotes)
     assert(not modules.session.refreshStates.refreshPianoRollNeeded)
 
     modules.host.canEditNotes = function() return true end
