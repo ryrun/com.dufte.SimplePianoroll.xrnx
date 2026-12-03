@@ -616,8 +616,136 @@ assert(repaints == 3 and layoutComputations == initialComputations + 2)
 modules.host.noteTarget = getTarget
 geometry.computeAlignedGridSkipX = calculateSkip
 
+-- The lower ruler allocates only visible labels and sizes them after setting the text.
+local tiles = {}
+ruler.height = 12
+ruler.add_child = function(_, tile) tiles[#tiles + 1] = tile end
+modules.dialog.vb = {
+    stack = function(_, props)
+        assert(props.autosize == false and props.background == nil)
+        return props
+    end,
+    text = function(_, props)
+        assert(props.align == "left")
+        return setmetatable({}, {
+            __index = props,
+            __newindex = function(_, key, value)
+                props[key] = value
+                if key == "text" then props.size = {width = #value * 30} end
+            end,
+        })
+    end,
+}
+local loopRenders = 0
+local backgroundRenders = 0
+views.timeline_background = {update = function() backgroundRenders = backgroundRenders + 1 end}
+views.blockloop = {origin = {x = 0, y = 10}, height = 2,
+    update = function() loopRenders = loopRenders + 1 end}
+modules.colors.colorLoopSelection = {}
+modules.settings.preferences.timelineEven, modules.settings.preferences.timelineOdd = {value = 2}, {value = 3}
+modules.settings.preferences.gridXZoom.value = 0.5
+view.setStart(0)
+song.transport.loop_range = {{sequence = 1, line = 3}, {sequence = 2, line = 2}}
+song.transport.loop_start, song.transport.loop_end = unpack(song.transport.loop_range)
+timeline.loopingrange = true
+timeline.fillTimeline()
+assert(#tiles == 3)
+local function checkTile(index, text, x, width, clippedX)
+    local tile = tiles[index]
+    local viewX = clippedX or x
+    local viewWidth = width + x - viewX
+    assert(tile.visible and tile[1].text == text and tile.origin.x == viewX)
+    assert(tile.origin.y + tile[1].origin.y == 1)
+    assert(tile.size.width == viewWidth and tile[1].size.width == math.max(1, viewWidth - 2))
+end
+checkTile(1, "1.1", 0, 79)
+checkTile(2, "1.2", 80, 59)
+checkTile(3, "2.1", 140, 20)
+assert(tiles[1][1].visible)
+local paintedTiles, gradientStops = 0, {}
+local paintedTopEdge = false
+timeline.renderTimelineBackground({
+    size = {width = ruler.width, height = ruler.height},
+    set_fill_linear_gradient = function(context, x, y, endX, endY)
+        assert(paintedTopEdge)
+        assert(x == 0 and y == 1 and endX == 0 and endY == context.size.height)
+    end,
+    add_fill_color_stop = function(_, offset, color)
+        gradientStops[offset] = color[1]
+        assert(color[1] == color[2] and color[2] == color[3] and color[4] == 255)
+    end,
+    fill_rect = function(context, x, y, width, height)
+        if y == 0 then
+            local color = context.fill_color
+            assert(x == 0 and width == context.size.width and height == 1)
+            assert(color[1] == 0 and color[2] == 0 and color[3] == 0 and color[4] == 255)
+            paintedTopEdge = true
+            return
+        end
+        paintedTiles = paintedTiles + 1
+        assert(x == tiles[paintedTiles].origin.x and width == tiles[paintedTiles].size.width)
+        assert(y == 1 and height == context.size.height - 1)
+    end,
+})
+assert(gradientStops[0] > gradientStops[1])
+assert(paintedTiles == 3 and backgroundRenders == 1)
+assert(tiles[1][1].style == "strong" and tiles[2][1].style == "disabled")
+assert(views.blockloop.visible and views.blockloop.origin.x == 40 and views.blockloop.width == 120)
+assert(views.blockloop.height == 2 and views.blockloop.origin.y == ruler.height - 2)
+timeline.fillTimeline()
+assert(#tiles == 3 and loopRenders == 1 and backgroundRenders == 1)
+
+modules.settings.preferences.gridXZoom.value = 4
+timeline.fillTimeline()
+checkTile(1, "1.1", 0, 17)
+checkTile(2, "2.1", 18, 39)
+checkTile(3, "3.1", 58, 9)
+checkTile(4, "4.1", 68, 39)
+assert(backgroundRenders == 2)
+local allocated = #tiles
+view.setStart(3)
+timeline.fillTimeline()
+checkTile(1, "1.1", 0, 9, -7)
+checkTile(2, "2.1", 10, 39)
+assert(tiles[1][1].visible and tiles[2][1].visible)
+assert(views.blockloop.origin.x == 0 and views.blockloop.width == 13)
+
+modules.settings.preferences.gridXZoom.value = 0.5
+view.setStart(0)
+timeline.fillTimeline()
+assert(#tiles == allocated and not tiles[4].visible)
+assert(tiles[1][1].visible)
+
+second.number_of_lines = 24
+second.number_of_lines_observable:notify()
+view.sync()
+view.setStart(0)
+modules.settings.preferences.gridXZoom.value = 1
+timeline.fillTimeline()
+for beat = 1, 4 do
+    checkTile(beat, "1." .. beat, (beat - 1) * 40, beat == 4 and 40 or 39)
+end
+modules.settings.preferences.gridXZoom.value = 1.1
+timeline.fillTimeline()
+checkTile(1, "1.1", 0, 70)
+checkTile(2, "1.3", 71, 70)
+checkTile(3, "2.1", 142, 18)
+assert(not tiles[4].visible)
+
+modules.settings.preferences.gridXZoom.value = 0.5
+view.setStart(20)
+timeline.fillTimeline()
+checkTile(1, "2.2", 0, 79)
+checkTile(2, "3.1", 80, 80)
+second.number_of_lines = 7
+second.number_of_lines_observable:notify()
+view.sync()
+
+modules.settings.preferences.gridXZoom.value = 2
 modules.settings.preferences.songSequenceView.value = false
 geometry.stepOffset = 1
+timeline.fillTimeline()
+assert(tiles[1].origin.x == -5 and tiles[1][1].visible and tiles[2][1].visible)
 barEvent("down", 2)
 barEvent("up", 2)
 assert(played == 2)
@@ -627,6 +755,11 @@ assert(last.linesChanged:count() == 0)
 modules.host.phraseContext = {phrase = {number_of_lines = 20}, editLine = 2}
 modules.host.isPhraseMode = function() return true end
 modules.host.isPinnedPhraseSelected = function() return false end
+modules.host.noteTarget = function()
+    return {numberOfLines = 20, lpb = 4, isPhrase = true}
+end
+timeline.fillTimeline()
+assert(not views.blockloop.visible)
 barEvent("down", 13)
 barEvent("up", 13)
 assert(editLine == 3 and played == 2)

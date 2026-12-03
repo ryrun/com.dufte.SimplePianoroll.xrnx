@@ -238,151 +238,174 @@ return function(modules)
         setPositionMarker(dialog.vbw.se, left, right, changed)
     end
 
-    --refresh timeline
-    function module.fillTimeline()
-        local target = host.noteTarget()
-        local lpb, steps = target.lpb, target.numberOfLines
-        local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
-        local gridStepSizeWScaled = geometry.gridStepSizeW / (gW / geometry.gridWidth)
-        local stepsCount = math.min(steps, gW)
-        local songView = geometry.songView
-        local songMode = songView and songView.enabled()
-        if songMode then stepsCount = math.min(gW, songView.total - songView.start) end
-        local math_ceil = math.ceil
-        --setup timeline
-        local timestep = 1
-        local lastbeat
-        local timeslot
-        local start_i = 1
-        module.refreshPositionSteps()
+    local labelRuler
+    local labelCells = {}
+    local visibleLabelCount = 0
+    local loopColor
+    local labelStyles = {"normal", "strong", "disabled"}
+    local numberedSlots, numberedLPB, barOffsets
 
-        --refresh timeline
-        local showOdd = true
-        local showHalf = true
-        local timelineWidth = gridStepSizeWScaled * lpb
-
-        --when timeline slot too large, hide odd markers
-        if timelineWidth < 32 then
-            showOdd = false
-            timelineWidth = timelineWidth * 2
-        end
-        --when timeline slot still too large, hide half markers
-        if timelineWidth < 32 then
-            showHalf = false
-            timelineWidth = timelineWidth * 2
-        end
-
-        for i = start_i, stepsCount do
-            local line = i + geometry.stepOffset
-            local boundary, sequence
-            if songMode then
-                local position = songView.start + i - 1
-                local slot = songView.slotAt(position)
-                line = position - slot.start + 1
-                boundary = line == 1
-                sequence = slot.index
-            end
-            local beat = math_ceil((line - lpb) / lpb) % 4 + 1
-            local bar = geometry.calculateBarBeat(line, false, lpb)
-
-            if boundary or lastbeat ~= beat then
-                timeslot = dialog.vbw["timeline" .. timestep]
-                timeslot.origin = { (gridStepSizeWScaled * (i - 1)) - 4, 0 }
-                timeslot.text = ""
-                if boundary then
-                    timeslot.text = tostring(sequence)
-                elseif line % lpb == 1 then
-                    if beat == 1 or
-                        ((beat == 2 or beat == 4) and showOdd) or
-                        (beat == 3 and showHalf)
-                    then
-                        timeslot.text = "│ " .. bar .. "." .. beat
-                    end
-                end
-                if beat == 1 then
-                    if preferences.timelineEven.value == 2 then
-                        timeslot.style = "strong"
-                    elseif preferences.timelineEven.value == 3 then
-                        timeslot.style = "disabled"
-                    else
-                        timeslot.style = "normal"
-                    end
-                else
-                    if preferences.timelineOdd.value == 2 then
-                        timeslot.style = "strong"
-                    elseif preferences.timelineOdd.value == 3 then
-                        timeslot.style = "disabled"
-                    else
-                        timeslot.style = "normal"
-                    end
-                end
-                if timeslot.text ~= "" then
-                    timeslot.visible = true
-                    timestep = timestep + 1
-                end
-                timeslot.width = timelineWidth
-                lastbeat = beat
+    local function timelineBarOffsets(slots, lpb)
+        if numberedSlots ~= slots or numberedLPB ~= lpb then
+            numberedSlots, numberedLPB = slots, lpb
+            barOffsets = {}
+            local bars = 0
+            for index, slot in ipairs(slots) do
+                barOffsets[index] = bars
+                bars = bars + math.ceil(slot.length / (4 * lpb))
             end
         end
-        while dialog.vbw["timeline" .. timestep] do
-            dialog.vbw["timeline" .. timestep].visible = false
-            timestep = timestep + 1
+        return barOffsets
+    end
+
+    function module.renderTimelineBackground(context)
+        local height = context.size.height
+        context.fill_color = {0, 0, 0, 255}
+        context:fill_rect(0, 0, context.size.width, 1)
+
+        context:set_fill_linear_gradient(0, 1, 0, height)
+        context:add_fill_color_stop(0, {28, 28, 28, 255})
+        context:add_fill_color_stop(1, {16, 16, 16, 255})
+        for index = 1, visibleLabelCount do
+            local cell = labelCells[index]
+            context:fill_rect(cell.left, 1, cell.width, height - 1)
         end
-        if target.isPhrase then
-            dialog.vbw.blockloop.visible = false
-            dialog.vbw.blockloopspc.width = 1
-            session.refreshStates.refreshTimeline = false
+    end
+
+    local function fillTimelineLabels(ruler, songView, steps, visibleLines, pixelsPerLine, lpb)
+        local backgroundChanged = labelRuler ~= ruler
+        if labelRuler ~= ruler then
+            labelRuler, labelCells = ruler, {}
+            visibleLabelCount = 0
+        end
+
+        local stride = lpb
+        if stride * pixelsPerLine < 40 then stride = stride * 2 end
+        if stride * pixelsPerLine < 32 then stride = stride * 2 end
+
+        local start = songView and songView.start or geometry.stepOffset
+        local finish = math.min(start + visibleLines, songView and songView.total or steps)
+        local evenStyle = labelStyles[preferences.timelineEven.value] or "normal"
+        local oddStyle = labelStyles[preferences.timelineOdd.value] or "normal"
+        local height = ruler.height - 2  -- Reserve space for the loop strip.
+        local used = 0
+
+        local function fillPattern(patternStart, patternEnd, barOffset)
+            local first = math.max(start, patternStart)
+            local last = math.min(finish, patternEnd)
+            local aligned = patternStart + math.floor((first - patternStart) / stride) * stride
+            for position = aligned, last - 1, stride do
+                local cellLeft = math.floor((position - start) * pixelsPerLine + 0.5)
+                local left = math.max(0, cellLeft)
+                local endPosition = math.min(last, position + stride)
+                local right = math.floor((endPosition - start) * pixelsPerLine + 0.5)
+                local width = right - left
+                if width > 0 then
+                    if endPosition < finish and width > 1 then width = width - 1 end
+                    local line = position - patternStart + 1
+                    local beat = geometry.calculateBarBeat(line, true, lpb)
+                    local bar = barOffset + geometry.calculateBarBeat(line, false, lpb)
+                    local text = bar .. "." .. beat
+                    used = used + 1
+                    local cell = labelCells[used]
+                    if not cell then
+                        local label = dialog.vb:text {align = "left", width = 1, height = height, origin = {x = 2, y = 0}}
+                        local view = dialog.vb:stack {
+                            width = 1,
+                            height = height,
+                            autosize = false,
+                            visible = false,
+                            label,
+                        }
+                        ruler:add_child(view)
+                        cell = {view = view, label = label}
+                        labelCells[used] = cell
+                    end
+                    if cell.left ~= left or cell.width ~= width then
+                        cell.left, cell.width = left, width
+                        backgroundChanged = true
+                    end
+                    local label, view = cell.label, cell.view
+                    local style = beat == 1 and evenStyle or oddStyle
+                    if label.text ~= text then label.text = text end
+                    if label.style ~= style then label.style = style end
+                    -- Keep the text anchored to the beat and let the ruler clip its left edge.
+                    local viewWidth = width + left - cellLeft
+                    label.visible = viewWidth > 2
+                    view.origin = {x = cellLeft, y = 1}
+                    label.size = {width = math.max(1, viewWidth - 2), height = height}
+                    view.size = {width = viewWidth, height = height}
+                    view.visible = true
+                end
+            end
+        end
+
+        if songView then
+            local offsets = timelineBarOffsets(songView.slots, lpb)
+            for _, slot in ipairs(songView.visibleSlots()) do
+                fillPattern(slot.start, slot.start + slot.length, offsets[slot.index])
+            end
+        elseif start < finish then
+            fillPattern(0, steps, 0)
+        end
+        for index = used + 1, #labelCells do labelCells[index].view.visible = false end
+        if backgroundChanged or used ~= visibleLabelCount then
+            visibleLabelCount = used
+            dialog.vbw.timeline_background:update()
+        end
+    end
+
+    local function refreshTimelineLoop(target, songView, visibleLines, pixelsPerLine)
+        local strip = dialog.vbw.blockloop
+        local transport = host.song.transport
+        if target.isPhrase or not module.loopingrange
+            or (transport.loop_start_beats == 0 and transport.loop_end_beats == transport.song_length_beats) then
+            strip.visible = false
             return
         end
-        -- Set block loop indicator visibility
-        local hide_block_loop = false
-        -- Check if the block loop is disabled
-        local transport = host.song.transport
-        if module.loopingrange == nil or (transport.loop_start_beats == 0 and transport.loop_end_beats == host.song.transport.song_length_beats) then
-            hide_block_loop = true
+        local loop = transport.loop_range
+        local first, last = loop[1].line, loop[2].line
+        if songView then
+            local firstSlot, lastSlot = songView.slots[loop[1].sequence], songView.slots[loop[2].sequence]
+            if not firstSlot or not lastSlot then
+                strip.visible = false
+                return
+            end
+            first = first + firstSlot.start - songView.start
+            last = last + lastSlot.start - songView.start
         else
-            -- Extract loop range values
-            local loop_start = transport.loop_range[1].line
-            local loop_end = transport.loop_range[2].line
-            local loop_length = loop_end - loop_start
-            -- Adjust loop length if the edit position is within the loop range
-            if transport.edit_pos.sequence >= transport.loop_start.sequence and transport.edit_pos.sequence < transport.loop_end.sequence then
-                loop_length = host.song.selected_pattern.number_of_lines + 1 - loop_start
+            if transport.edit_pos.sequence >= transport.loop_start.sequence
+                and transport.edit_pos.sequence < transport.loop_end.sequence then
+                last = target.numberOfLines + 1
             end
-            local start_pos = loop_start - geometry.stepOffset
-            if songMode then
-                local startSlot = songView.slots[transport.loop_range[1].sequence]
-                local endSlot = songView.slots[transport.loop_range[2].sequence]
-                if startSlot and endSlot then
-                    start_pos = startSlot.start + loop_start - songView.start
-                    loop_length = endSlot.start + loop_end - startSlot.start - loop_start
-                else
-                    loop_length = 0
-                end
-            end
-            if start_pos < 1 then
-                loop_length = loop_length + (start_pos - 1)
-                start_pos = 1
-            end
-            -- Ensure loop length does not exceed gridWidth
-            loop_length = math.max(math.min(loop_length, gW - start_pos + 1), 0)
-            -- Check if the block loop indicator should be hidden
-            if loop_length < 1 or start_pos > gW then
-                hide_block_loop = true
-            else
-                -- Update block loop UI elements
-                dialog.vbw.blockloop.width = gridStepSizeWScaled * loop_length + 4
-                dialog.vbw.blockloopspc.visible = start_pos > 1
-                dialog.vbw.blockloopspc.width = dialog.vbw.blockloopspc.visible and (gridStepSizeWScaled * (start_pos - 1)) or 1
-                dialog.vbw.blockloop.color = colors.colorLoopSelection
-                dialog.vbw.blockloop.visible = true
-            end
+            first, last = first - geometry.stepOffset, last - geometry.stepOffset
         end
-        -- Hide block loop indicator if needed
-        if hide_block_loop then
-            dialog.vbw.blockloop.visible = false
-            dialog.vbw.blockloopspc.width = 1
+
+        local left = math.floor(math.max(0, first - 1) * pixelsPerLine + 0.5)
+        local right = math.floor(math.min(visibleLines, last - 1) * pixelsPerLine + 0.5)
+        if right <= left then
+            strip.visible = false
+            return
         end
+        if strip.origin.x ~= left then strip.origin = {x = left, y = strip.origin.y} end
+        local width = right - left
+        local redraw = not strip.visible or strip.width ~= width or loopColor ~= colors.colorLoopSelection
+        if strip.width ~= width then strip.width = width end
+        loopColor = colors.colorLoopSelection
+        if redraw then strip:update() end
+        if not strip.visible then strip.visible = true end
+    end
+
+    function module.fillTimeline()
+        local target = host.noteTarget()
+        local ruler = dialog.vbw.timelinemousecontrol
+        local visibleLines = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
+        local pixelsPerLine = ruler.width / visibleLines
+        local songView = geometry.songView
+        if not (songView and songView.enabled()) then songView = nil end
+        module.refreshPositionSteps()
+        fillTimelineLabels(ruler, songView, target.numberOfLines, visibleLines, pixelsPerLine, target.lpb)
+        refreshTimelineLoop(target, songView, visibleLines, pixelsPerLine)
         session.refreshStates.refreshTimeline = false
     end
 

@@ -647,59 +647,38 @@ return function(modules)
             )
         end
 
+        local timelineHeight = gridStepSizeH + 2
         local timeline = module.vb:stack {
             id = "timelinemousecontrol",
             cursor = host.canEditNotes() and "zoom" or "default",
             width = gridStepSizeW * gridWidth,
-            height = gridStepSizeH + 2,
+            height = timelineHeight,
             autosize = false,
+            background = "body",
             mouse_events = {
                 "wheel", "move", "enter", "double", "down", "drag", "up"
             },
             mouse_handler = mouse.handleTimelineMouse,
-            module.noteControl("button", {
-                width = (gridStepSizeW * gridWidth) + 2,
-                height = gridStepSizeH + 4,
-                active = false,
-                color = colors.colorKeyBlack,
-                origin = {
-                    x = -1,
-                    y = 0
-                },
-            }),
-            module.vb:column {
-                module.vb:space {
-                    width = gridStepSizeW * gridWidth - (geometry.gridSpacing * (gridWidth)) + 6,
-                },
-                module.vb:row {
-                    margin = -1,
-                    module.vb:space {
-                        id = "blockloopspc",
-                        width = gridStepSizeW * 1 - (geometry.gridSpacing * 1),
-                        height = 5,
-                    },
-                    module.noteControl("button", {
-                        id = "blockloop",
-                        height = gridStepSizeH + 4,
-                        width = gridStepSizeW * 3 - (geometry.gridSpacing * 2),
-                        active = false,
-                        visible = false,
-                    }),
-                },
+            module.vb:canvas {
+                id = "timeline_background",
+                width = gridStepSizeW * gridWidth,
+                height = timelineHeight,
+                mode = "transparent",
+                render = timelineModule.renderTimelineBackground,
+            },
+            module.vb:canvas {
+                id = "blockloop",
+                width = 1,
+                height = 2,
+                mode = "plain",
+                visible = false,
+                origin = {x = 0, y = timelineHeight - 2},
+                render = function(context)
+                    context.fill_color = colors.colorLoopSelection
+                    context:fill_rect(0, 0, context.size.width, context.size.height)
+                end,
             },
         }
-        for i = 1, math.ceil(gridWidth * defaultPreferences.gridXZoomMax) do
-            local temp = module.vb:text {
-                origin = {
-                    x = 0,
-                    y = 0
-                },
-                id = "timeline" .. i,
-                visible = false,
-                height = gridStepSizeH + 4,
-            }
-            timeline:add_child(temp)
-        end
 
         module.windowContent = module.vb:column {
             toolbar.createToolbar(),
