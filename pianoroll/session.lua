@@ -305,6 +305,7 @@ return function(modules)
             module.refreshStates.refreshControls = true
         end)
         observe(phrase.playback_mode_observable, function()
+            if host.phraseContext ~= context or not context.valid then return end
             context.isScript = phrase.playback_mode == renoise.InstrumentPhrase.PLAY_SCRIPT
             cancelNoteDrag()
             suspendNoteEditing()
@@ -324,22 +325,38 @@ return function(modules)
         end
     end
 
+    local function appReleaseDoc()
+        if host.documentChanging then return end
+        -- Renoise can still deliver UI events while the next song is loading.
+        host.documentChanging = true
+        if host.phraseContext then host.phraseContext.valid = false end
+        detachPhrase()
+        detachPattern()
+        cancelNoteDrag()
+        if host.song then suspendNoteEditing() end
+        if geometry.songView then geometry.songView.reset() end
+        host.phraseContext = nil
+        host.song = nil
+        if dialog.windowObj and dialog.windowObj.visible then dialog.windowObj:close() end
+    end
+
     --on each new song, reset piano roll and setup locals
     local function appNewDoc()
-        restoreFollowPlayer()
-        detachPattern()
-        if geometry.songView then geometry.songView.reset() end
-        grid.resetGhostLayer()
-        cancelNoteDrag()
-        detachPhrase()
-        if host.isPhraseMode() then preview.clearPhrasePlayback() end
-        host.phraseContext = nil
-        --close window, when a new song was opened
-        if dialog.windowObj and dialog.windowObj.visible then
-            dialog.windowObj:close()
+        if not host.documentChanging then
+            restoreFollowPlayer()
+            detachPattern()
+            if geometry.songView then geometry.songView.reset() end
+            grid.resetGhostLayer()
+            cancelNoteDrag()
+            detachPhrase()
+            if host.isPhraseMode() then preview.clearPhrasePlayback() end
+            host.phraseContext = nil
+            if dialog.windowObj and dialog.windowObj.visible then dialog.windowObj:close() end
         end
 
         host.song = renoise.song()
+        if not host.song then return end
+        host.documentChanging = false
         --reset zoom state
         preferences.gridXZoom.value = geometry.maxHorizontalZoom(host.song.selected_pattern.number_of_lines, preferences.gridWidth.value)
         --reset vars
@@ -471,6 +488,7 @@ return function(modules)
 
     --app idle
     local function appIdleEvent()
+        if host.documentChanging or not host.song then return end
         if host.isDevelopmentBuild then grid.flushCanvasMeasurement(os.clock()) end
         --only process when window is created and visible
         if dialog.windowObj and dialog.windowObj.visible then
@@ -662,16 +680,7 @@ return function(modules)
         if not host.tool.app_new_document_observable:has_notifier(appNewDoc) then
             host.tool.app_new_document_observable:add_notifier(appNewDoc)
             if host.tool.app_release_document_observable then
-                host.tool.app_release_document_observable:add_notifier(mouse.cancelNoteDragScroll)
-                host.tool.app_release_document_observable:add_notifier(restoreFollowPlayer)
-                host.tool.app_release_document_observable:add_notifier(detachPattern)
-                host.tool.app_release_document_observable:add_notifier(function() grid.resetGhostLayer() end)
-                host.tool.app_release_document_observable:add_notifier(function()
-                    if geometry.songView then geometry.songView.reset() end
-                end)
-                host.tool.app_release_document_observable:add_notifier(mouse.cancelPianoKeys)
-                host.tool.app_release_document_observable:add_notifier(mouse.cancelSongScrub)
-                host.tool.app_release_document_observable:add_notifier(function() input.clearHeldNotes() end)
+                host.tool.app_release_document_observable:add_notifier(appReleaseDoc)
             end
             if host.tool.tool_will_unload_observable then
                 host.tool.tool_will_unload_observable:add_notifier(mouse.cancelNoteDragScroll)
@@ -787,7 +796,9 @@ return function(modules)
     end
 
     function module.main_function(hidden)
+        if host.documentChanging then return end
         initializeSession()
+        if not host.song then return end
         if host.isPhraseMode() then
             closeForTargetChange()
             detachPhrase()
@@ -798,6 +809,7 @@ return function(modules)
     end
 
     function module.openPhrase()
+        if host.documentChanging then return end
         local song = renoise.song()
         local phrase = song and song.selected_phrase
         if not phrase then

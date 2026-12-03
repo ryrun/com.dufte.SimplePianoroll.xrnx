@@ -13,6 +13,7 @@ return function(modules)
     end
 
     function module.canEditNotes(song)
+        if module.documentChanging then return false end
         song = song or module.song
         local context = module.phraseContext
         if context then return context.valid and not context.isScript end
@@ -20,6 +21,7 @@ return function(modules)
     end
 
     function module.noteTarget(song)
+        if module.documentChanging then return nil end
         song = song or module.song
         local context = module.phraseContext
         if context then
@@ -28,12 +30,13 @@ return function(modules)
             end
             return nil
         end
-        return targets.forSong(song)
+        return song and targets.forSong(song)
     end
 
     function module.isPinnedPhraseSelected()
         local context = module.phraseContext
-        return context and context.valid and context.song.selected_instrument_index == context.instrumentIndex
+        return not module.documentChanging and context and context.valid
+            and context.song.selected_instrument_index == context.instrumentIndex
             and context.song.selected_phrase_index == context.phraseIndex
     end
 

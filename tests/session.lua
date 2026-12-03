@@ -782,15 +782,98 @@ assert(table.concat(audio, " ") == "on off on off on off")
 assert(not views.canvas_selection.visible and not modules.mouse.songScrubActive())
 preferences.songSequenceView.value = false
 
-local previousSongTransport = song.transport
-local nextSong = {transport = {follow_player = false}}
+-- A loading dialog can leave time for UI events after the old native objects are released.
+song.selected_phrase, song.selected_phrase_index = phraseA, 1
+modules.grid.fillPianoRoll = function() end
+modules.controls.refreshNoteControls = function() end
+modules.session.openPhrase()
+local previousWindow = dialog.windowObj
+local previousContext = assert(modules.host.phraseContext)
+assert(previousWindow.visible and modules.host.noteTarget().sequence == phraseA and phraseALines.count == 1)
+local phrasePreview = {}
+function song:trigger_instrument_note_on(_, _, pitch)
+    assert(pitch == phraseA.base_note)
+    phrasePreview[#phrasePreview + 1] = "on"
+end
+function song:trigger_instrument_note_off(_, _, pitch)
+    assert(pitch == phraseA.base_note)
+    phrasePreview[#phrasePreview + 1] = "off"
+end
+modules.preview.playPhrase()
+assert(table.concat(phrasePreview, " ") == "on")
+
+local previousSongTransport, previousPatternLength = song.transport, song.selected_pattern.number_of_lines_observable
+local mouseEvent = {type = "move", position = {x = 20, y = 5}, button_flags = {}}
+function previousWindow:close()
+    assert(not modules.host.canEditNotes(song))
+    assert(modules.mouse.handleMouse(mouseEvent) == mouseEvent)
+    self.visible = false
+end
 previousSongTransport.follow_player = true
 modules.session.pauseFollowPlayerWhileEditing(true)
-modules.host.song = nextSong
+modules.mouse.xypadpos.gestureActive = true
 tool.app_release_document_observable:notify()
-assert(currentLines.count == 0 and song.selected_pattern.number_of_lines_observable.count == 0)
-assert(previousSongTransport.follow_player and not nextSong.transport.follow_player)
+assert(not previousWindow.visible and not previousContext.valid and not modules.mouse.noteGestureActive())
+assert(not modules.host.song and not modules.host.phraseContext)
+assert(currentLines.count == 0 and previousPatternLength.count == 0 and phraseALines.count == 0)
+assert(table.concat(phrasePreview, " ") == "on off")
+assert(previousSongTransport.follow_player)
 assert(modules.session.wasFollowPlayer == nil)
+
+local function invalidateNativeObject(object)
+    for key in pairs(object) do object[key] = nil end
+    setmetatable(object, {__index = function() error("Released Renoise object is no longer available") end})
+end
+invalidateNativeObject(phraseA)
+invalidateNativeObject(song)
+assert(not modules.host.canEditNotes(song) and not modules.host.noteTarget(song))
+assert(modules.mouse.handleMouse(mouseEvent) == mouseEvent)
+local loadingKey = {name = "delete", modifiers = "", state = "pressed"}
+assert(keyHandler(previousWindow, loadingKey) == loadingKey)
+tool.app_idle_observable:notify()
+local dialogsBeforeLoad = dialogs
+modules.session.main_function()
+modules.session.openPhrase()
+assert(dialogs == dialogsBeforeLoad)
+
+local nextPhrase, nextPhraseLines = phrase("New phrase", 4, 16)
+local nextInstrument = instrument()
+nextInstrument.name, nextInstrument.phrases = "New instrument", {nextPhrase}
+nextInstrument.phrases_observable, nextInstrument.samples_observable = observable(), observable()
+local nextPatternLines = observable()
+local nextSong = {
+    selected_track = track(), selected_track_index = 1, selected_pattern_index = 1,
+    selected_pattern = {
+        number_of_lines = 32, number_of_lines_observable = observable(),
+        add_line_notifier = function(_, callback) nextPatternLines:add_notifier(callback) end,
+        remove_line_notifier = function(_, callback) nextPatternLines:remove_notifier(callback) end,
+    },
+    selected_pattern_track = {lines = {}},
+    selected_instrument = nextInstrument, selected_instrument_index = 1, instruments = {nextInstrument},
+    selected_phrase = nextPhrase, selected_phrase_index = 1,
+    transport = {lpb = 4, tpl = 12, follow_player = false, lpb_observable = observable(), playing_observable = observable()},
+}
+for _, property in ipairs({
+    "instruments", "selected_pattern_track", "selected_pattern", "selected_pattern_index", "selected_track",
+}) do nextSong[property .. "_observable"] = observable() end
+renoise.song = function() return nextSong end
+tool.app_new_document_observable:notify()
+assert(rawequal(modules.host.song, nextSong) and modules.host.canEditNotes() and not nextSong.transport.follow_player)
+assert(nextPatternLines.count == 1 and not dialog.windowObj.visible)
+modules.session.main_function()
+assert(dialog.windowObj.visible and modules.host.noteTarget().sequence == nextSong.selected_pattern_track)
+modules.session.openPhrase()
+assert(dialog.windowObj.visible and modules.host.noteTarget().sequence == nextPhrase and nextPhraseLines.count == 1)
+
+-- A late mouse move in Pattern mode must also skip the released Song handle.
+modules.session.main_function()
+assert(dialog.windowObj.visible and not modules.host.isPhraseMode() and modules.host.canEditNotes())
+local patternWindow = dialog.windowObj
+tool.app_release_document_observable:notify()
+invalidateNativeObject(nextSong)
+assert(not patternWindow.visible and not modules.host.song and nextPatternLines.count == 0)
+assert(not modules.host.canEditNotes(nextSong) and modules.mouse.handleMouse(mouseEvent) == mouseEvent)
+tool.app_idle_observable:notify()
 
 do
     local function ghostPattern(alias)
