@@ -63,6 +63,15 @@ return function(modules)
     local pianoKeyGesture
     local timelineDrag
     local songScrub
+    local noteDragScroll
+    local scrollDraggedNotes
+    local noteDragScrollInterval = 50
+
+    function module.cancelNoteDragScroll()
+        if not noteDragScroll then return end
+        noteDragScroll = nil
+        host.tool:remove_timer(scrollDraggedNotes)
+    end
 
     function module.timelineNavigationActive()
         return timelineDrag and timelineDrag.moving
@@ -122,6 +131,7 @@ return function(modules)
     end
 
     function module.cancelNoteInteraction()
+        module.cancelNoteDragScroll()
         module.cancelPianoKeys()
         module.cancelTimelineDrag()
         module.cancelSongScrub()
@@ -855,6 +865,156 @@ return function(modules)
         return false
     end
 
+    local function moveDraggedNotes(val_x, val_y, minGridStep)
+        local state = module.xypadpos
+        local quickRefresh, forceFullRefresh
+        if input.modifier.keyAlt and controls.isDelayColumnActive(host.song, true) then
+            local v = math.floor((val_x - state.x) * 0x100)
+            if v ~= 0 then
+                quickRefresh = true
+                v = session.editDraggedNotes(editor.moveSelectedNotesByMicroSteps, v, input.modifier.keyShift)
+                if v ~= false then
+                    state.x = state.x + (v / 0x100)
+                end
+            end
+        else
+            state.x = math.floor(state.x)
+            state.y = math.floor(state.y)
+            if state.x - math.floor(val_x) > (minGridStep - 1) and math.floor(val_x) ~= state.lastx then
+                if state.duplicate then
+                    if not duplicateForDrag() then return end
+                    forceFullRefresh = true
+                end
+                for d = geometry.snapDown(math.abs(state.x - math.floor(val_x)), minGridStep), 1, -1 do
+                    quickRefresh = true
+                    if session.editDraggedNotes(editor.moveSelectedNotes, -d) then
+                        state.x = state.x - d
+                        break
+                    end
+                end
+                state.lastx = math.floor(val_x)
+            elseif state.x - math.floor(val_x) < -(minGridStep - 1) and math.floor(val_x) ~= state.lastx then
+                if state.duplicate then
+                    if not duplicateForDrag() then return end
+                    forceFullRefresh = true
+                end
+                for d = geometry.snapDown(math.abs(state.x - math.floor(val_x)), minGridStep), 1, -1 do
+                    quickRefresh = true
+                    if session.editDraggedNotes(editor.moveSelectedNotes, d) then
+                        state.x = state.x + d
+                        break
+                    end
+                end
+                state.lastx = math.floor(val_x)
+            end
+        end
+        if math.floor(state.y) - math.floor(val_y + 0.1) > 0 then
+            if state.duplicate then
+                if not duplicateForDrag() then return end
+                forceFullRefresh = true
+            end
+            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
+            for d = math.abs(math.floor(state.y) - math.floor(val_y + 0.1)), 1, -1 do
+                quickRefresh = true
+                if transposeDraggedNotes(-d) then
+                    state.y = math.floor(state.y) - d
+                    break
+                end
+            end
+            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", true)
+        elseif math.floor(state.y) - math.floor(val_y - 0.1) < 0 then
+            if state.duplicate then
+                if not duplicateForDrag() then return end
+                forceFullRefresh = true
+            end
+            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
+            for d = math.abs(math.floor(state.y) - math.floor(val_y - 0.1)), 1, -1 do
+                quickRefresh = true
+                if transposeDraggedNotes(d) then
+                    state.y = math.floor(state.y) + d
+                    break
+                end
+            end
+            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", true)
+        end
+        return quickRefresh, forceFullRefresh
+    end
+
+    local function redrawDraggedNotes(quickRefresh, forceFullRefresh)
+        if quickRefresh and #selection.noteSelection > 0 then grid.startDragMeasurement() end
+        local state = module.xypadpos
+        if forceFullRefresh then
+            session.refreshStates.blockLineModifier = false
+            grid.fillPianoRoll()
+            local dragNote = selection.noteSelection[state.selection_key]
+            if dragNote then state.idx = dragNote.idx end
+        elseif quickRefresh then
+            local dragNote = grid.noteData[state.idx]
+            grid.redrawNotes(selection.noteSelection)
+            if dragNote then state.idx = dragNote.idx end
+        end
+    end
+
+    local function dragScrollTargets(xDirection, yDirection)
+        local nextX, nextY
+        if xDirection ~= 0 then
+            local songView = geometry.songView
+            if songView and songView.enabled() then
+                local width = dialog.vbw.pianorollColumns.width
+                nextX = songView.dragScrollStart(xDirection < 0 and -1 or width, width)
+            else
+                local slider = dialog.stepSlider
+                local value = geometry.clamp(slider.value + xDirection, slider.min, slider.max - slider.pagestep)
+                if value ~= slider.value then nextX = value end
+            end
+        end
+        if yDirection ~= 0 then
+            local slider = dialog.noteSlider
+            local value = geometry.clamp(slider.value + yDirection, slider.min, slider.max - slider.pagestep)
+            if value ~= slider.value then nextY = value end
+        end
+        return nextX, nextY
+    end
+
+    scrollDraggedNotes = function()
+        local scroll = noteDragScroll
+        local state = module.xypadpos
+        if not scroll or not dialog.windowObj or not dialog.windowObj.visible or not host.canEditNotes()
+            or not state.gestureActive or not state.dragging or not state.notemode or state.scalemode
+            or state.previewmode or state.removemode or controls.checkMode("preview") or #selection.noteSelection == 0 then
+            module.cancelNoteDragScroll()
+            return
+        end
+
+        local nextX, nextY = dragScrollTargets(scroll.xDirection, scroll.yDirection)
+        if not nextX and not nextY then
+            module.cancelNoteDragScroll()
+            return
+        end
+
+        local oldStepOffset, oldNoteOffset = geometry.stepOffset, geometry.noteOffset
+        if nextX then dialog.setScrollbarValue(nextX, dialog.stepSlider) end
+        if nextY then dialog.setScrollbarValue(nextY, dialog.noteSlider) end
+        local dx, dy = geometry.stepOffset - oldStepOffset, geometry.noteOffset - oldNoteOffset
+        state.x, state.nx, state.lastx = state.x - dx, state.nx - dx, state.lastx - dx
+        state.y, state.ny = state.y - dy, state.ny - dy
+        local quickRefresh = moveDraggedNotes(scroll.x, scroll.y, geometry.computeAlignedGridSkipX())
+        redrawDraggedNotes(quickRefresh, true)
+        nextX, nextY = dragScrollTargets(scroll.xDirection, scroll.yDirection)
+        if state.duplicateFailed or (not nextX and not nextY) then module.cancelNoteDragScroll() end
+    end
+
+    local function updateNoteDragScroll(xDirection, yDirection, x, y)
+        local nextX, nextY = dragScrollTargets(xDirection, yDirection)
+        if not nextX and not nextY then
+            module.cancelNoteDragScroll()
+            return
+        end
+        local wasScrolling = noteDragScroll ~= nil
+        noteDragScroll = {xDirection = xDirection, yDirection = yDirection, x = x, y = y}
+        if not wasScrolling then host.tool:add_timer(scrollDraggedNotes, noteDragScrollInterval) end
+    end
+
     local function handlePhraseRectangle(event, x, y, startButton)
         local state = module.xypadpos
         if startButton then
@@ -1010,7 +1170,17 @@ return function(modules)
 
     --handle mouse events
     function module.handleMouse(event)
+        if noteDragScroll then
+            local gridView = dialog.vbw.pianorollColumns
+            local pos = event.position
+            if event.type == "up" or event.type == "down" or event.type == "wheel"
+                or ((event.type == "enter" or event.type == "move") and (not (event.button_flags and event.button_flags.left)
+                    or (pos.x >= 0 and pos.x < gridView.width and pos.y >= 0 and pos.y < gridView.height))) then
+                module.cancelNoteDragScroll()
+            end
+        end
         if not host.canEditNotes() then
+            module.cancelNoteDragScroll()
             module.cancelSongScrub()
             return event
         end
@@ -1285,11 +1455,16 @@ return function(modules)
                     module.xypadpos.dragging = true
                     module.xypadpos.mouseCursor = "play"
                 elseif module.xypadpos.notemode then
+                    local state = module.xypadpos
+                    local pos = event.position
+                    local gridHeight = pianorollColumns.height
+                    local xDirection = pos.x < 0 and -1 or (pos.x >= pianorollColumns.width and 1 or 0)
+                    local yDirection = pos.y < 0 and -1 or (pos.y >= gridHeight and 1 or 0)
                     if not module.xypadpos.dragging then
                         module.xypadpos.dragging = true
                         module.xypadpos.distanceblock = true
-                        module.xypadpos.x = val_x
-                        module.xypadpos.y = geometry.foldedRows() and module.xypadpos.ny or val_y
+                        state.x = xDirection ~= 0 and not state.scalemode and state.nx or val_x
+                        state.y = (geometry.foldedRows() or (yDirection ~= 0 and not state.scalemode)) and state.ny or val_y
                     end
 
                     --disable distant block
@@ -1398,101 +1573,16 @@ return function(modules)
                     --when move note is active, move notes
                     if not module.xypadpos.scalemode then
                         module.xypadpos.mouseCursor = "move"
-                        if input.modifier.keyAlt and controls.isDelayColumnActive(host.song, true) then
-                            local v = math.floor((val_x - module.xypadpos.x) * 0x100)
-                            if v ~= 0 then
-                                quickRefresh = true
-                                v = session.editDraggedNotes(editor.moveSelectedNotesByMicroSteps, v, input.modifier.keyShift)
-                                if v ~= false then
-                                    module.xypadpos.x = module.xypadpos.x + (v / 0x100)
-                                end
-                            end
-                        else
-                            module.xypadpos.x = math.floor(module.xypadpos.x)
-                            module.xypadpos.y = math.floor(module.xypadpos.y)
-                            if module.xypadpos.x - math.floor(val_x) > (minGridStep - 1) and math.floor(val_x) ~= module.xypadpos.lastx then
-                                if module.xypadpos.duplicate then
-                                    if not duplicateForDrag() then return end
-                                    forceFullRefresh = true
-                                end
-                                for d = geometry.snapDown(math.abs(module.xypadpos.x - math.floor(val_x)), minGridStep), 1, -1 do
-                                    quickRefresh = true
-                                    if session.editDraggedNotes(editor.moveSelectedNotes, -d) then
-                                        module.xypadpos.x = module.xypadpos.x - d
-                                        break
-                                    end
-                                end
-                                module.xypadpos.lastx = math.floor(val_x)
-                            elseif module.xypadpos.x - math.floor(val_x) < -(minGridStep - 1) and math.floor(val_x) ~= module.xypadpos.lastx then
-                                if module.xypadpos.duplicate then
-                                    if not duplicateForDrag() then return end
-                                    forceFullRefresh = true
-                                end
-                                for d = geometry.snapDown(math.abs(module.xypadpos.x - math.floor(val_x)), minGridStep), 1, -1 do
-                                    quickRefresh = true
-                                    if session.editDraggedNotes(editor.moveSelectedNotes, d) then
-                                        module.xypadpos.x = module.xypadpos.x + d
-                                        break
-                                    end
-                                end
-                                module.xypadpos.lastx = math.floor(val_x)
-                            end
+                        if xDirection ~= 0 then val_x = geometry.clamp(val_x, 1, gridWidthScaled) end
+                        if yDirection ~= 0 then val_y = yDirection < 0 and visibleRows + 0.5 or 1.5 end
+                        local didMove, didDuplicate = moveDraggedNotes(val_x, val_y, minGridStep)
+                        if module.xypadpos.duplicateFailed then
+                            module.cancelNoteDragScroll()
+                            return
                         end
-                        if math.floor(module.xypadpos.y) - math.floor(val_y + 0.1) > 0 then
-                            if module.xypadpos.duplicate then
-                                if not duplicateForDrag() then return end
-                                forceFullRefresh = true
-                            end
-                            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
-                            for d = math.abs(math.floor(module.xypadpos.y) - math.floor(val_y + 0.1)), 1, -1 do
-                                quickRefresh = true
-                                if transposeDraggedNotes(-d) then
-                                    module.xypadpos.y = math.floor(module.xypadpos.y) - d
-                                    break
-                                end
-                            end
-                            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", true)
-                        elseif math.floor(module.xypadpos.y) - math.floor(val_y - 0.1) < 0 then
-                            if module.xypadpos.duplicate then
-                                if not duplicateForDrag() then return end
-                                forceFullRefresh = true
-                            end
-                            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
-                            for d = math.abs(math.floor(module.xypadpos.y) - math.floor(val_y - 0.1)), 1, -1 do
-                                quickRefresh = true
-                                if transposeDraggedNotes(d) then
-                                    module.xypadpos.y = math.floor(module.xypadpos.y) + d
-                                    break
-                                end
-                            end
-                            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", true)
-                        end
-                        --y-scroll through, when note hits border
-                        if module.xypadpos.y > visibleRows and dialog.noteSlider.value > 0 then
-                            local delta = math.ceil(module.xypadpos.y - visibleRows)
-                            module.xypadpos.y = module.xypadpos.y - delta
-                            dialog.setScrollbarValue(dialog.noteSlider.value - delta, dialog.noteSlider)
-                            forceFullRefresh = true
-                        elseif module.xypadpos.y < 1 and dialog.noteSlider.value < dialog.noteSlider.max - dialog.noteSlider.pagestep then
-                            local delta = math.ceil(1 - module.xypadpos.y)
-                            module.xypadpos.y = module.xypadpos.y + delta
-                            dialog.setScrollbarValue(dialog.noteSlider.value + delta, dialog.noteSlider)
-                            forceFullRefresh = true
-                        end
-                        --TODO x-scroll through, when note hits border
-                        --[[
-                        if val_x == 1 and stepSlider.value > 0 then
-                            stepSlider.value = clamp(stepSlider.value - 1, stepSlider.min, stepSlider.max - 1)
-                            xypadpos.x = xypadpos.x + 1
-                            xypadpos.lastx = xypadpos.lastx + 1
-                            forceFullRefresh = true
-                        elseif val_x - 1 == gridWidth and stepSlider.value <= stepSlider.max - 1 then
-                            stepSlider.value = clamp(stepSlider.value + 1, stepSlider.min, stepSlider.max - 1)
-                            xypadpos.x = xypadpos.x - 1
-                            xypadpos.lastx = xypadpos.lastx - 1
-                            forceFullRefresh = true
-                        end
-                        ]] --
+                        quickRefresh = quickRefresh or didMove
+                        forceFullRefresh = forceFullRefresh or didDuplicate
+                        if event.button_flags.left then updateNoteDragScroll(xDirection, yDirection, val_x, val_y) end
                     end
                 else
                     if module.xypadpos.x ~= math.floor(val_x) or module.xypadpos.y ~= math.floor(val_y) then
@@ -1558,7 +1648,7 @@ return function(modules)
                 end
             end
         end
-        if songMode and event.type == "drag" and module.xypadpos.notemode then
+        if songMode and event.type == "drag" and module.xypadpos.notemode and module.xypadpos.scalemode then
             local nextStart = songView.dragScrollStart(event.position.x, pianorollColumns.width)
             if nextStart then
                 local delta = nextStart - songView.start
@@ -1569,16 +1659,6 @@ return function(modules)
             end
         end
         module.updateCursor()
-        if quickRefresh and #selection.noteSelection > 0 then grid.startDragMeasurement() end
-        if forceFullRefresh then
-            session.refreshStates.blockLineModifier = false
-            grid.fillPianoRoll()
-        elseif quickRefresh then
-            local dragNote = grid.noteData[module.xypadpos.idx]
-            grid.redrawNotes(selection.noteSelection)
-            if dragNote then
-                module.xypadpos.idx = dragNote.idx
-            end
-        end
+        redrawDraggedNotes(quickRefresh, forceFullRefresh)
     end
 end

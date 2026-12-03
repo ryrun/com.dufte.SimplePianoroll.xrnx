@@ -68,6 +68,7 @@ return function(modules)
     end
 
     function module.finishNoteDrag()
+        mouse.cancelNoteDragScroll()
         if dragRefreshPending then
             dragRefreshPending = false
             module.refreshStates.refreshPianoRollNeeded = true
@@ -78,6 +79,7 @@ return function(modules)
     end
 
     local function cancelNoteDrag()
+        mouse.cancelNoteDragScroll()
         mouse.cancelPianoKeys()
         mouse.cancelTimelineDrag()
         mouse.cancelSongScrub()
@@ -660,6 +662,7 @@ return function(modules)
         if not host.tool.app_new_document_observable:has_notifier(appNewDoc) then
             host.tool.app_new_document_observable:add_notifier(appNewDoc)
             if host.tool.app_release_document_observable then
+                host.tool.app_release_document_observable:add_notifier(mouse.cancelNoteDragScroll)
                 host.tool.app_release_document_observable:add_notifier(restoreFollowPlayer)
                 host.tool.app_release_document_observable:add_notifier(detachPattern)
                 host.tool.app_release_document_observable:add_notifier(function() grid.resetGhostLayer() end)
@@ -671,7 +674,11 @@ return function(modules)
                 host.tool.app_release_document_observable:add_notifier(function() input.clearHeldNotes() end)
             end
             if host.tool.tool_will_unload_observable then
+                host.tool.tool_will_unload_observable:add_notifier(mouse.cancelNoteDragScroll)
                 host.tool.tool_will_unload_observable:add_notifier(mouse.cancelSongScrub)
+            end
+            if host.tool.app_resigned_active_observable then
+                host.tool.app_resigned_active_observable:add_notifier(mouse.cancelNoteDragScroll)
             end
             appNewDoc()
         end

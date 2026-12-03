@@ -704,6 +704,79 @@ assert(delayedOff.note_value == 120 and delayedOff.delay_string == "20")
 mouseEvent("up", 78, 64, nil, {alt = true})
 assert(not modules.mouse.xypadpos.leftResize)
 
+-- A stationary pointer outside the grid scrolls one step per timer tick.
+local scrollTimer
+modules.host.tool = {
+    add_timer = function(_, callback, interval)
+        assert(not scrollTimer and interval == 50)
+        scrollTimer = callback
+    end,
+    remove_timer = function(_, callback)
+        assert(callback == scrollTimer)
+        scrollTimer = nil
+    end,
+}
+local dialog = modules.dialog
+dialog.windowObj = {visible = true}
+dialog.stepSlider = {min = 0, max = 24, pagestep = 8, value = 4}
+dialog.noteSlider = {min = 0, max = 120, pagestep = 8, value = 52}
+dialog.setScrollbarValue = function(value, slider)
+    slider.value = geometry.clamp(value, slider.min, slider.max - slider.pagestep)
+    geometry.stepOffset = dialog.stepSlider.value
+    geometry.noteOffset = dialog.noteSlider.max - dialog.noteSlider.pagestep - dialog.noteSlider.value
+end
+prefs.resizeNotesFromLeftEdge.value = false
+prefs.gridXZoom.value = 1
+local redrawsAfterScroll = 0
+modules.grid.fillPianoRoll = function() redrawsAfterScroll = redrawsAfterScroll + 1 end
+local phraseBeforeScrollTests = phrase
+for _, edge in ipairs({
+    {line = 9, pitch = 67, x = 70, y = 5, outsideX = 70, outsideY = -40, lines = 0, rows = 1},
+    {line = 9, pitch = 60, x = 70, y = 75, outsideX = 70, outsideY = 120, lines = 0, rows = -1},
+    {line = 5, pitch = 64, x = 6, y = 35, outsideX = -40, outsideY = 35, lines = -1, rows = 0},
+    {line = 22, pitch = 64, x = 118, y = 35, outsideX = 170, outsideY = 35, start = 14, lines = 1, rows = 0},
+}) do
+    local start = edge.start or 4
+    dialog.setScrollbarValue(start, dialog.stepSlider)
+    dialog.setScrollbarValue(52, dialog.noteSlider)
+    phrase = sequence(24)
+    context.phrase = phrase
+    local draggedNote = note(1, edge.line, edge.pitch, 0)
+    draggedNote.idx = "first"
+    draggedNote.step = edge.line - geometry.stepOffset
+    draggedNote.len, draggedNote.dly, draggedNote.end_dly = 1, 0, 0
+    pattern.writeNote(song, draggedNote)
+    modules.grid.noteData = {first = draggedNote}
+    modules.selection.noteSelection = {draggedNote}
+    views.first.origin.x, views.first.width = (draggedNote.step - 1) * 16, 16
+    mouseEvent("down", edge.x, edge.y, hoverNote)
+    mouseEvent("drag", edge.x, edge.y)
+    mouseEvent("drag", edge.outsideX, edge.outsideY)
+    local timer = assert(scrollTimer)
+    mouseEvent("drag", edge.outsideX, edge.outsideY)
+    assert(scrollTimer == timer and geometry.stepOffset == start and geometry.noteOffset == 60)
+    local previousRedraws = redrawsAfterScroll
+    for tick = 1, 2 do
+        timer()
+        assert(geometry.stepOffset == start + tick * edge.lines)
+        assert(geometry.noteOffset == 60 + tick * edge.rows)
+        assert(draggedNote.line == edge.line + tick * edge.lines and draggedNote.note == edge.pitch + tick * edge.rows)
+        assert(phrase:line(draggedNote.line):note_column(draggedNote.column).note_value == draggedNote.note)
+        assert(redrawsAfterScroll == previousRedraws + tick)
+    end
+    if edge.rows ~= 0 then
+        mouseEvent("drag", edge.x, edge.y)
+        assert(not scrollTimer)
+    elseif edge.lines > 0 then
+        assert(not scrollTimer)
+    end
+    mouseEvent("up", edge.outsideX, edge.outsideY)
+    assert(not scrollTimer)
+    timer()
+    assert(redrawsAfterScroll == previousRedraws + 2)
+end
+phrase, context.phrase = phraseBeforeScrollTests, phraseBeforeScrollTests
+
 -- Locked Phrase Scripts yield mouse and keyboard events without editing.
 modules.host.canEditNotes = function() return false end
 assert(mouseEvent("down", 10, 63, {{id = "first"}}).type == "down")
