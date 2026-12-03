@@ -198,12 +198,12 @@ return function(modules)
     local dragMeasurement, canvasMeasurement
 
     local function newCanvasMeasurement()
-        return {background = 0, ghost = 0, selection = 0}
+        return {background = 0, ghost = 0, selection = 0, position = 0}
     end
 
     local function formatCanvasMeasurement(result)
-        return string.format("%d background renders, %d ghost renders, %d selection renders",
-            result.background, result.ghost, result.selection)
+        return string.format("%d background renders, %d ghost renders, %d selection renders, %d position bar renders",
+            result.background, result.ghost, result.selection, result.position)
     end
 
     function module.recordCanvasRender(layer)
@@ -792,6 +792,7 @@ return function(modules)
         views.pianorollColumns.cursor = "default"
         views.canvas_selection.visible = false
         module.resetGhostLayer()
+        if views.position_steps then views.position_steps.visible = false end
         views.se.visible = false
         views.sp.visible = false
         module.clearNoteButtons()
@@ -835,15 +836,11 @@ return function(modules)
         if dragMeasurement then dragMeasurement.full = dragMeasurement.full + 1 end
         if dialog.vbw.locked_track_label.visible then
             dialog.vbw.locked_track_label.visible = false
-            dialog.vbw.se.visible = true
-            dialog.vbw.sp.visible = not host.isPhraseMode()
         end
         local l_vbw = dialog.vbw
         local l_song = host.song
         local target = host.noteTarget()
-        local track = target.columns
         local steps = target.numberOfLines
-        local columns = track.visible_note_columns
         local gW = fitHorizontalViewport(steps)
         local temp
 
@@ -893,13 +890,6 @@ return function(modules)
             --set scale for piano roll
             if foldMode ~= "scale" then scale.setScaleHighlighting() end
             refreshPianoKeys()
-        end
-
-        if not quickRefresh and columns > 0 then
-            local visibleSteps = math.min(gW, steps - geometry.stepOffset)
-            for step = 1, visibleSteps do
-                l_vbw["s" .. step].active = true
-            end
         end
 
         scale.usedNoteIndices = usedNoteIndices

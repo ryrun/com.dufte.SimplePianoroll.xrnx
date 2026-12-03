@@ -308,45 +308,45 @@ return function(modules)
 
     function module.createPianoRollDialog(gridWidth, gridHeight, gridStepSizeW, gridStepSizeH)
         noteControls = {}
+        local stepY, stepHeight = timelineModule.positionStepGeometry(gridStepSizeH)
         local playCursor = module.vb:stack {
             width = gridStepSizeW * gridWidth,
             height = gridStepSizeH,
             autosize = false,
-        }
-        playCursor:add_child(module.vb:button {
-            id = "se",
-            height = gridStepSizeH - 3,
-            color = colors.colorStepOn,
-            active = false,
-            visible = true,
-            origin = {
-                x = -999,
-                y = 2
-            }
-        })
-        for x = 1, gridWidth * math.ceil(defaultPreferences.gridXZoomMax) do
-            playCursor:add_child(module.noteControl("button", {
-                id = "s" .. tostring(x),
-                height = gridStepSizeH - 7,
-                color = colors.colorStepOff,
-                active = false,
-                notifier = function() timelineModule.setPlaybackPos(x) end,
-            }, true))
-        end
-        playCursor:add_child(module.vb:canvas {
-            id = "sp",
-            height = gridStepSizeH - 11,
-            mode = "plain",
-            visible = not host.isPhraseMode(),
-            origin = {
-                x = -999,
-                y = 6
+            mouse_events = {"down", "up", "double"},
+            mouse_handler = timelineModule.handlePositionBarMouse,
+            module.vb:canvas {
+                id = "position_steps",
+                width = gridStepSizeW * gridWidth,
+                height = gridStepSizeH,
+                mode = "transparent",
+                render = function(context)
+                    grid.recordCanvasRender("position")
+                    timelineModule.renderPositionSteps(context)
+                end,
             },
-            render = function(context)
-                context.fill_color = colors.colorStepOn
-                context:fill_rect(0, 0, context.size.width, context.size.height)
-            end
-        })
+            module.vb:canvas {
+                id = "se",
+                width = 1,
+                height = stepHeight + 2,
+                mode = "transparent",
+                visible = false,
+                origin = {x = 0, y = stepY - 1},
+                render = timelineModule.renderPositionEdit,
+            },
+            module.vb:canvas {
+                id = "sp",
+                width = 1,
+                height = stepHeight,
+                mode = "plain",
+                visible = false,
+                origin = {x = 0, y = stepY},
+                render = function(context)
+                    context.fill_color = colors.colorStepOn
+                    context:fill_rect(0, 0, context.size.width, context.size.height)
+                end,
+            },
+        }
         local pianorollColumns = module.vb:stack {
             width = gridStepSizeW * gridWidth,
             height = gridStepSizeH * gridHeight,

@@ -496,7 +496,143 @@ assert(audio[#audio - 1] == "-1:56" and audio[#audio] == "+1:57")
 middleClick("up", 82)
 assert(audio[#audio] == "-1:57")
 
+-- The top bar shares grouped geometry between canvas, markers and input.
+local timeline = modules.timeline
+local views = modules.dialog.vbw
+local repaints = 0
+views.position_steps = {update = function() repaints = repaints + 1 end}
+local stepY, stepHeight = timeline.positionStepGeometry(geometry.gridStepSizeH)
+assert(stepY == 2 and stepHeight == 6)
+views.se = {origin = {x = 0, y = stepY - 1}, height = stepHeight + 2}
+modules.colors.colorStepOff, modules.colors.colorStepOn = {}, {}
+modules.colors.shadeColor = function() return {1, 2, 3} end
+song.sequencer.pattern_sequence = {2, 1, 3}
+second.number_of_lines = 7
+song.sequencer.pattern_sequence_observable:notify()
+song.selected_sequence_index = 1
+modules.settings.preferences.gridXZoom.value = 2
+view.sync()
+view.setStart(1)
+local calculateSkip = geometry.computeAlignedGridSkipX
+local layoutComputations = 0
+geometry.computeAlignedGridSkipX = function(...)
+    layoutComputations = layoutComputations + 1
+    return calculateSkip(...)
+end
+timeline.refreshPositionSteps()
+local initialComputations = layoutComputations
+local rectangles = {}
+timeline.renderPositionSteps({size = {width = 160, height = 10}, fill_rect = function(context, x, y, width, height)
+    assert(context.fill_color == modules.colors.colorStepOff and y == stepY and height == 6)
+    rectangles[#rectangles + 1] = {x, width}
+end})
+assert(rectangles[1][1] == 2 and rectangles[1][2] == 1) -- Clipped first group.
+assert(rectangles[5][1] == 32 and rectangles[5][2] == 6) -- Restart at the odd pattern boundary.
+song.transport.edit_pos = {sequence = 1, line = 2}
+timeline.refreshEditPosIndicator()
+assert(views.se.origin.x == rectangles[1][1] and views.se.width == rectangles[1][2])
+
+local function barEvent(kind, x, y, button)
+    timeline.handlePositionBarMouse({type = kind, position = {x = x, y = y or 5}, button = button or "left"})
+end
+local played
+modules.preview.playPatternFromLine = function(_, line) played = line end
+barEvent("down", 33)
+barEvent("up", 33, 10)
+assert(song.selected_sequence_index == 1 and not played)
+barEvent("down", 33, 5, "right")
+barEvent("up", 33, 5, "right")
+assert(song.selected_sequence_index == 1 and not played)
+barEvent("down", 33)
+barEvent("up", 33)
+assert(song.selected_sequence_index == 2 and editLine == 1 and not played)
+barEvent("down", 38)
+barEvent("up", 33)
+assert(played == 1) -- Both positions are in the same grouped cell.
+
+local selected = {line = 1, len = 2}
+modules.grid.noteData = {selected}
+local matched, cleared
+modules.selection.updateNoteSelection = function(notes, clear) matched, cleared = notes, clear end
+modules.input.modifier.keyControl = true
+for _, shift in ipairs({false, true}) do
+    modules.input.modifier.keyShift = shift
+    barEvent("down", 38)
+    barEvent("up", 38)
+    assert(matched[1] == selected and cleared == not shift)
+end
+modules.input.modifier.keyControl, modules.input.modifier.keyShift = false, false
+
+song.transport.edit_pos = {sequence = 2, line = 2}
+timeline.refreshEditPosIndicator()
+assert(views.se.visible and views.se.origin.x == rectangles[5][1] and views.se.width == rectangles[5][2])
+local editLines = {}
+timeline.renderPositionEdit({size = {width = views.se.width, height = views.se.height},
+    fill_rect = function(_, x, y, width, height)
+        assert(x == 0 and width == rectangles[5][2] and height == 1)
+        editLines[#editLines + 1] = views.se.origin.y + y
+    end})
+assert(#editLines == 2 and editLines[1] == stepY - 1 and editLines[2] == stepY + stepHeight)
+song.transport.edit_pos.line = 3
+timeline.refreshEditPosIndicator()
+assert(views.se.origin.x == 42)
+song.transport.playing = true
+song.transport.playback_pos = {sequence = 1, line = 3}
+timeline.refreshPlaybackPosIndicator(false)
+assert(views.sp.visible and views.sp.origin.x == 7 and not timeline.lastStepOn)
+song.transport.playback_pos = {sequence = 2, line = 2}
+modules.grid.noteData.playing = selected
+modules.grid.noteOnStep[8] = {{index = "playing", data = selected, row = 1, note = 60}}
+modules.grid.getNoteButtons = function() end
+timeline.refreshPlaybackPosIndicator(false)
+assert(views.sp.origin.x == 32 and timeline.lastStepOn == 8 and timeline.notesOnStep[1] == 60)
+song.transport.playing = false
+timeline.refreshPlaybackPosIndicator(false)
+assert(not views.sp.visible and next(timeline.notesOnStep) == nil)
+timeline.refreshPositionSteps()
+assert(repaints == 1 and layoutComputations == initialComputations)
+
+-- Follow changes the viewport before the edit marker is refreshed in the same idle cycle.
+view.setStart(60)
+song.transport.playing, song.transport.follow_player = true, true
+song.transport.playback_pos = {sequence = 2, line = 3}
+timeline.refreshPlaybackPosIndicator()
+timeline.refreshEditPosIndicator()
+assert(view.start == 9 and views.sp.visible and views.se.visible)
+assert(views.sp.origin.x == views.se.origin.x and views.sp.width == views.se.width)
+assert(repaints == 2 and layoutComputations == initialComputations + 1)
+timeline.refreshPositionSteps()
+assert(repaints == 2)
+song.transport.playing = false
+
+local getTarget = modules.host.noteTarget
+modules.host.noteTarget = function()
+    local target = getTarget()
+    target.lpb = 3
+    return target
+end
+timeline.refreshPositionSteps()
+assert(repaints == 3 and layoutComputations == initialComputations + 2)
+modules.host.noteTarget = getTarget
+geometry.computeAlignedGridSkipX = calculateSkip
+
+modules.settings.preferences.songSequenceView.value = false
+geometry.stepOffset = 1
+barEvent("down", 2)
+barEvent("up", 2)
+assert(played == 2)
+
 view.reset()
 assert(last.linesChanged:count() == 0)
-modules.host.phraseContext = {}
+modules.host.phraseContext = {phrase = {number_of_lines = 20}, editLine = 2}
+modules.host.isPhraseMode = function() return true end
+modules.host.isPinnedPhraseSelected = function() return false end
+barEvent("down", 13)
+barEvent("up", 13)
+assert(editLine == 3 and played == 2)
+barEvent("down", 159)
+barEvent("up", 159)
+assert(editLine == 3)
+timeline.refreshPlaybackPosIndicator()
+assert(not views.sp.visible)
 assert(not view.enabled())

@@ -4,7 +4,6 @@ return function(modules)
     local host = modules.host
     local input = modules.input
     local preferences = modules.settings.preferences
-    local defaultPreferences = modules.settings.defaultPreferences
     local preview = modules.preview
     local selection = modules.selection
     local session = modules.session
@@ -20,19 +19,177 @@ return function(modules)
 
     module.notesPlayingLine = {}
 
-    local function drawPhraseEditCursor(view, line)
-        local width = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
-        local step = line and line - geometry.stepOffset
-        local visible = step ~= nil and step >= 1 and step <= width
-        if view.visible ~= visible then view.visible = visible end
-        if not visible then return end
-        local pixelsPerLine = geometry.gridStepSizeW * geometry.gridWidth / width
-        local skip = geometry.computeAlignedGridSkipX()
-        local cell = math.floor((line - 1) / skip) * skip - geometry.stepOffset
-        local x = cell * pixelsPerLine
-        if view.origin.x ~= x then view.origin = {x = x, y = view.origin.y} end
-        local cursorWidth = math.max(skip * pixelsPerLine, 6)
-        if view.width ~= cursorWidth then view.width = cursorWidth end
+    local cachedLayout, paintedBar, paintedCanvas, paintedColor, pressedCell
+    local editColor, playColor, editMarkerAtEnd, editMarkerBase
+
+    local function positionLayout()
+        local songView = geometry.songView
+        if not (songView and songView.enabled()) then songView = nil end
+        local target = host.noteTarget()
+        local start = songView and songView.start or geometry.stepOffset
+        local slots = songView and songView.slots
+        local total = songView and songView.total or target.numberOfLines
+        local count = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
+        local width = geometry.gridStepSizeW * geometry.gridWidth / count
+        local canvasWidth = dialog.vbw.canvas.width
+        if cachedLayout and cachedLayout.songView == songView and cachedLayout.slots == slots
+            and cachedLayout.start == start and cachedLayout.total == total and cachedLayout.count == count
+            and cachedLayout.width == width and cachedLayout.canvasWidth == canvasWidth
+            and cachedLayout.stepWidth == geometry.gridStepSizeW and cachedLayout.lpb == target.lpb then
+            return cachedLayout
+        end
+        cachedLayout = {
+            songView = songView,
+            start = start,
+            slots = slots,
+            total = total,
+            count = count,
+            skip = geometry.computeAlignedGridSkipX(),
+            width = width,
+            canvasWidth = canvasWidth,
+            stepWidth = geometry.gridStepSizeW,
+            lpb = target.lpb,
+            cells = {},
+        }
+        return cachedLayout
+    end
+
+    local function positionCell(layout, step)
+        local pos = layout.start + step - 1
+        if step < 1 or step > layout.count or pos < 0 or pos >= layout.total then return end
+        local cell = layout.cells[step]
+        if cell then return cell.left, cell.right, cell.first, cell.finish end
+        local slot = layout.songView and layout.songView.slotAt(pos)
+        if layout.songView and not slot then return end
+        local start = slot and slot.start or 0
+        local limit = slot and slot.start + slot.length or layout.total
+        local aligned = pos - (pos - start) % layout.skip
+        local first = math.max(aligned, layout.start) - layout.start
+        local finish = math.min(aligned + layout.skip, limit, layout.start + layout.count) - layout.start
+        local left = math.floor(first * layout.width + 0.5)
+        local right = math.floor(finish * layout.width + 0.5)
+        cell = {left = left, right = right, first = first + 1, finish = finish}
+        for index = first + 1, finish do layout.cells[index] = cell end
+        return left, right, first + 1, finish
+    end
+
+    function module.refreshPositionSteps()
+        local canvas = dialog.vbw.position_steps
+        if not canvas then return end
+        local layout = positionLayout()
+        canvas.visible = true
+        if paintedBar == layout and paintedCanvas == canvas and paintedColor == colors.colorStepOff then return end
+        paintedBar, paintedCanvas, paintedColor = layout, canvas, colors.colorStepOff
+        canvas:update()
+    end
+
+    function module.positionStepGeometry(height)
+        local stepHeight = 6
+        return math.floor((height - stepHeight) / 2), stepHeight
+    end
+
+    local function stepBounds(left, right)
+        if not left then return end
+        local inset = math.min(2, math.max(0, math.floor((right - left - 1) / 2)))
+        return left + inset, right - inset
+    end
+
+    function module.renderPositionSteps(context)
+        local layout = paintedBar
+        if not layout then return end
+        context.fill_color = paintedColor
+        local y, height = module.positionStepGeometry(geometry.gridStepSizeH)
+        local step = 1
+        while step <= layout.count do
+            local left, right, _, finish = positionCell(layout, step)
+            if not left then break end
+            left, right = stepBounds(left, right)
+            if right > left then
+                context:fill_rect(left, y, right - left, height)
+            end
+            step = finish + 1
+        end
+    end
+
+    function module.renderPositionEdit(context)
+        context.fill_color = editColor
+        context:fill_rect(0, 0, context.size.width, 1)
+        context:fill_rect(0, context.size.height - 1, context.size.width, 1)
+    end
+
+    local function setPositionMarker(view, left, right, redraw)
+        local visible = left ~= nil and right > left
+        if not visible then
+            if view.visible then view.visible = false end
+            return
+        end
+        if view.origin.x ~= left then view.origin = {x = left, y = view.origin.y} end
+        local width = right - left
+        if view.width ~= width then
+            view.width = width
+            redraw = true
+        end
+        if (redraw or not view.visible) and view.update then view:update() end
+        if not view.visible then view.visible = true end
+    end
+
+    local function showPlayPosition(layout, step)
+        local left, right
+        if step then left, right = positionCell(layout, step) end
+        left, right = stepBounds(left, right)
+        local changed = playColor ~= colors.colorStepOn
+        playColor = colors.colorStepOn
+        setPositionMarker(dialog.vbw.sp, left, right, changed)
+    end
+
+    function module.handlePositionBarMouse(event)
+        if event.type == "double" then
+            pressedCell = nil
+            return
+        end
+        local button = event.button
+        local buttons = event.button_flags
+        if not button and buttons then
+            if buttons.left then button = "left"
+            elseif buttons.right then button = "right"
+            elseif buttons.middle then button = "middle" end
+        end
+        local modifiers = event.modifier_flags
+        if button == "right" and modifiers and (modifiers.meta or modifiers.super)
+            and os.platform and os.platform() == "MACINTOSH" then
+            button = "left"
+        end
+        if not host.canEditNotes() or (button ~= "left" and not (event.type == "up" and not button)) then
+            if event.type == "up" or event.type == "down" then pressedCell = nil end
+            return event
+        end
+        local layout = positionLayout()
+        local x, y = event.position.x, event.position.y
+        local step
+        if x >= 0 and x < layout.count * layout.width and y >= 4 and y < math.max(5, geometry.gridStepSizeH - 3) then
+            local pixelStep = math.ceil((math.floor(x) + 0.5) / layout.width)
+            local _, _, hit = positionCell(layout, pixelStep)
+            step = hit
+        end
+        if event.type == "down" then
+            pressedCell = step and {step = step, canvas = dialog.vbw.position_steps,
+                target = host.song.selected_sequence_index, track = host.song.selected_track_index,
+                start = layout.start, count = layout.count, slots = layout.slots, skip = layout.skip}
+        elseif event.type == "up" then
+            local pressed = pressedCell
+            pressedCell = nil
+            if pressed and step == pressed.step and pressed.canvas == dialog.vbw.position_steps
+                and pressed.target == host.song.selected_sequence_index and pressed.track == host.song.selected_track_index
+                and pressed.start == layout.start and pressed.count == layout.count
+                and pressed.slots == layout.slots and pressed.skip == layout.skip then
+                if modifiers then input.updatePointerModifiers(modifiers) end
+                module.setPlaybackPos(step)
+            end
+        end
+    end
+
+    function module.cancelPositionBarClick()
+        pressedCell = nil
     end
 
     function module.getPhraseEditLine()
@@ -46,50 +203,39 @@ return function(modules)
 
     --refresh edit pos
     function module.refreshEditPosIndicator()
+        local layout = positionLayout()
+        local line, atPatternEnd
         if host.isPhraseMode() then
-            drawPhraseEditCursor(dialog.vbw.se, module.getPhraseEditLine())
-            return
-        end
-        local eP = host.song.transport.edit_pos.line
-        local pattern_end = host.song.selected_pattern.number_of_lines + 1
-        local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
-        local gridStepSizeWScaled = geometry.gridStepSizeW / (gW / geometry.gridWidth)
-        local se = dialog.vbw["se"]
-        local songView = geometry.songView
-        if songView and songView.enabled() then
+            line = module.getPhraseEditLine()
+        else
             local edit = host.song.transport.edit_pos
-            local step = eP - geometry.stepOffset
-            if edit.sequence ~= host.song.selected_sequence_index or step < 1 or step > gW then
-                se.origin = {x = -999, y = se.origin.y}
-                module.lastEditPos = nil
-                return
+            if not layout.songView or edit.sequence == host.song.selected_sequence_index then line = edit.line end
+            local patternEnd = host.song.selected_pattern.number_of_lines + 1
+            if module.currentEditPos ~= patternEnd and module.currentEditPos ~= edit.line then
+                module.currentEditPos = edit.line
+            end
+            atPatternEnd = module.currentEditPos == patternEnd
+        end
+        local step = line and line - geometry.stepOffset
+        local left, right, first
+        if step then left, right, first = positionCell(layout, step) end
+        local nextColor = colors.colorStepOn
+        if atPatternEnd then
+            if not editColor or not editMarkerAtEnd or editMarkerBase ~= colors.colorStepOn then
+                nextColor = colors.shadeColor(colors.colorStepOn, 0.5)
+            else
+                nextColor = editColor
             end
         end
-
-        if (module.currentEditPos < pattern_end or module.currentEditPos > pattern_end) and module.currentEditPos ~= eP then
-            module.currentEditPos = eP
+        editMarkerAtEnd, editMarkerBase = atPatternEnd, colors.colorStepOn
+        local changed = nextColor ~= editColor
+        editColor = nextColor
+        module.lastEditPos = first
+        if not first and not host.isPhraseMode() and not layout.songView then
+            module.lastEditPos = geometry.computeAlignedGridSkipX(step + layout.start % layout.skip)
         end
-
-        if module.currentEditPos == pattern_end then
-            se.color = colors.shadeColor(colors.colorStepOn, 0.5)
-        else
-            se.color = colors.colorStepOn
-        end
-
-        local skipX = geometry.computeAlignedGridSkipX()
-        local gridPhase = geometry.stepOffset % skipX
-        local alignedEditPos = geometry.computeAlignedGridSkipX((eP - geometry.stepOffset) + gridPhase)
-
-        if module.lastEditPos == nil or
-            module.lastEditPos ~= alignedEditPos
-        then
-            module.lastEditPos = alignedEditPos
-            se.width = math.max(gridStepSizeWScaled * skipX, 6)
-            se.origin = {
-                x = (module.lastEditPos - 1 - gridPhase) * gridStepSizeWScaled,
-                y = se.origin.y
-            }
-        end
+        left, right = stepBounds(left, right)
+        setPositionMarker(dialog.vbw.se, left, right, changed)
     end
 
     --refresh timeline
@@ -108,34 +254,7 @@ return function(modules)
         local lastbeat
         local timeslot
         local start_i = 1
-        local skipX = geometry.computeAlignedGridSkipX()
-        local startOffset = -gridStepSizeWScaled * (geometry.stepOffset % skipX)
-        if songMode then startOffset = 0 end
-
-        -- refresh visibility of step indicators
-        for i = 1, geometry.gridWidth * math.ceil(defaultPreferences.gridXZoomMax) do
-            if i <= (songMode and stepsCount or steps) then
-                local offset, span = i - 1, skipX
-                if songMode then
-                    local position = songView.start + i - 1
-                    local slot = songView.slotAt(position)
-                    offset = position - slot.start
-                    span = math.min(skipX, slot.length - offset)
-                end
-                if offset % skipX == 0 then
-                    dialog.vbw["s" .. i].origin = {
-                        x = startOffset + ((i - 1) * gridStepSizeWScaled),
-                        y = 4
-                    }
-                    dialog.vbw["s" .. i].width = math.max(gridStepSizeWScaled * span, 6)
-                    dialog.vbw["s" .. i].visible = true
-                else
-                    dialog.vbw["s" .. i].visible = false
-                end
-            else
-                dialog.vbw["s" .. i].visible = false
-            end
-        end
+        module.refreshPositionSteps()
 
         --refresh timeline
         local showOdd = true
@@ -277,8 +396,10 @@ return function(modules)
             for _, note in pairs(notes) do
                 if grid.noteData[note.index] == note.data then
                     local button = grid.getNoteButtons(note.index)
-                    n = n + 1
-                    module.notesOnStep[n] = note.note
+                    if highlight then
+                        n = n + 1
+                        module.notesOnStep[n] = note.note
+                    end
                     rows[note.row] = note.note
                     if button then
                         if highlight then
@@ -318,7 +439,6 @@ return function(modules)
             local transport = host.song.transport
             local playback = transport.playback_pos
             local slot = songView.slots[playback.sequence]
-            local sp = dialog.vbw.sp
             local gW = songView.visibleLines()
             local step, activeStep
             if transport.playing and slot then
@@ -327,6 +447,7 @@ return function(modules)
                 if follow ~= false and not navigating and (step < 1 or step > gW)
                     and preferences.followPlayCursor.value and transport.follow_player then
                     dialog.setScrollbarValue(math.min(position, math.max(0, songView.total - gW)), dialog.stepSlider)
+                    module.refreshPositionSteps()
                     step = position - songView.start + 1
                 end
                 if slot.index == host.song.selected_sequence_index and step >= 1 and step <= gW then
@@ -338,49 +459,30 @@ return function(modules)
                 module.lastStepOn = activeStep
                 if activeStep then highlightNotesOnStep(activeStep, true) end
             end
-            local width = geometry.gridStepSizeW * geometry.gridWidth / gW
-            local x = step and step >= 1 and step <= gW and (step - 1) * width + 2 or -999
-            if sp.origin.x ~= x then sp.origin = {x = x, y = sp.origin.y} end
-            local markerWidth = math.max(width - 4, 6)
-            if sp.width ~= markerWidth then sp.width = markerWidth end
+            showPlayPosition(positionLayout(), step)
             return
         end
         local line = host.song.transport.playback_pos.line
         local seq = host.song.sequencer:pattern(host.song.transport.playback_pos.sequence)
         local gW = math.ceil(geometry.gridWidth * preferences.gridXZoom.value)
-        local sp = dialog.vbw["sp"]
-
-        if host.song.selected_pattern_index == seq and module.lastStepOn ~= line and host.song.transport.playing then
-            local gridStepSizeWScaled = geometry.gridStepSizeW / (gW / geometry.gridWidth)
-            local skipX = geometry.computeAlignedGridSkipX()
-            local gridPhase = geometry.stepOffset % skipX
-
-            if module.lastStepOn then
-                highlightNotesOnStep(module.lastStepOn, false)
-                module.lastStepOn = nil
-            end
-            module.lastStepOn = line - geometry.stepOffset
-            highlightNotesOnStep(module.lastStepOn, true)
-
-            sp.width = math.max(skipX * gridStepSizeWScaled - 4, 6)
-            sp.origin = {
-                x = (geometry.computeAlignedGridSkipX(module.lastStepOn + gridPhase) - gridPhase - 1) * gridStepSizeWScaled + 2,
-                y = sp.origin.y
-            }
-
+        if host.song.selected_pattern_index == seq and host.song.transport.playing then
+            local step = line - geometry.stepOffset
             if not navigating and preferences.followPlayCursor.value and host.song.transport.follow_player
-                and (module.lastStepOn > gW or module.lastStepOn < 0) then
-                --follow play cursor, when enabled
-                local v = geometry.computeAlignedGridSkipX(dialog.stepSlider.value + (gW * (module.lastStepOn / gW))) - 1
-                module.lastStepOn = nil
+                and (step > gW or step < 0) then
+                local v = geometry.computeAlignedGridSkipX(dialog.stepSlider.value + step) - 1
                 dialog.setScrollbarValue(v, dialog.stepSlider)
+                module.refreshPositionSteps()
+                step = line - geometry.stepOffset
             end
-        elseif (host.song.selected_pattern_index ~= seq or not host.song.transport.playing) then
-            sp.origin = {
-                x = -999,
-                y = sp.origin.y
-            }
+            if module.lastStepOn ~= step then
+                if module.lastStepOn then highlightNotesOnStep(module.lastStepOn, false) end
+                module.lastStepOn = step
+                highlightNotesOnStep(step, true)
+            end
+            showPlayPosition(positionLayout(), step)
 
+        else
+            setPositionMarker(dialog.vbw.sp)
             if #module.notesOnStep > 0 then
                 module.notesOnStep = {}
                 session.refreshStates.refreshChordDetection = true

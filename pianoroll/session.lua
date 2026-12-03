@@ -81,6 +81,7 @@ return function(modules)
         mouse.cancelPianoKeys()
         mouse.cancelTimelineDrag()
         mouse.cancelSongScrub()
+        if timeline.cancelPositionBarClick then timeline.cancelPositionBarClick() end
         if dragRefreshPending then
             dragRefreshPending = false
             editor.afterEditProcessTime = nil

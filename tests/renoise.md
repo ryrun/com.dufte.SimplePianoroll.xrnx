@@ -99,6 +99,13 @@ sequencer tracks.
   vertical zoom, the zoom cursor and release outside the window. Confirm that a
   short left click still sets the edit cursor and that Ctrl/Shift loop gestures work.
   On a trackpad, check two-finger scrolling and the horizontal scroll modifier.
+- Click the rectangles above the horizontal scrollbar. Verify playback from an active
+  pattern, activation alone in a neighboring pattern, and edit-position movement
+  in a phrase. Try Ctrl-click and Ctrl+Shift-click, and release outside the pressed
+  rectangle. Zoom out across patterns of different lengths and check that the
+  play marker and both edit lines align with the grouped rectangles. On a Dev
+  build, verify that moving either marker without scrolling or zooming produces
+  no additional position bar renders.
 - Preview notes with mouse and computer keyboard. Check release, polyphony,
   and playback highlighting. With a MIDI device, preview a chord and advance
   the edit cursor to enter a step. Release all keys and check that sound and
