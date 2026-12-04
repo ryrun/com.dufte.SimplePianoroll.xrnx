@@ -17,15 +17,17 @@ install:
 	cp -R main.lua pianoroll "$$target"; \
 	mv "$$manifest" "$$target/manifest.xml"
 
-package:
+package package-dev:
 	@set -eu; \
+	build_info='$(if $(filter package-dev,$@),Dev,Stable)'; \
+	suffix='$(if $(filter package-dev,$@),_dev)'; \
 	version="$$(sed -n 's|.*<Version>\(.*\)</Version>.*|\1|p' manifest.xml)"; \
 	api_version="$$(sed -n 's|.*<ApiVersion>\(.*\)</ApiVersion>.*|\1|p' manifest.xml)"; \
-	package_name="com.duftetools.SimplePianoroll_v$${version}_api$${api_version}.xrnx"; \
+	package_name="com.duftetools.SimplePianoroll_v$${version}_api$${api_version}$$suffix.xrnx"; \
 	stage="$$(mktemp -d)"; \
 	trap 'rm -rf "$$stage"' EXIT; \
 	cp -R $(PACKAGE_FILES) "$$stage"; \
-	sed 's|<BuildInfo>Dev</BuildInfo>|<BuildInfo>Stable</BuildInfo>|' manifest.xml > "$$stage/manifest.xml"; \
+	sed "s|<BuildInfo>Dev</BuildInfo>|<BuildInfo>$$build_info</BuildInfo>|" manifest.xml > "$$stage/manifest.xml"; \
 	(cd "$$stage" && zip -rq "$$package_name" manifest.xml $(PACKAGE_FILES) -x '*/.DS_Store'); \
 	mv "$$stage/$$package_name" "$$package_name"; \
 	echo "Created $$package_name"
@@ -41,4 +43,4 @@ test:
 
 .DEFAULT_GOAL := install
 
-.PHONY: install package watch test
+.PHONY: install package package-dev watch test

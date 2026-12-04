@@ -21,6 +21,11 @@ return function(modules)
     local timelineModule = modules.timeline
     local noteLane = modules.noteLane
     local gridRaster
+    local profiler = modules.profiler
+    local function profileRender(layer, callback)
+        if profiler and host.isDevelopmentBuild then return profiler.wrap("canvas.render." .. layer, callback) end
+        return callback
+    end
 
     -- Canvas has no text API; use simple uppercase strokes for the three track labels.
     local labelGlyphs = {
@@ -69,39 +74,45 @@ return function(modules)
         context:stroke()
     end
 
-    function module.drawVerticalGrid(context, visibleLines, pixelsPerLine, height, primaryColor, secondaryColor, offset, phase, lpb)
+    function module.drawVerticalGrid(context, visibleLines, pixelsPerLine, height, primaryColor, secondaryColor,
+            offset, phase, lpb)
         offset = offset or geometry.stepOffset
         local skip = geometry.computeAlignedGridSkipX(nil, lpb)
+        local mode = preferences.gridVLines.value
+        local beatLines = mode == 2 or mode == 3
+        local beats = lpb or host.noteTarget().lpb
+        local color
         for line = 0, visibleLines do
-            context.stroke_color = (line + offset) % skip == 0 and primaryColor or secondaryColor
-            local x = geometry.lineToX(line, pixelsPerLine, phase)
-            context:begin_path()
-            context:move_to(x, 0)
-            context:line_to(x, height)
-            context:stroke()
+            local absoluteLine = line + offset
+            -- The beat pass paints these columns opaquely after the base grid.
+            if not beatLines or absoluteLine % beats ~= 0 then
+                local lineColor = absoluteLine % skip == 0 and primaryColor or secondaryColor
+                local x = math.floor(geometry.lineToX(line, pixelsPerLine, phase) + 0.5)
+                if lineColor ~= color then
+                    color = lineColor
+                    context.fill_color = color
+                end
+                context:fill_rect(x, 0, 1, height)
+            end
         end
-        context.stroke_color = primaryColor
     end
 
     function module.drawBarBeatGrid(context, visibleLines, pixelsPerLine, height, lpb, offset, phase)
         local mode = preferences.gridVLines.value
         if mode ~= 2 and mode ~= 3 then return end
         local group = mode == 2 and lpb * 4 or lpb
-        local function drawLines(interval, shade)
-            context.stroke_color = colors.shadeColor(colors.colorBaseGridColor,
-                preferences.outOfNoteScaleShadingAmount.value + shade)
-            for line = -offset % interval, visibleLines, interval do
-                local x = geometry.lineToX(line, pixelsPerLine, phase)
-                context:begin_path()
-                context:move_to(x, 0)
-                context:line_to(x, height)
-                context:stroke()
-            end
+        -- In bar mode the beat lines already cover the bar-line pixels.
+        local shade = mode == 2 and 0.25 or 0.5
+        context.fill_color = colors.shadeColor(colors.colorBaseGridColor,
+            preferences.outOfNoteScaleShadingAmount.value + shade)
+        for line = -offset % lpb, visibleLines, lpb do
+            local x = math.floor(geometry.lineToX(line, pixelsPerLine, phase) + 0.5)
+            context:fill_rect(x, 0, 1, height)
         end
-        drawLines(group, 0.5)
-        if mode == 2 then drawLines(lpb, 0.25) end
 
-        context.fill_color = {0, 0, 0, 100 * preferences.oddBarsShadingAmount.value}
+        local opacity = 100 * preferences.oddBarsShadingAmount.value
+        if opacity <= 0 then return end
+        context.fill_color = {0, 0, 0, opacity}
         local first = (-offset + group) % (2 * group) - 2 * group
         for line = first, visibleLines, 2 * group do
             local x = geometry.lineToX(line, pixelsPerLine, phase)
@@ -173,14 +184,51 @@ return function(modules)
         local lpb = target and target.lpb
         local folded = geometry.foldedRows()
         local pitchOffset = folded and geometry.noteOffset or songView and math.floor(geometry.noteOffset / 12)
-        local redraw = force or not gridRaster or not rawequal(gridRaster.canvas, canvas)
-            or gridRaster.width ~= width or gridRaster.scale ~= pixelsPerLine
-            or gridRaster.songView ~= songView or gridRaster.active ~= active or gridRaster.songOffset ~= songOffset
-            or gridRaster.total ~= total or gridRaster.lpb ~= lpb
-            or gridRaster.folded ~= folded or gridRaster.pitchOffset ~= pitchOffset
-            or viewport < gridRaster.pixel or viewport + width > gridRaster.lastPixel
+        local newCanvas = not gridRaster or not rawequal(gridRaster.canvas, canvas)
+        local scaleChanged = not newCanvas and (gridRaster.width ~= width or gridRaster.scale ~= pixelsPerLine)
+        local targetChanged = not newCanvas and (gridRaster.songView ~= songView or gridRaster.active ~= active
+            or gridRaster.songOffset ~= songOffset or gridRaster.total ~= total or gridRaster.lpb ~= lpb)
+        local pitchChanged = not newCanvas and (gridRaster.folded ~= folded or gridRaster.pitchOffset ~= pitchOffset)
+        local bufferMiss = not newCanvas and not scaleChanged
+            and (viewport < gridRaster.pixel or viewport + width > gridRaster.lastPixel)
+        local redraw = force or newCanvas or scaleChanged or targetChanged or pitchChanged or bufferMiss
+        local jumpDirection, jumpCount
+        if not newCanvas and not scaleChanged and not targetChanged then
+            jumpDirection, jumpCount = gridRaster.jumpDirection, gridRaster.jumpCount
+            local delta = viewport - gridRaster.viewport
+            if delta ~= 0 then
+                local distance = math.abs(delta)
+                if distance > gridRaster.normalReserve and distance <= width then
+                    local direction = delta > 0 and 1 or -1
+                    jumpCount = direction == jumpDirection and (jumpCount or 0) + 1 or 1
+                    jumpDirection = direction
+                else
+                    jumpDirection, jumpCount = nil, nil
+                end
+                if profiler and profiler.active then
+                    profiler.count("grid.scroll.steps")
+                    if distance > gridRaster.canvasWidth - width then
+                        profiler.count("grid.scroll.jump_over_total_reserve")
+                    end
+                    if distance >= width then profiler.count("grid.scroll.jump_at_least_viewport") end
+                end
+            end
+        end
         if redraw then
-            gridRaster = geometry.gridRasterWindow(width, pixelsPerLine, viewport)
+            if profiler and profiler.active then
+                -- Reasons can overlap, such as a target change that also invalidates the buffer.
+                if force then profiler.count("grid.rebuild.forced") end
+                if newCanvas then profiler.count("grid.rebuild.new_canvas") end
+                if scaleChanged then profiler.count("grid.rebuild.scale") end
+                if targetChanged then profiler.count("grid.rebuild.target") end
+                if pitchChanged then profiler.count("grid.rebuild.pitch") end
+                if bufferMiss then profiler.count("grid.rebuild.buffer_miss") end
+            end
+            local direction
+            if bufferMiss and not targetChanged then direction = viewport < gridRaster.pixel and -1 or 1 end
+            local forwardReserve = direction and direction == jumpDirection and jumpCount >= 2 and width or nil
+            gridRaster = geometry.gridRasterWindow(width, pixelsPerLine, viewport, direction, forwardReserve)
+            if forwardReserve and profiler and profiler.active then profiler.count("grid.rebuild.extended_reserve") end
             gridRaster.canvas, gridRaster.width, gridRaster.scale = canvas, width, pixelsPerLine
             gridRaster.songView, gridRaster.songOffset, gridRaster.active = songView, songOffset, active
             gridRaster.total, gridRaster.lpb = total, lpb
@@ -193,12 +241,18 @@ return function(modules)
             end
             if canvas.width ~= gridRaster.canvasWidth then canvas.width = gridRaster.canvasWidth end
         end
+        gridRaster.viewport = viewport
+        gridRaster.jumpDirection, gridRaster.jumpCount = jumpDirection, jumpCount
         local x = gridRaster.pixel - viewport
         local y = geometry.foldedRows() and 0 or ((geometry.noteOffset % 12) - 12) * geometry.gridStepSizeH
         if not canvas.origin or canvas.origin.x ~= x or canvas.origin.y ~= y then
             canvas.origin = {x = x, y = y}
+            if profiler and profiler.active then profiler.count("canvas.move.grid") end
         end
-        if redraw then canvas:update() end
+        if redraw then
+            if profiler and profiler.active then profiler.count("canvas.update.grid") end
+            canvas:update()
+        end
     end
 
     --scrollbar helpers
@@ -424,10 +478,10 @@ return function(modules)
                 width = gridStepSizeW * gridWidth,
                 height = gridStepSizeH,
                 mode = "transparent",
-                render = function(context)
+                render = profileRender("position_steps", function(context)
                     grid.recordCanvasRender("position")
                     timelineModule.renderPositionSteps(context)
-                end,
+                end),
             },
             module.vb:canvas {
                 id = "se",
@@ -436,7 +490,7 @@ return function(modules)
                 mode = "transparent",
                 visible = false,
                 origin = {x = 0, y = stepY - 1},
-                render = timelineModule.renderPositionEdit,
+                render = profileRender("position_edit", timelineModule.renderPositionEdit),
             },
             module.vb:canvas {
                 id = "sp",
@@ -445,11 +499,126 @@ return function(modules)
                 mode = "plain",
                 visible = false,
                 origin = {x = 0, y = stepY},
-                render = function(context)
+                render = profileRender("position_play", function(context)
                     context.fill_color = colors.colorStepOn
                     context:fill_rect(0, 0, context.size.width, context.size.height)
-                end,
+                end),
             },
+        }
+        gridRaster = nil
+        local function renderGridRaster(context)
+            local folded = geometry.foldedRows()
+            local gH = folded and gridHeight or gridHeight + 12
+            local activeRows = folded and geometry.visibleNoteRows() or gH
+            local canvasWidth = context.size.width
+            local h = gridStepSizeH
+            local raster = gridRaster
+            if not raster or not raster.lpb then
+                context.fill_color = colors.colorBaseGridColor
+                context:fill_rect(0, 0, context.size.width, context.size.height)
+                return
+            end
+            local w, rasterPhase = raster.scale, raster.phase
+            local gW = math.ceil(rasterPhase + canvasWidth / w)
+            local steps = raster.total - raster.songOffset - raster.offset
+            local mark = profiler and profiler.active and profiler.mark
+            local before = mark and profiler.now()
+
+            --fill color
+            context.fill_color = colors.colorBaseGridColor
+            context:fill_rect(0, 0, context.size.width, context.size.height)
+
+            --row coloring
+            context.fill_color = colors.shadeColor(colors.colorBaseGridColor, preferences.outOfNoteScaleShadingAmount.value)
+            for y = 0, gH - 1 do
+                local pitch = gH - y - 1
+                if folded then pitch = geometry.gridOffset2NoteValue(activeRows - y) end
+                if pitch and not scale.noteInScale(pitch % 12) then
+                    context:fill_rect(0, y * h, canvasWidth, h)
+                end
+            end
+
+            if mark then before = mark("canvas.grid.rows_fill", before) end
+            --base grid
+            local primaryLineColor = colors.shadeColor(colors.colorBaseGridColor,
+                preferences.outOfNoteScaleShadingAmount.value + 0.2)
+            context.fill_color = primaryLineColor
+            for y = 0, gH do
+                context:fill_rect(0, y * h, canvasWidth, 1)
+            end
+
+            local secondaryLineColor = colors.shadeColor(colors.colorBaseGridColor,
+                preferences.outOfNoteScaleShadingAmount.value + 0.1)
+            module.drawVerticalGrid(context, gW, w, h * gH, primaryLineColor, secondaryLineColor,
+                raster.offset, rasterPhase, raster.lpb)
+
+            if mark then before = mark("canvas.grid.base_lines", before) end
+            --simple 3d emboss effect
+            if preferences.gridEmbossEffectAmount.value > 0 then
+                context.fill_color = { 255, 255, 255, 30 * preferences.gridEmbossEffectAmount.value }
+                for x = 0, gW do
+                    local lineX = math.floor(geometry.lineToX(x, w, rasterPhase) + 0.5) + 1
+                    context:fill_rect(lineX, 0, 1, h * gH)
+                end
+                for y = 0, gH do
+                    context:fill_rect(0, (y + 1) * h + 1, canvasWidth, 1)
+                end
+            end
+
+            --octave lines
+            context.fill_color = colors.shadeColor(colors.colorBaseGridColor,
+                preferences.outOfNoteScaleShadingAmount.value + 0.5)
+            local octaveRoot = preferences.gridHLines.value == 2 and 0
+                or preferences.gridHLines.value == 3 and scale.currentScaleOffset and scale.currentScaleOffset - 1
+            for y = 0, gH - 1 do
+                local octaveLine
+                if folded then
+                    local pitch = geometry.gridOffset2NoteValue(activeRows - y)
+                    local below = geometry.gridOffset2NoteValue(activeRows - y - 1)
+                    octaveLine = octaveRoot and pitch and below
+                        and math.floor((pitch - octaveRoot) / 12) ~= math.floor((below - octaveRoot) / 12)
+                else
+                    octaveLine = scale.currentScaleOffset and (
+                        (preferences.gridHLines.value == 2 and (gH - y) % 12 == 1) or
+                        (preferences.gridHLines.value == 3 and (gH - y - scale.currentScaleOffset) % 12 == 0))
+                end
+                if octaveLine then
+                    context:fill_rect(0, (y + 1) * h, canvasWidth, 1)
+                end
+            end
+
+            if mark then before = mark("canvas.grid.emboss_octaves", before) end
+            module.drawBarBeatGrid(context, gW, w, h * gH, raster.lpb, raster.offset, rasterPhase)
+            if mark then before = mark("canvas.grid.beats_and_bars", before) end
+
+            if raster.songView then
+                drawSongPreview(context, raster, h, geometry.visibleNoteRows())
+                if mark then before = mark("canvas.grid.song_preview", before) end
+            end
+            --Darken sections in the grid that cannot be used
+            context.fill_color = { 0, 0, 0, 125 }
+            local activeEnd = math.max(0, geometry.lineToX(steps, w, rasterPhase))
+            if activeEnd < canvasWidth then
+                context:fill_rect(activeEnd, 0, canvasWidth - activeEnd, activeRows * h)
+            end
+            if activeRows < gH then
+                context:fill_rect(0, activeRows * h, context.size.width, (gH - activeRows) * h)
+            end
+            if raster.songView then
+                drawPatternBoundaries(context, raster, activeRows * h)
+            end
+            if mark then mark("canvas.grid.bounds", before) end
+        end
+
+        local gridBackground = module.vb:canvas {
+            id = "canvas",
+            width = gridStepSizeW * gridWidth,
+            height = gridStepSizeH * (gridHeight + 12),
+            mode = "plain",
+            render = profileRender("grid", function(context)
+                grid.recordCanvasRender("background")
+                renderGridRaster(context)
+            end),
         }
         local pianorollColumns = module.vb:stack {
             width = gridStepSizeW * gridWidth,
@@ -465,134 +634,17 @@ return function(modules)
                 autosize = false,
                 width = gridStepSizeW * gridWidth,
                 height = gridStepSizeH * gridHeight,
-                module.vb:canvas {
-                    id = "canvas",
-                    width = gridStepSizeW * gridWidth,
-                    height = gridStepSizeH * (gridHeight + 12),
-                    mode = "plain", -- we do fill the entire canvas
-                    render = function(context)
-                        grid.recordCanvasRender("background")
-                        local folded = geometry.foldedRows()
-                        local gH = folded and gridHeight or gridHeight + 12
-                        local activeRows = folded and geometry.visibleNoteRows() or gH
-                        local canvasWidth = context.size.width
-                        local h = gridStepSizeH
-                        local raster = gridRaster
-                        if not raster or not raster.lpb then
-                            context.fill_color = colors.colorBaseGridColor
-                            context:fill_rect(0, 0, context.size.width, context.size.height)
-                            return
-                        end
-                        local w, rasterPhase = raster.scale, raster.phase
-                        local gW = math.ceil(rasterPhase + canvasWidth / w)
-                        local steps = raster.total - raster.songOffset - raster.offset
-
-                        --fill color
-                        context.fill_color = colors.colorBaseGridColor
-                        context:fill_rect(0, 0, context.size.width, context.size.height)
-
-                        --row coloring
-                        context.fill_color = colors.shadeColor(colors.colorBaseGridColor, preferences.outOfNoteScaleShadingAmount.value)
-                        for y = 0, gH - 1 do
-                            local pitch = gH - y - 1
-                            if folded then pitch = geometry.gridOffset2NoteValue(activeRows - y) end
-                            if pitch and not scale.noteInScale(pitch % 12) then
-                                context:begin_path()
-                                context:move_to(0, y * h)
-                                context:line_to(canvasWidth, y * h)
-                                context:line_to(canvasWidth, (y + 1) * h)
-                                context:line_to(0, (y + 1) * h)
-                                context:fill()
-                            end
-                        end
-
-                        --base grid
-                        local primaryLineColor = colors.shadeColor(colors.colorBaseGridColor,
-                            preferences.outOfNoteScaleShadingAmount.value + 0.2)
-                        context.stroke_color = primaryLineColor
-                        for y = 0, gH do
-                            context:begin_path()
-                            context:move_to(0, y * h)
-                            context:line_to(canvasWidth, y * h)
-                            context:stroke()
-                        end
-
-                        local secondaryLineColor = colors.shadeColor(colors.colorBaseGridColor,
-                            preferences.outOfNoteScaleShadingAmount.value + 0.1)
-                        module.drawVerticalGrid(context, gW, w, h * gH, primaryLineColor, secondaryLineColor,
-                            raster.offset, rasterPhase, raster.lpb)
-
-                        --simple 3d emboss effect
-                        if preferences.gridEmbossEffectAmount.value > 0 then
-                            context.stroke_color = { 255, 255, 255, 30 * preferences.gridEmbossEffectAmount.value }
-                            for x = 0, gW do
-                                context:begin_path()
-                                context:move_to(geometry.lineToX(x, w, rasterPhase) + 1, 0)
-                                context:line_to(geometry.lineToX(x, w, rasterPhase) + 1, h * gH)
-                                context:stroke()
-                            end
-                            for y = 0, gH do
-                                context:begin_path()
-                                context:move_to(0, ((y + 1) * h) + 1)
-                                context:line_to(canvasWidth, ((y + 1) * h) + 1)
-                                context:stroke()
-                            end
-                        end
-
-                        --octave lines
-                        context.stroke_color = colors.shadeColor(colors.colorBaseGridColor,
-                            preferences.outOfNoteScaleShadingAmount.value + 0.5)
-                        local octaveRoot = preferences.gridHLines.value == 2 and 0
-                            or preferences.gridHLines.value == 3 and scale.currentScaleOffset and scale.currentScaleOffset - 1
-                        for y = 0, gH - 1 do
-                            local octaveLine
-                            if folded then
-                                local pitch = geometry.gridOffset2NoteValue(activeRows - y)
-                                local below = geometry.gridOffset2NoteValue(activeRows - y - 1)
-                                octaveLine = octaveRoot and pitch and below
-                                    and math.floor((pitch - octaveRoot) / 12) ~= math.floor((below - octaveRoot) / 12)
-                            else
-                                octaveLine = scale.currentScaleOffset and (
-                                    (preferences.gridHLines.value == 2 and (gH - y) % 12 == 1) or
-                                    (preferences.gridHLines.value == 3 and (gH - y - scale.currentScaleOffset) % 12 == 0))
-                            end
-                            if octaveLine then
-                                context:begin_path()
-                                context:move_to(0, (y + 1) * h)
-                                context:line_to(canvasWidth, (y + 1) * h)
-                                context:stroke()
-                            end
-                        end
-
-                        module.drawBarBeatGrid(context, gW, w, h * gH, raster.lpb, raster.offset, rasterPhase)
-
-                        if raster.songView then
-                            drawSongPreview(context, raster, h, geometry.visibleNoteRows())
-                        end
-                        --Darken sections in the grid that cannot be used
-                        context.fill_color = { 0, 0, 0, 125 }
-                        local activeEnd = math.max(0, geometry.lineToX(steps, w, rasterPhase))
-                        if activeEnd < canvasWidth then
-                            context:fill_rect(activeEnd, 0, canvasWidth - activeEnd, activeRows * h)
-                        end
-                        if activeRows < gH then
-                            context:fill_rect(0, activeRows * h, context.size.width, (gH - activeRows) * h)
-                        end
-                        if raster.songView then
-                            drawPatternBoundaries(context, raster, activeRows * h)
-                        end
-                    end
-                },
+                gridBackground,
                 module.vb:canvas {
                     id = "canvas_ghosttrack",
                     width = gridStepSizeW * gridWidth,
                     height = gridStepSizeH,
                     mode = "transparent",
                     visible = false,
-                    render = function(context)
+                    render = profileRender("ghost", function(context)
                         grid.recordCanvasRender("ghost")
                         grid.renderGhostLayer(context)
-                    end
+                    end)
                 },
             },
             module.vb:canvas {
@@ -601,7 +653,7 @@ return function(modules)
                 height = gridStepSizeH * gridHeight,
                 mode = "transparent", -- we do fill the entire canvas
                 visible = false,
-                render = function(context)
+                render = profileRender("selection", function(context)
                     grid.recordCanvasRender("selection")
                     context.stroke_color = colors.colorStepOn
                     local preview = mouse.xypadpos.previewmode or mouse.songScrubActive()
@@ -626,14 +678,14 @@ return function(modules)
                         context:line_to(left, ry)
                     end
                     context:stroke()
-                end
+                end)
             },
             module.vb:canvas {
                 id = "locked_track_label",
                 width = gridStepSizeW * gridWidth,
                 height = gridStepSizeH * gridHeight,
                 mode = "transparent",
-                render = drawTrackLabel,
+                render = profileRender("locked_track", drawTrackLabel),
                 visible = false,
             },
         }
@@ -722,10 +774,10 @@ return function(modules)
                 width = gridStepSizeW * gridWidth,
                 height = timelineHeight,
                 mode = "transparent",
-                render = function(context)
+                render = profileRender("ruler", function(context)
                     grid.recordCanvasRender("ruler")
                     timelineModule.renderTimelineBackground(context)
-                end,
+                end),
             },
             module.vb:canvas {
                 id = "blockloop",
@@ -734,10 +786,10 @@ return function(modules)
                 mode = "plain",
                 visible = false,
                 origin = {x = 0, y = timelineHeight - 2},
-                render = function(context)
+                render = profileRender("loop", function(context)
                     context.fill_color = colors.colorLoopSelection
                     context:fill_rect(0, 0, context.size.width, context.size.height)
-                end,
+                end),
             },
         }
 

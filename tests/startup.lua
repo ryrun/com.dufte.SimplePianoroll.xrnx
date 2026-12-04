@@ -47,7 +47,8 @@ local function checkStartup(enableExtras, buildInfo, autoReload)
     local count = 0
     for _ in pairs(menus) do count = count + 1 end
     for _ in pairs(keys) do count = count + 1 end
-    assert(count == (enableExtras and 29 or 24))
+    assert(count == (enableExtras and 29 or 24) + (autoReload and 1 or 0))
+    assert((menus["Main Menu:Tools:Simple Pianoroll:Toggle Performance Recording"] ~= nil) == (autoReload == true))
 end
 
 checkStartup(false, "Dev", true)

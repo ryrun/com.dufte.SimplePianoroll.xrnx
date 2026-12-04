@@ -119,3 +119,42 @@ sequencer tracks.
   new Ghost Track can be selected.
 - To check the development watcher, run `make watch` and save a nested Lua
   file. Verify the corresponding file in the Renoise tool folder was updated.
+
+## Rendering performance on Windows and macOS
+
+Use `make package-dev` and install the same `_dev.xrnx` on both machines.
+Use the same Renoise version, song, and Piano Roll settings. Record the Git
+commit, OS version, display scaling, and grid size with the reports. Start
+with playback stopped. Keep the Scripting Terminal closed during each run.
+
+Choose **Tools → Simple Pianoroll → Toggle Performance Recording** to begin.
+Use the same command immediately after the gesture to end the run and print
+the report in the Scripting Terminal. Take one warm-up run and three measured
+runs of each scenario. Start each run at the same position and zoom.
+
+| Scenario | Gesture |
+| --- | --- |
+| Single Pattern, small horizontal movement | Drag the timeline horizontally back and forth over about four tracker lines, staying inside the raster buffer. |
+| Single Pattern, longer horizontal movement | Drag horizontally across several dozen lines, crossing the buffer boundaries. |
+| Vertical scroll | Scroll the same pitch range up and down with horizontal position and zoom fixed. |
+| Zoom | Drag the timeline vertically through the same range of zoom levels and back. |
+| Song Sequence | Scroll through the same boundaries between patterns of different lengths. |
+| Note drag | Drag the same multi-note selection by the same distance, then undo outside the recording. |
+
+Start with Ghost Track and Note Lane off. Repeat the slowest scenario with
+each feature enabled on its own. If the Windows machine normally uses display
+scaling above 100%, capture that separately. Keep the operation count similar
+and use the logged input-call counts to spot runs that differ substantially.
+
+- Compare Canvas moves, explicit update requests, and render callbacks
+  separately. A Canvas may also render after a size, theme, or display scaling
+  change. Repeated moves inside the buffer should produce no additional
+  background Canvas callbacks once the buffer is populated.
+- Use totals to find expensive sections and p95 or max to find spikes.
+  Parent timings include child timings. The report keeps all counts, totals,
+  and maxima, and uses the latest 2048 samples per section for median and p95.
+- The Lua durations use `os.clock()`, whose semantics can differ across
+  platforms. Compare like-for-like runs on each machine first. If the Lua
+  work and Canvas callback counts look similar but the UI still behaves
+  differently, capture the same gesture with the host's UI profiler
+  to measure native drawing and presentation.

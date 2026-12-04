@@ -11,6 +11,7 @@ return function(modules)
     local controls = modules.controls
     local dialog = modules.dialog
     local module = modules.grid
+    local profiler = modules.profiler
     local timeline = modules.timeline
     local noteLane = modules.noteLane
     local ghostLayer = require("pianoroll.ui.ghost_layer")(modules)
@@ -209,7 +210,7 @@ return function(modules)
     end
 
     function module.recordCanvasRender(layer)
-        if not host.isDevelopmentBuild then return end
+        if not host.isDevelopmentBuild or (profiler and profiler.active) then return end
         local counters = dragMeasurement and dragMeasurement.canvas
         if not counters then
             canvasMeasurement = canvasMeasurement or newCanvasMeasurement()
@@ -220,6 +221,7 @@ return function(modules)
     end
 
     function module.flushCanvasMeasurement(now)
+        if profiler and profiler.active then return end
         if canvasMeasurement and now - canvasMeasurement.lastRender >= 0.25 then
             print("Simple Pianoroll canvas: " .. formatCanvasMeasurement(canvasMeasurement))
             canvasMeasurement = nil
@@ -227,7 +229,7 @@ return function(modules)
     end
 
     function module.startDragMeasurement()
-        if host.isDevelopmentBuild and not dragMeasurement then
+        if host.isDevelopmentBuild and not dragMeasurement and not (profiler and profiler.active) then
             dragMeasurement = {quick = 0, full = 0, buttons = 0, retriggers = 0, canvas = newCanvasMeasurement()}
         end
     end
@@ -239,7 +241,7 @@ return function(modules)
     function module.finishDragMeasurement()
         local result = dragMeasurement
         dragMeasurement = nil
-        if result then
+        if result and not (profiler and profiler.active) then
             print(string.format(
                 "Simple Pianoroll drag: %d quick redraws, %d full refreshes, %d new note buttons, %d new retrigger segments, %s",
                 result.quick, result.full, result.buttons, result.retriggers, formatCanvasMeasurement(result.canvas)
@@ -252,6 +254,9 @@ return function(modules)
         local id = "note_" .. nextViewId
         properties.id = id
         local button = dialog.vb:button(properties)
+        if profiler and profiler.active then
+            profiler.count(isRetrigger and "buttons.retrigger.created" or "buttons.note.created")
+        end
         if dragMeasurement then
             local counter = isRetrigger and "retriggers" or "buttons"
             dragMeasurement[counter] = dragMeasurement[counter] + 1
@@ -548,6 +553,7 @@ return function(modules)
                             views.button = btn
                         end
                         -- Renoise can resize a native button when it lays out a new label.
+                        if profiler and profiler.active then profiler.count("buttons.note.layout") end
                         btn.origin = origin
                         btn.size = size
 
@@ -567,6 +573,7 @@ return function(modules)
                                 local segmentOrigin = {x = x, y = origin.y}
                                 local retrigger = views.retriggers[index]
                                 if retrigger then
+                                    if profiler and profiler.active then profiler.count("buttons.retrigger.layout") end
                                     retrigger.origin = segmentOrigin
                                     retrigger.width = width
                                     if not retrigger.visible then retrigger.visible = true end
@@ -782,6 +789,7 @@ return function(modules)
             module.lockedTrackText = "GROUP TRACK"
         end
         label.visible = true
+        if profiler and profiler.active then profiler.count("canvas.update.locked_track") end
         label:update()
         scale.usedNoteIndices = {}
         scale.setScaleHighlighting(true)
@@ -929,6 +937,7 @@ return function(modules)
 
         --for automatic mode or empty patterns, set scale highlighting again, if needed
         if foldMode ~= "scale" and scale.setScaleHighlighting(true) then
+            if profiler and profiler.active then profiler.count("grid.invalidate.scale_highlight") end
             session.refreshStates.updateGridCanvas = true
             session.refreshStates.refreshPianoRollNeeded = true
         else

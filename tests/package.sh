@@ -38,4 +38,8 @@ for file in main.lua thumbnail.png cover.png LICENSE; do
 done
 grep -q '<BuildInfo>Stable</BuildInfo>' unpacked/manifest.xml
 test ! -e unpacked/tests
+make package-dev
+unzip -p "${archive%.xrnx}_dev.xrnx" manifest.xml > dev-manifest.xml
+cmp manifest.before dev-manifest.xml
+cmp manifest.xml manifest.before
 echo "Installation and XRNX packaging passed."

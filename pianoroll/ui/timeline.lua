@@ -11,6 +11,7 @@ return function(modules)
     local dialog = modules.dialog
     local grid = modules.grid
     local module = modules.timeline
+    local profiler = modules.profiler
 
     --table with all current playing notes on step
     module.notesOnStep = {}
@@ -123,7 +124,10 @@ return function(modules)
         paintedSteps, paintedCanvas, paintedColor = rectangles, canvas, color
         paintedWidth, paintedHeight = width, height
         canvas.visible = true
-        if redraw then canvas:update() end
+        if redraw then
+            if profiler and profiler.active then profiler.count("canvas.update.position_steps") end
+            canvas:update()
+        end
     end
 
     function module.renderPositionSteps(context)
@@ -141,19 +145,25 @@ return function(modules)
         context:fill_rect(0, context.size.height - 1, context.size.width, 1)
     end
 
-    local function setPositionMarker(view, left, right, redraw)
+    local function setPositionMarker(view, layer, left, right, redraw)
         local visible = left ~= nil and right > left
         if not visible then
             if view.visible then view.visible = false end
             return
         end
-        if view.origin.x ~= left then view.origin = {x = left, y = view.origin.y} end
+        if view.origin.x ~= left then
+            view.origin = {x = left, y = view.origin.y}
+            if profiler and profiler.active then profiler.count("canvas.move." .. layer) end
+        end
         local width = right - left
         if view.width ~= width then
             view.width = width
             redraw = true
         end
-        if (redraw or not view.visible) and view.update then view:update() end
+        if (redraw or not view.visible) and view.update then
+            if profiler and profiler.active then profiler.count("canvas.update." .. layer) end
+            view:update()
+        end
         if not view.visible then view.visible = true end
     end
 
@@ -163,7 +173,7 @@ return function(modules)
         left, right = stepBounds(left, right)
         local changed = playColor ~= colors.colorStepOn
         playColor = colors.colorStepOn
-        setPositionMarker(dialog.vbw.sp, left, right, changed)
+        setPositionMarker(dialog.vbw.sp, "position_play", left, right, changed)
     end
 
     function module.handlePositionBarMouse(event)
@@ -259,7 +269,7 @@ return function(modules)
             module.lastEditPos = geometry.computeAlignedGridSkipX(step + layout.start % layout.skip)
         end
         left, right = stepBounds(left, right)
-        setPositionMarker(dialog.vbw.se, left, right, changed)
+        setPositionMarker(dialog.vbw.se, "position_edit", left, right, changed)
     end
 
     local labelRuler
@@ -378,6 +388,7 @@ return function(modules)
         for index = used + 1, #labelCells do labelCells[index].view.visible = false end
         if backgroundChanged or used ~= visibleLabelCount then
             visibleLabelCount = used
+            if profiler and profiler.active then profiler.count("canvas.update.ruler") end
             dialog.vbw.timeline_background:update()
         end
     end
@@ -414,12 +425,18 @@ return function(modules)
             strip.visible = false
             return
         end
-        if strip.origin.x ~= left then strip.origin = {x = left, y = strip.origin.y} end
+        if strip.origin.x ~= left then
+            strip.origin = {x = left, y = strip.origin.y}
+            if profiler and profiler.active then profiler.count("canvas.move.loop") end
+        end
         local width = right - left
         local redraw = not strip.visible or strip.width ~= width or loopColor ~= colors.colorLoopSelection
         if strip.width ~= width then strip.width = width end
         loopColor = colors.colorLoopSelection
-        if redraw then strip:update() end
+        if redraw then
+            if profiler and profiler.active then profiler.count("canvas.update.loop") end
+            strip:update()
+        end
         if not strip.visible then strip.visible = true end
     end
 
@@ -518,7 +535,7 @@ return function(modules)
             showPlayPosition(positionLayout(), step)
 
         else
-            setPositionMarker(dialog.vbw.sp)
+            setPositionMarker(dialog.vbw.sp, "position_play")
             if #module.notesOnStep > 0 then
                 module.notesOnStep = {}
                 session.refreshStates.refreshChordDetection = true

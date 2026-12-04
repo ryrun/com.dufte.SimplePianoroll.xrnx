@@ -18,6 +18,7 @@ local initializers = {
     { "mouse", require("pianoroll.mouse") },
     { "pattern", require("pianoroll.pattern") },
     { "preview", require("pianoroll.preview") },
+    { "profiler", require("pianoroll.profiler") },
     { "scale", require("pianoroll.scale") },
     { "selection", require("pianoroll.selection") },
     { "sequencing", require("pianoroll.sequencing") },
@@ -48,3 +49,4 @@ _AUTO_RELOAD_DEBUG = modules.host.isDevelopmentBuild or nil
 
 modules.commands.registerCommands()
 modules.extraTools.registerExtraTools()
+if modules.host.isDevelopmentBuild then modules.profiler.register() end

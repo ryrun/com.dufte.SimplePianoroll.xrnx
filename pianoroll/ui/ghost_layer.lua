@@ -5,6 +5,7 @@ return function(modules)
     local preferences = modules.settings.preferences
     local session = modules.session
     local module = {}
+    local profiler = modules.profiler
     local binding, rendered
 
     local function clearBinding()
@@ -165,11 +166,15 @@ return function(modules)
         if rendered.top then
             local y = (visibleTop - rendered.top) * geometry.gridStepSizeH
             local x = rendered.pixel - viewport
-            if not canvas.origin or canvas.origin.y ~= y or canvas.origin.x ~= x then canvas.origin = {x = x, y = y} end
+            if not canvas.origin or canvas.origin.y ~= y or canvas.origin.x ~= x then
+                canvas.origin = {x = x, y = y}
+                if profiler and profiler.active then profiler.count("canvas.move.ghost") end
+            end
             if redraw then
                 local height = (rendered.top - rendered.bottom + 1) * geometry.gridStepSizeH
                 if canvas.width ~= rendered.canvasWidth then canvas.width = rendered.canvasWidth end
                 if canvas.height ~= height then canvas.height = height end
+                if profiler and profiler.active then profiler.count("canvas.update.ghost") end
                 canvas:update()
             end
         end

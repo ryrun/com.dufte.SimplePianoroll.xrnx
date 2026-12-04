@@ -11,6 +11,7 @@ return function(modules)
 
     local function requestRefresh()
         local states = modules.session.refreshStates
+        if modules.profiler and modules.profiler.active then modules.profiler.count("grid.invalidate.song_view") end
         states.refreshPianoRollNeeded = true
         states.updateGridCanvas = true
         states.refreshTimeline = true

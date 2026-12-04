@@ -148,14 +148,18 @@ return function(modules)
         return math.floor((module.stepOffset + module.horizontalPhase) * pixelsPerLine + 0.5)
     end
 
-    function module.gridRasterWindow(width, pixelsPerLine, viewport)
+    function module.gridRasterWindow(width, pixelsPerLine, viewport, direction, forwardReserve)
         local buffer = math.ceil(width / (4 * pixelsPerLine))
-        local offset = math.floor(viewport / pixelsPerLine) - buffer
+        local normalLines = 2 * buffer + 2
+        local reserveLines = math.max(normalLines, forwardReserve and math.ceil(forwardReserve / pixelsPerLine) + 2 or 0)
+        local left = direction == 1 and 1 or direction == -1 and reserveLines - 1 or buffer
+        local offset = math.floor(viewport / pixelsPerLine) - left
         local pixel = math.floor(offset * pixelsPerLine + 0.5)
-        local canvasWidth = width + math.ceil((2 * buffer + 2) * pixelsPerLine)
+        local canvasWidth = width + math.ceil(reserveLines * pixelsPerLine)
         return {
             offset = offset, phase = pixel / pixelsPerLine - offset,
             pixel = pixel, lastPixel = pixel + canvasWidth, canvasWidth = canvasWidth,
+            normalReserve = math.ceil(normalLines * pixelsPerLine),
         }
     end
 

@@ -121,7 +121,10 @@ return function(modules)
         module.refreshStates.refreshControls = true
         module.refreshStates.refreshPianoRollNeeded = true
         module.refreshStates.refreshChordDetection = true
-        if geometry.songView and geometry.songView.enabled() then module.refreshStates.updateGridCanvas = true end
+        if geometry.songView and geometry.songView.enabled() then
+            if modules.profiler and modules.profiler.active then modules.profiler.count("grid.invalidate.columns") end
+            module.refreshStates.updateGridCanvas = true
+        end
     end
 
     local function observeColumnRefresh(observable)
@@ -397,6 +400,7 @@ return function(modules)
                 geometry.setHorizontalStart(0, host.song.selected_pattern.number_of_lines)
                 dialog.stepSlider.value = 0
             end
+            if modules.profiler and modules.profiler.active then modules.profiler.count("grid.invalidate.pattern") end
             module.refreshStates.updateGridCanvas = true
             module.refreshStates.refreshPianoRollNeeded = true
             module.refreshStates.refreshTimeline = true
@@ -407,6 +411,7 @@ return function(modules)
                 mouse.cancelNoteInteraction()
                 obsPianoRefresh()
                 editor.pasteCursor = {}
+                if modules.profiler and modules.profiler.active then modules.profiler.count("grid.invalidate.sequence") end
                 module.refreshStates.updateGridCanvas = true
                 module.refreshStates.refreshTimeline = true
             end)
@@ -679,6 +684,8 @@ return function(modules)
             end
         end
     end
+
+    if modules.profiler then appIdleEvent = modules.profiler.wrap("lua.session.idle", appIdleEvent) end
 
     --edit in pianoroll main function
     local function initializeSession()

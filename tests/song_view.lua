@@ -565,6 +565,9 @@ views.position_steps = {update = function() repaints = repaints + 1 end}
 local stepY, stepHeight = timeline.positionStepGeometry(geometry.gridStepSizeH)
 assert(stepY == 2 and stepHeight == 6)
 views.se = {origin = {x = 0, y = stepY - 1}, height = stepHeight + 2}
+local canvasMetatable = {__eq = function() error("Canvas views do not support equality comparisons") end}
+setmetatable(views.se, canvasMetatable)
+setmetatable(views.sp, canvasMetatable)
 modules.colors.colorStepOff, modules.colors.colorStepOn = {}, {}
 modules.colors.shadeColor = function() return {1, 2, 3} end
 song.sequencer.pattern_sequence = {2, 1, 3}

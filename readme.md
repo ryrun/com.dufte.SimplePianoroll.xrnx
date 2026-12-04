@@ -502,6 +502,57 @@ Can also be used to enable anti aliasing in all samples.
   measurement so tools can center labels such as `MASTER TRACK`,
   `SEND TRACK`, and `PHRASE SCRIPT` without drawing their own glyphs.
 
+### Canvas redraw and compositing performance
+
+Simple Pianoroll scrolls an opaque, buffered Canvas by moving its origin.
+It redraws the buffer when the viewport leaves it or the content changes.
+The expensive case is rebuilding an approximately 1568 × 810 view-pixel
+background for a 1024 × 630 viewport, including 1 px grid lines, beat lines
+and shaded bars. These measurements came from **Song Sequence** with the
+Note Lane and Ghost Track hidden. Values are from `os.clock()` inside the
+Lua callback unless stated otherwise.
+
+| Observation | Measurement |
+| --- | --- |
+| Same grid size and 64 visible tracker lines | Windows, Renoise 3.5.3: roughly 34 ms median and 35–45 ms p95 per grid callback. macOS, Renoise 3.5.4: 13 ms median and 16.25 ms p95. Different machines and Renoise versions make this an observation, not an OS-only benchmark. |
+| Work inside the callback | Base lines and beat/bar drawing accounted for roughly 25 ms on Windows and 9 ms on macOS, using the sum of the section medians. Pattern reading and note-button layout were measured separately and took much less time. |
+| Rectangle vs. stroke | Narrow, pixel-aligned `fill_rect()` calls performed better than individual path strokes in the Windows trials. Batching strokes was slower in the recorded runs. Batching rectangle fills gave a lower median in one run but worsened p95. |
+| Hard-stop gradients | On Windows, replacing the vertical line passes with gradients raised the median grid callback from 34 ms to 215.75 ms in the same Dev build. |
+| File-backed bitmap prototype | On Windows, building, writing, and assigning an opaque BMP took 26 ms median, of which assigning the bitmap took 14.5 ms. The maintainer's macOS test found the bitmap slower than Canvas. We kept Canvas. The bitmap timing did not include any asynchronous texture upload. |
+
+**Requested improvements**
+
+- **Speed up many small opaque primitives on Canvas.** Please profile
+  1 px aligned `fill_rect()` operations and short horizontal or vertical
+  strokes on an opaque background at the same canvas size and UI scale on
+  both platforms. Add a native bulk operation such as `fill_rects(rects)`
+  so Lua tools can submit multiple rectangles of the current fill color in
+  one call. A fast path for opaque, pixel-aligned rectangles could write
+  directly to the Canvas pixel buffer while preserving clipping and draw
+  order. Grid-like tools could submit one batch per color pass.
+- **Measure cached transparent Canvas composition separately.** A Windows
+  user reported that a large visible transparent Canvas can affect UI
+  performance even without another render callback. Our measurements above
+  isolate an opaque background and do not verify that report. A useful
+  separate test moves an already rendered view with a large transparent
+  overlay hidden and then visible, checking callback counts and native frame
+  times independently.
+- **Expose a developer timing breakdown for Canvas.** Separate Lua callback
+  and drawing-command costs from rasterization, texture upload, and native
+  presentation. A buffer-based image API would also let tools test pixel
+  uploads without first writing and decoding a temporary image file.
+
+**Reproduce without Simple Pianoroll.** Run the [standalone Canvas PoC](tests/canvas_perf_poc.lua)
+from Renoise's Scripting Terminal with
+`dofile("/absolute/path/to/tests/canvas_perf_poc.lua")`. Choose a drawing
+method and click **Measure 30 renders**. The report gives the count, median,
+p95, and maximum. Use the same Renoise version, UI scaling and display
+settings where possible. For the composition test, drag the slider with
+**Transparent overlay** off and on. **Print render counts** checks whether
+the Canvas callbacks ran again. Use a native profiler or frame capture to
+compare presentation. Neither callback counts nor `os.clock()` measure frame
+presentation, and `os.clock()` semantics can differ across platforms.
+
 ## Developer guide
 
 Renoise loads `main.lua` from the tool bundle. It initializes one set of modules

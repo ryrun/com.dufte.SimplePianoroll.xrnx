@@ -5,6 +5,7 @@ return function(modules)
     local host = modules.host
     local input = modules.input
     local module = modules.mouse
+    local profiler = modules.profiler
     local pattern = modules.pattern
     local preferences = modules.settings.preferences
     local defaultPreferences = modules.settings.defaultPreferences
@@ -844,7 +845,11 @@ return function(modules)
         end
         local canvas = dialog.vbw.canvas_selection
         state.x, state.y = x, y
-        if not canvas.visible then canvas.origin = {x = 0, y = 0} end
+        if not canvas.visible and (not canvas.origin or canvas.origin.x ~= 0 or canvas.origin.y ~= 0) then
+            canvas.origin = {x = 0, y = 0}
+            if profiler and profiler.active then profiler.count("canvas.move.selection") end
+        end
+        if profiler and profiler.active then profiler.count("canvas.update.selection") end
         canvas:update()
         canvas.visible = true
         selection.selectRectangle(x, y, state.nx, state.ny, addToSelection)
@@ -1154,8 +1159,12 @@ return function(modules)
             end
         end
         local canvas = dialog.vbw.canvas_selection
-        canvas.origin = {x = position.x, y = 0}
+        if not canvas.origin or canvas.origin.x ~= position.x or canvas.origin.y ~= 0 then
+            canvas.origin = {x = position.x, y = 0}
+            if profiler and profiler.active then profiler.count("canvas.move.selection") end
+        end
         if not canvas.visible then
+            if profiler and profiler.active then profiler.count("canvas.update.selection") end
             canvas:update()
             canvas.visible = true
         end
@@ -1479,10 +1488,16 @@ return function(modules)
                     end
                     --draw cursor
                     if not dialog.vbw["canvas_selection"].visible then
+                        if profiler and profiler.active then profiler.count("canvas.update.selection") end
                         dialog.vbw["canvas_selection"]:update()
                         dialog.vbw["canvas_selection"].visible = true
                     end
-                    dialog.vbw["canvas_selection"].origin = { x = event.position.x, y = 0 }
+                    local selectionCanvas = dialog.vbw.canvas_selection
+                    if not selectionCanvas.origin or selectionCanvas.origin.x ~= event.position.x
+                        or selectionCanvas.origin.y ~= 0 then
+                        selectionCanvas.origin = {x = event.position.x, y = 0}
+                        if profiler and profiler.active then profiler.count("canvas.move.selection") end
+                    end
                     module.xypadpos.dragging = true
                     module.xypadpos.mouseCursor = "play"
                 elseif module.xypadpos.notemode then

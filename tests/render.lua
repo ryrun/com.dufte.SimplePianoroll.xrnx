@@ -292,11 +292,13 @@ local function testRedraw()
     grid.clearNoteButtons()
     local recorded
     local canvas = {
-        begin_path = function() end,
-        move_to = function(_, x) recorded.x = x end,
-        line_to = function() end,
-        stroke = function(view) recorded.lines[recorded.x] = view.stroke_color end,
+        fill_rect = function(view, x, y, width, height)
+            assert(y == 0 and width == 1 and height == 100)
+            assert(not recorded.lines[x])
+            recorded.lines[x] = view.fill_color
+        end,
     }
+    prefs.gridVLines = {value = 1}
     geometry.stepOffset = 0
     local primary, secondary = {}, {}
     for _, visibleLines in ipairs({80, 81, 256}) do
@@ -304,12 +306,24 @@ local function testRedraw()
         local pixelsPerLine = views.canvas.width / visibleLines
         recorded = {lines = {}}
         modules.dialog.drawVerticalGrid(canvas, visibleLines, pixelsPerLine, 100, primary, secondary)
-        assert(recorded.lines[pixelsPerLine] == (visibleLines == 80 and primary or secondary))
-        assert(recorded.lines[0] == primary and recorded.lines[visibleLines * pixelsPerLine])
-        for line = 0, visibleLines do assert(recorded.lines[line * pixelsPerLine]) end
+        assert(recorded.lines[math.floor(pixelsPerLine + 0.5)] == (visibleLines == 80 and primary or secondary))
+        assert(recorded.lines[0] == primary)
+        for line = 0, visibleLines do assert(recorded.lines[math.floor(line * pixelsPerLine + 0.5)]) end
     end
 
-    -- Both partially visible tracker lines are drawn at their exact clipped positions.
+    -- Base and beat passes paint each vertical line once.
+    prefs.gridVLines.value = 2
+    prefs.oddBarsShadingAmount = {value = 0}
+    prefs.outOfNoteScaleShadingAmount = {value = 0}
+    modules.colors.shadeColor = function() return primary end
+    recorded = {lines = {}}
+    modules.dialog.drawVerticalGrid(canvas, 16, 8, 100, primary, secondary, 0, 0, 4)
+    assert(recorded.lines[0] == nil and recorded.lines[8] ~= nil)
+    modules.dialog.drawBarBeatGrid(canvas, 16, 8, 100, 4, 0, 0)
+    for line = 0, 16 do assert(recorded.lines[line * 8]) end
+    prefs.gridVLines.value = 1
+
+    -- Lines near both viewport edges use the same scroll phase and snap to whole pixels.
     geometry.continuousHorizontalZoom = true
     prefs.gridXZoom.value = 63.5 / 64
     geometry.setHorizontalStart(14.25, 256)
@@ -317,7 +331,8 @@ local function testRedraw()
     local pixelsPerLine = geometry.pixelsPerLine(1024)
     recorded = {lines = {}}
     modules.dialog.drawVerticalGrid(canvas, 64, pixelsPerLine, 100, primary, secondary)
-    assert(recorded.lines[0.75 * pixelsPerLine] and recorded.lines[62.75 * pixelsPerLine])
+    assert(recorded.lines[math.floor(0.75 * pixelsPerLine + 0.5)]
+        and recorded.lines[math.floor(62.75 * pixelsPerLine + 0.5)])
     grid.drawNotesToGrid({
         {column = 1, line = 15, step = 1, rowIndex = 13, note = 60, len = 1, noteString = "C-4"},
         {column = 1, line = 78, step = 64, rowIndex = 13, note = 60, len = 1, noteString = "C-4"},
@@ -616,6 +631,7 @@ testRedraw()
 
 local function testGridBackgroundBuffer()
     local redraws = 0
+    local counts = {}
     local canvas = {origin = {x = 0, y = 0}, update = function() redraws = redraws + 1 end}
     local target = {numberOfLines = 256, lpb = 4}
     local modules = {
@@ -624,6 +640,7 @@ local function testGridBackgroundBuffer()
         dialog = {vbw = {canvas = canvas}, stepSlider = {min = 0, value = 0}},
         settings = {preferences = {gridXZoom = {value = 1}}},
         session = {refreshStates = {}},
+        profiler = {active = true, count = function(name) counts[name] = (counts[name] or 0) + 1 end},
     }
     require("pianoroll.geometry")(modules)
     require("pianoroll.ui.dialog")(modules)
@@ -636,17 +653,25 @@ local function testGridBackgroundBuffer()
     assert(modules.session.refreshStates.refreshPianoRollNeeded and not modules.session.refreshStates.updateGridCanvas)
     dialog.refreshGridBackground()
     assert(redraws == 1 and canvas.origin.x == -42)
+    assert(counts["canvas.update.grid"] == 1 and counts["canvas.move.grid"] == 2)
     geometry.noteOffset = 1
     dialog.refreshGridBackground()
     assert(redraws == 1 and canvas.origin.y == -110)
     dialog.setHorizontalScrollStart(7)
     dialog.refreshGridBackground()
-    assert(redraws == 2 and canvas.origin.x == -40)
+    assert(redraws == 2 and canvas.origin.x == -10 and canvas.width == 260)
+    assert(counts["grid.rebuild.new_canvas"] == 1 and counts["grid.rebuild.buffer_miss"] == 1)
+    dialog.setHorizontalScrollStart(14)
+    dialog.refreshGridBackground()
+    assert(redraws == 2 and canvas.origin.x == -80 and counts["grid.scroll.steps"] == 3)
+    local leftWindow = geometry.gridRasterWindow(160, 10, 140, -1)
+    assert(leftWindow.canvasWidth == 260 and leftWindow.pixel == 50 and leftWindow.lastPixel == 310)
     modules.settings.preferences.gridXZoom.value = 2
     dialog.refreshGridBackground()
     assert(redraws == 3)
     dialog.refreshGridBackground(true)
     assert(redraws == 4)
+    assert(counts["grid.rebuild.scale"] == 1 and counts["grid.rebuild.forced"] == 1)
 
     geometry.setHorizontalStart(0, target.numberOfLines)
     local requests = 0
@@ -674,6 +699,22 @@ local function testGridBackgroundBuffer()
     geometry.noteOffset = 13
     dialog.refreshGridBackground()
     assert(redraws == 6 and requests == 2)
+
+    -- Repeated page-sized moves extend the buffer in that direction only.
+    geometry.songView = nil
+    modules.settings.preferences.gridXZoom.value = 1
+    geometry.setHorizontalStart(0, target.numberOfLines)
+    dialog.refreshGridBackground()
+    geometry.setHorizontalStart(16, target.numberOfLines)
+    dialog.refreshGridBackground()
+    assert(redraws == 8 and canvas.width == 260)
+    geometry.setHorizontalStart(32, target.numberOfLines)
+    dialog.refreshGridBackground()
+    assert(redraws == 9 and canvas.width == 340 and counts["grid.rebuild.extended_reserve"] == 1)
+    geometry.setHorizontalStart(48, target.numberOfLines)
+    dialog.refreshGridBackground()
+    assert(redraws == 9 and counts["grid.scroll.jump_at_least_viewport"] == 3)
+
 end
 
 testGridBackgroundBuffer()

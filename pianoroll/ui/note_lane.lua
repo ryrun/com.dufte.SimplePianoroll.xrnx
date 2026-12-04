@@ -1,5 +1,6 @@
 return function(modules)
     local module = modules.noteLane
+    local profiler = modules.profiler
     local host = modules.host
     local dialog = modules.dialog
     local geometry = modules.geometry
@@ -98,13 +99,10 @@ return function(modules)
             dialog.drawVerticalGrid(context, lines, raster.scale, height, primary, secondary,
                 raster.offset, raster.phase, raster.lpb)
             if raster.emboss > 0 then
-                context.stroke_color = {255, 255, 255, 30 * raster.emboss}
+                context.fill_color = {255, 255, 255, 30 * raster.emboss}
                 for line = 0, lines do
-                    local x = geometry.lineToX(line, raster.scale, raster.phase) + 1
-                    context:begin_path()
-                    context:move_to(x, 0)
-                    context:line_to(x, height)
-                    context:stroke()
+                    local x = round(geometry.lineToX(line, raster.scale, raster.phase)) + 1
+                    context:fill_rect(x, 0, 1, height)
                 end
             end
             dialog.drawBarBeatGrid(context, lines, raster.scale, height, raster.lpb, raster.offset, raster.phase)
@@ -171,12 +169,25 @@ return function(modules)
                 activeLength = activeLength, songMode = songMode,
             }
             background.width = canvasWidth
-            background.origin = {x = pixel - viewport, y = 0}
+            local x = pixel - viewport
+            if background.origin.x ~= x then
+                background.origin = {x = x, y = 0}
+                if profiler and profiler.active then profiler.count("canvas.move.note_lane") end
+            end
+            if profiler and profiler.active then profiler.count("canvas.update.note_lane") end
             background:update()
         else
             local x = raster.pixel - viewport
-            if background.origin.x ~= x then background.origin = {x = x, y = 0} end
+            if background.origin.x ~= x then
+                background.origin = {x = x, y = 0}
+                if profiler and profiler.active then profiler.count("canvas.move.note_lane") end
+            end
         end
+    end
+
+    local function updateOverlay()
+        if profiler and profiler.active then profiler.count("canvas.update.note_lane_overlay") end
+        overlay:update()
     end
 
     local function renderOverlay(context)
@@ -358,7 +369,7 @@ return function(modules)
             if byCell[key] then layoutEntry(byCell[key]) end
         end
         paint(gesture.first, pos)
-        overlay:update()
+        updateOverlay()
     end
 
     local function commitValues(edit, target)
@@ -518,7 +529,7 @@ return function(modules)
             if selectModifier then
                 gesture = {kind = "select", first = pos, last = pos, additive = flags.shift, button = button}
                 overlay.visible = true
-                overlay:update()
+                updateOverlay()
             elseif relative then
                 if handleAt(pos, true) then startRelativeGesture(pos.y, target) end
             elseif pen and flags.shift and anchor then
@@ -531,7 +542,7 @@ return function(modules)
                     selected = selected}
                 paint(first, pos)
                 overlay.visible = true
-                overlay:update()
+                updateOverlay()
             elseif pen then
                 gesture = {kind = "paint", last = pos, values = {}, original = {}, selected = selected}
                 paint(pos, pos)
@@ -540,12 +551,12 @@ return function(modules)
             else
                 gesture = {kind = "select", first = pos, last = pos, additive = flags.shift}
                 overlay.visible = true
-                overlay:update()
+                updateOverlay()
             end
         elseif gesture and event.type == "drag" then
             if gesture.kind == "select" then
                 gesture.last = pos
-                overlay:update()
+                updateOverlay()
             elseif gesture.kind == "handle" then
                 local entry = byCell[gesture.key]
                 if entry then setValue(entry, valueAt(pos.y)) end
@@ -595,11 +606,16 @@ return function(modules)
         if overlay then overlay.visible = false end
     end
 
+    local function profile(name, callback)
+        if profiler and host.isDevelopmentBuild then return profiler.wrap(name, callback) end
+        return callback
+    end
+
     local function mountContent()
         local vb = dialog.vb
-        background = vb:canvas {width = width, height = height, mode = "plain", render = renderBackground}
+        background = vb:canvas {width = width, height = height, mode = "plain", render = profile("canvas.render.note_lane", renderBackground)}
         markers = vb:stack {width = width, height = height, autosize = false}
-        overlay = vb:canvas {width = width, height = height, mode = "transparent", visible = false, render = renderOverlay}
+        overlay = vb:canvas {width = width, height = height, mode = "transparent", visible = false, render = profile("canvas.render.note_lane_overlay", renderOverlay)}
         graph:add_child(background)
         graph:add_child(markers)
         graph:add_child(overlay)
@@ -664,7 +680,7 @@ return function(modules)
         graph = dialog.vb:stack {
             width = width, height = height, autosize = false, visible = preference.value,
             mouse_events = {"enter", "exit", "move", "drag", "down", "up", "wheel"},
-            mouse_handler = handleMouse,
+            mouse_handler = profile("lua.input.note_lane", handleMouse),
         }
         if preference.value then mountContent() end
         return graph
