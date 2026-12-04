@@ -109,11 +109,12 @@ local gridDivider = lane.createDivider("note_lane_grid_divider", 160)
 modules.dialog.vbw.note_lane_left_divider, modules.dialog.vbw.note_lane_grid_divider = leftDivider, gridDivider
 local modes = lane.createModePanel(80, 80)
 local graph = lane.createView(160, 80)
-local function event(kind, x, y, shift, control, button, meta)
+local function event(kind, x, y, shift, control, button, meta, alt)
     button = button or "left"
     graph.mouse_handler({
         type = kind, position = {x = x, y = y}, button = button,
-        modifier_flags = {shift = shift, control = control, meta = meta}, button_flags = {[button] = kind ~= "up"},
+        modifier_flags = {shift = shift, control = control, meta = meta, alt = alt},
+        button_flags = {[button] = kind ~= "up"},
     })
 end
 local function click(x, y, shift)
@@ -281,6 +282,7 @@ lane.refresh()
 local shadeRects = {}
 local boundaries = {}
 local horizontalLines = {}
+local horizontalStrokes = {}
 modules.dialog.drawPatternBoundary = function(_, x, height)
     assert(height == graph.height)
     boundaries[#boundaries + 1] = x
@@ -299,7 +301,8 @@ background.render({
     size = {width = background.width},
     begin_path = function() end,
     move_to = function(_, _, y) horizontalLines[#horizontalLines + 1] = y end,
-    line_to = function() end, stroke = function() end,
+    line_to = function() end,
+    stroke = function(context) horizontalStrokes[#horizontalStrokes + 1] = context.line_width or 1 end,
     fill_rect = function(context, x, _, w)
         if context.fill_color[4] == 78 then shadeRects[#shadeRects + 1] = {x, w} end
     end,
@@ -309,4 +312,67 @@ local activeEnd = activeStart + 6 * 16
 assert(#shadeRects == 2 and shadeRects[1][1] == 0 and shadeRects[1][2] == activeStart)
 assert(shadeRects[2][1] == activeEnd and shadeRects[2][2] == background.width - activeEnd)
 assert(#boundaries == 2 and boundaries[1] == activeStart and boundaries[2] == activeEnd)
-assert(table.concat(horizontalLines, ",") == "20,40,60")
+assert(table.concat(horizontalLines, ",") == "20,60,40")
+assert(table.concat(horizontalStrokes, ",") == "1,2")
+
+-- Both single patterns and phrases shade only the portion beyond their length.
+local function assertStandaloneShade(length)
+    local fillCount = 0
+    local expectedX = (length * 16) - geometry.gridViewportPixel(16) - background.origin.x
+    background.render({
+        size = {width = background.width},
+        begin_path = function() end, move_to = function() end, line_to = function() end, stroke = function() end,
+        fill_rect = function(context, x, _, w)
+            assert(context.fill_color[4] ~= 78)
+            if context.fill_color[4] == 125 then
+                fillCount = fillCount + 1
+                assert(x == expectedX and w == background.width - expectedX)
+            end
+        end,
+    })
+    assert(fillCount == 1 and #boundaries == 2)
+end
+geometry.stepOffset, geometry.horizontalPhase = 0, 0
+modules.settings.preferences.songSequenceView.value = false
+lane.refresh()
+assertStandaloneShade(6)
+modules.settings.preferences.songSequenceView.value = true
+target.isPhrase, target.numberOfLines = true, 4
+lane.refresh()
+assertStandaloneShade(4)
+local shortPhraseUpdates = canvasUpdates
+lane.refresh()
+assert(canvasUpdates == shortPhraseUpdates)
+
+-- Alt-drag edits selected visible and offscreen notes in a single transaction.
+sequence = {lines = {}}
+target = {sequence = sequence, columns = columns, tpl = 12, numberOfLines = 64}
+modules.settings.preferences.songSequenceView.value = false
+grid.noteData = {}
+local groupVisible = addNote(3, 1, "20", "20", 1)
+local groupOffscreen = addNote(32, 1, "78", "10", 2)
+local groupMuted = addNote(5, 1, "00", "40", 1)
+local groupEffect = addNote(6, 1, "C6", "Q6", 1)
+local untouched = addNote(8, 1, "50", "50", 2)
+selection.noteSelection = {grid.noteData["3_1"], grid.noteData["32_1"], grid.noteData["5_1"], grid.noteData["6_1"]}
+modes.children[1].notifier(1)
+local previousUndo, previousCanvasUpdates = undoCount, canvasUpdates
+local function alt(kind, x, y) event(kind, x, y, false, false, "left", false, true) end
+pen = true
+alt("down", 34, 58)
+alt("drag", 34, 47)
+assert(handle(1).origin.y == 44 and groupVisible.volume_string == "20")
+alt("up", 34, 47)
+assert(groupVisible.volume_string == "33" and groupOffscreen.volume_string == "7F")
+assert(groupMuted.volume_string == "00" and groupEffect.volume_string == "C6" and untouched.volume_string == "50")
+assert(selection.noteSelection[2].vel == 127 and undoCount == previousUndo + 1)
+assert(canvasUpdates == previousCanvasUpdates)
+
+modes.children[1].notifier(2)
+pen = false
+alt("down", 34, 22)
+alt("drag", 34, 4)
+alt("up", 34, 4)
+assert(groupVisible.panning_string == "00" and groupOffscreen.panning_string == "00")
+assert(groupMuted.panning_string == "20" and groupEffect.panning_string == "Q6" and untouched.panning_string == "50")
+assert(undoCount == previousUndo + 2)

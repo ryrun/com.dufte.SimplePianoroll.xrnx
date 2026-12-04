@@ -112,27 +112,41 @@ return function(modules)
         context.stroke_color = colors.shadeColor(colors.colorBaseGridColor, raster.shading + 0.25)
         context:begin_path()
         for line = 1, 3 do
-            local y = round(line * height / 4)
-            context:move_to(0, y)
-            context:line_to(context.size.width, y)
+            if mode ~= 2 or line ~= 2 then
+                local y = round(line * height / 4)
+                context:move_to(0, y)
+                context:line_to(context.size.width, y)
+            end
         end
         context:stroke()
+        if mode == 2 then
+            local y = positionY(64)
+            context.line_width = 2
+            context:begin_path()
+            context:move_to(0, y)
+            context:line_to(context.size.width, y)
+            context:stroke()
+            context.line_width = 1
+        end
         if raster.activeLength then
             local first = geometry.clamp(geometry.lineToX(-raster.offset, raster.scale, raster.phase), 0, context.size.width)
             local last = geometry.clamp(
                 geometry.lineToX(raster.activeLength - raster.offset, raster.scale, raster.phase), 0, context.size.width)
-            context.fill_color = {0, 0, 0, 78}
-            if first > 0 then context:fill_rect(0, 0, first, height) end
+            context.fill_color = {0, 0, 0, raster.songMode and 78 or 125}
+            if raster.songMode and first > 0 then context:fill_rect(0, 0, first, height) end
             if last < context.size.width then context:fill_rect(last, 0, context.size.width - last, height) end
-            if first > 0 and first < context.size.width then dialog.drawPatternBoundary(context, first, height) end
-            if last > 0 and last < context.size.width then dialog.drawPatternBoundary(context, last, height) end
+            if raster.songMode then
+                if first > 0 and first < context.size.width then dialog.drawPatternBoundary(context, first, height) end
+                if last > 0 and last < context.size.width then dialog.drawPatternBoundary(context, last, height) end
+            end
         end
     end
 
     local function refreshBackground(target)
         local lpb = target and target.lpb
-        local activeLength = target and not target.isPhrase and geometry.songView
-            and geometry.songView.enabled() and target.numberOfLines or nil
+        local activeLength = target and target.numberOfLines
+        local songMode = target and not target.isPhrase and geometry.songView
+            and geometry.songView.enabled() or false
         local shading = preferences.outOfNoteScaleShadingAmount.value
         local emboss = preferences.gridEmbossEffectAmount.value
         local lineMode = preferences.gridVLines.value
@@ -143,6 +157,7 @@ return function(modules)
             or raster.mode ~= mode or raster.color ~= colors.colorBaseGridColor
             or raster.lpb ~= lpb or raster.shading ~= shading or raster.emboss ~= emboss
             or raster.lineMode ~= lineMode or raster.barShading ~= barShading or raster.activeLength ~= activeLength
+            or raster.songMode ~= songMode
             or viewport < raster.pixel or viewport + width > raster.lastPixel then
             local buffer = math.max(1, math.ceil(96 / scale))
             local offset = math.floor(viewport / scale) - buffer
@@ -153,7 +168,7 @@ return function(modules)
                 pixel = pixel, lastPixel = pixel + canvasWidth,
                 scale = scale, width = width, mode = mode, color = colors.colorBaseGridColor,
                 lpb = lpb, shading = shading, emboss = emboss, lineMode = lineMode, barShading = barShading,
-                activeLength = activeLength,
+                activeLength = activeLength, songMode = songMode,
             }
             background.width = canvasWidth
             background.origin = {x = pixel - viewport, y = 0}
@@ -268,8 +283,7 @@ return function(modules)
     end
 
     -- Pitch scrolling can rebuild the grid's note objects without changing the lane.
-    local function currentNote(entry)
-        local note = entry.note
+    local function currentNote(note)
         return grid.findNoteAt(note.line - geometry.stepOffset, grid.noteRowForIndex(note.note), note.column)
     end
 
@@ -279,7 +293,7 @@ return function(modules)
 
     local function setValue(entry, value)
         if not gesture.original[entry.key] then
-            local note = currentNote(entry)
+            local note = currentNote(entry.note)
             if not note then return end
             gesture.original[entry.key] = {pitch = note.note, raw = note[properties[mode].key]}
         end
@@ -361,7 +375,7 @@ return function(modules)
                 local effective = old == nil and property.empty or (old and math.min(old, property.maximum))
                 if (old or 255) == (original.raw or 255)
                     and (old == nil or (old >= 0 and old <= 128)) and value ~= effective then
-                    changes[#changes + 1] = {cell = cell, value = value, entry = byCell[key]}
+                    changes[#changes + 1] = {cell = cell, value = value, key = key}
                 end
             end
         end
@@ -370,16 +384,18 @@ return function(modules)
         modules.editor.setUndoDescription(mode == 1 and "Edit note velocity" or "Edit note pan")
         for _, change in ipairs(changes) do
             change.cell[property.column] = string.format("%02X", change.value)
-            local entry = change.entry
+            local entry = byCell[change.key]
+            local index = selected[change.key]
+            local selectedNote = index and selection.noteSelection[index]
+            if selectedNote then selectedNote[property.key] = change.value end
             if entry then
                 entry.value = change.value
-                local note = currentNote(entry)
-                if note then
-                    note[property.key] = change.value
-                    local index = selected[entry.key]
-                    if index then selection.noteSelection[index][property.key] = change.value end
-                    colors.setNoteColor(note, nil, index ~= nil)
-                end
+            end
+            local source = entry and entry.note or selectedNote
+            local note = source and currentNote(source)
+            if note then
+                note[property.key] = change.value
+                colors.setNoteColor(note, nil, index ~= nil)
             end
         end
         if mode == 2 or target.isPhrase then target.columns[property.visible] = true end
@@ -402,7 +418,7 @@ return function(modules)
                     local entry = entries[index]
                     if entry.x > right then break end
                     if entry.y >= top and entry.y <= bottom then
-                        notes[#notes + 1] = currentNote(entry)
+                        notes[#notes + 1] = currentNote(entry.note)
                     end
                 end
                 selection.updateNoteSelection(notes, not edit.additive, true)
@@ -423,13 +439,15 @@ return function(modules)
         end
     end
 
-    local function handleAt(pos)
+    local function handleAt(pos, selectedOnly)
         local hit, distance
         for index = firstEntryAt(pos.x - handleWidth - handleHitPadding), #entries do
             local entry = entries[index]
             if entry.x > pos.x + handleHitPadding then break end
-            if not entry.locked and pos.x <= entry.x + handleWidth + handleHitPadding
-                and math.abs(entry.y - pos.y) <= hitRadius then
+            if not entry.locked
+                and pos.x <= entry.x + handleWidth + handleHitPadding
+                and math.abs(entry.y - pos.y) <= hitRadius
+                and (not selectedOnly or ((mode ~= 1 or entry.value ~= 0) and selection.noteInSelection(entry.note))) then
                 local dx, dy = pos.x - (entry.startX + handleWidth / 2), pos.y - entry.y
                 local offset = dx * dx + dy * dy
                 if not distance or offset < distance or (offset == distance and selection.noteInSelection(entry.note)) then
@@ -440,17 +458,51 @@ return function(modules)
         return hit
     end
 
+    local function startRelativeGesture(y, target)
+        local property = properties[mode]
+        local original, lines = {}, target.sequence.lines
+        for _, note in ipairs(selection.noteSelection) do
+            local row = lines[note.line]
+            local cell = row and row:note_column(note.column)
+            if cell and cell.note_value == note.note then
+                local raw = modules.pattern.fromRenoiseHex(cell[property.column])
+                if raw == nil or (raw >= 0 and raw <= 128 and (mode ~= 1 or raw > 0)) then
+                    original[cellKey(note)] = {pitch = note.note, raw = raw,
+                        value = raw and math.min(raw, property.maximum) or property.empty}
+                end
+            end
+        end
+        gesture = {kind = "relative", firstY = y, original = original, values = {}}
+    end
+
+    local function updateRelativeGesture(y)
+        local maximum = properties[mode].maximum
+        local minimum = mode == 1 and 1 or 0
+        local distance = mode == 1 and gesture.firstY - y or y - gesture.firstY
+        local delta = round(distance * maximum / (height - 2 * margin))
+        if delta == gesture.delta then return end
+        gesture.delta = delta
+        for key, original in pairs(gesture.original) do
+            gesture.values[key] = geometry.clamp(original.value + delta, minimum, maximum)
+            if byCell[key] then layoutEntry(byCell[key]) end
+        end
+    end
+
     local function handleMouse(event)
         if not preference.value or not host.canEditNotes() then return event end
-        if not sameTarget(host.noteTarget()) then return event end
+        local target = host.noteTarget()
+        if not sameTarget(target) then return event end
         local pos = {x = event.position.x, y = event.position.y}
         local flags = event.modifier_flags or {}
         modules.input.updatePointerModifiers(flags)
+        local alt = flags.alt or flags.option
         -- macOS can report physical Control-click as a right-button event.
-        local selectModifier = flags.control or flags.meta or flags.super or modules.input.modifier.keyControl
+        local selectModifier = flags.control or flags.meta or flags.super
+            or (not alt and modules.input.modifier.keyControl)
         local buttons = event.button_flags or {}
         local button = event.button or (buttons.left and "left") or (buttons.right and "right")
         local pen = modules.controls.checkMode("pen")
+        local relative = alt and not flags.shift and not selectModifier and #selection.noteSelection > 0
         if event.type == "wheel" then
             finishGesture()
             local sign = (event.direction == "left" or event.direction == "up") and -1 or 1
@@ -467,6 +519,8 @@ return function(modules)
                 gesture = {kind = "select", first = pos, last = pos, additive = flags.shift, button = button}
                 overlay.visible = true
                 overlay:update()
+            elseif relative then
+                if handleAt(pos, true) then startRelativeGesture(pos.y, target) end
             elseif pen and flags.shift and anchor then
                 local first = {
                     x = geometry.lineToX(anchor.line - geometry.stepOffset, scale),
@@ -500,6 +554,8 @@ return function(modules)
                 gesture.last = pos
             elseif gesture.kind == "ramp" then
                 updateRamp(pos)
+            elseif gesture.kind == "relative" then
+                updateRelativeGesture(pos.y)
             end
         elseif gesture and ((event.type == "up" and
             (not event.button or event.button == "left" or event.button == gesture.button))
@@ -512,6 +568,8 @@ return function(modules)
                 gesture.last = pos
             elseif event.type == "up" and gesture.kind == "ramp" then
                 updateRamp(pos)
+            elseif event.type == "up" and gesture.kind == "relative" then
+                updateRelativeGesture(pos.y)
             end
             finishGesture()
         end
@@ -519,6 +577,10 @@ return function(modules)
             graph.cursor = "default"
         elseif selectModifier or (gesture and gesture.kind == "select") then
             graph.cursor = "default"
+        elseif gesture and gesture.kind == "relative" then
+            graph.cursor = "resize_vertical"
+        elseif relative then
+            graph.cursor = handleAt(pos, true) and "resize_vertical" or "default"
         elseif pen or (gesture and (gesture.kind == "paint" or gesture.kind == "ramp")) then
             graph.cursor = flags.shift and "crosshair" or "pencil"
         else
