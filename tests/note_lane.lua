@@ -274,46 +274,92 @@ graph.children[3].render({
 assert(table.concat(path, " ") == "67," .. storedY .. " 100,25")
 event("up", 100, 25, true)
 
--- The cached Song Sequence background darkens both sides of the active pattern.
-modules.settings.preferences.songSequenceView = {value = true}
-geometry.stepOffset, geometry.horizontalPhase = -2, 0.23
-target.lpb = 4
-lane.refresh()
-local shadeRects = {}
-local boundaries = {}
-local horizontalLines = {}
-local horizontalStrokes = {}
-modules.dialog.drawPatternBoundary = function(_, x, height)
-    assert(height == graph.height)
-    boundaries[#boundaries + 1] = x
+-- Song Sequence separators extend through inactive patterns on both sides.
+require("pianoroll.ui.dialog")(modules)
+local dialog, songView = modules.dialog, geometry.songView
+local preferences = modules.settings.preferences
+local function layoutObservable()
+    local notifier
+    return {
+        add_notifier = function(_, callback) notifier = callback end,
+        remove_notifier = function() notifier = nil end,
+        notify = function() notifier() end,
+    }
 end
+local song = modules.host.song
+song.selected_sequence_index = 3
+song.patterns = {}
+for index, length in ipairs({3, 2, 6, 2, 2, 6}) do
+    song.patterns[index] = {number_of_lines = length, number_of_lines_observable = layoutObservable()}
+end
+song.patterns_observable = layoutObservable()
+song.sequencer = {pattern_sequence = {1, 2, 3, 4, 5, 6}, pattern_sequence_observable = layoutObservable()}
+preferences.songSequenceView = {value = true}
+preferences.gridXZoom.value, geometry.continuousHorizontalZoom = 1.27, true
+target.lpb = 4
+songView.sync()
+songView.setStart(2.23)
+lane.refresh()
 local background = graph.children[1]
 modules.colors.shadeColor = function(color) return color end
-modules.dialog.drawVerticalGrid = function(_, _, scale, _, _, _, offset, phase)
+dialog.drawVerticalGrid = function(_, _, scale, _, _, _, offset, phase)
     local laneX = background.origin.x + geometry.lineToX(-offset, scale, phase)
-    assert(laneX == -geometry.gridViewportPixel(scale))
+    assert(math.abs(laneX + geometry.gridViewportPixel(scale)) < 1e-9)
 end
-modules.dialog.drawBarBeatGrid = function(_, _, scale, _, lpb, offset, phase)
+dialog.drawBarBeatGrid = function(_, _, scale, _, lpb, offset, phase)
     local laneX = background.origin.x + geometry.lineToX(-offset, scale, phase)
-    assert(lpb == 4 and laneX == -geometry.gridViewportPixel(scale))
+    assert(lpb == 4 and math.abs(laneX + geometry.gridViewportPixel(scale)) < 1e-9)
 end
-background.render({
-    size = {width = background.width},
-    begin_path = function() end,
-    move_to = function(_, _, y) horizontalLines[#horizontalLines + 1] = y end,
-    line_to = function() end,
-    stroke = function(context) horizontalStrokes[#horizontalStrokes + 1] = context.line_width or 1 end,
-    fill_rect = function(context, x, _, w)
-        if context.fill_color[4] == 78 then shadeRects[#shadeRects + 1] = {x, w} end
-    end,
-})
-local activeStart = -geometry.gridViewportPixel(16) - background.origin.x
-local activeEnd = activeStart + 6 * 16
-assert(#shadeRects == 2 and shadeRects[1][1] == 0 and shadeRects[1][2] == activeStart)
-assert(shadeRects[2][1] == activeEnd and shadeRects[2][2] == background.width - activeEnd)
-assert(#boundaries == 2 and boundaries[1] == activeStart and boundaries[2] == activeEnd)
-assert(table.concat(horizontalLines, ",") == "20,60,40")
-assert(table.concat(horizontalStrokes, ",") == "1,2")
+local function assertSongBackground(starts, linePositions, lineWidths)
+    local scale = geometry.pixelsPerLine(graph.width)
+    local viewport = geometry.gridViewportPixel(scale)
+    local songOffset = songView.activeSlot().start
+    local shadeRects, boundaries, horizontalLines, horizontalStrokes = {}, {}, {}, {}
+    background.render({
+        size = {width = background.width},
+        begin_path = function() end,
+        move_to = function(_, _, y) horizontalLines[#horizontalLines + 1] = y end,
+        line_to = function() end,
+        stroke = function(context) horizontalStrokes[#horizontalStrokes + 1] = context.line_width or 1 end,
+        fill_rect = function(context, x, _, w, h)
+            if context.fill_color[4] == 78 then shadeRects[#shadeRects + 1] = {x, w} end
+            if context.fill_color[1] == 76 then
+                assert(w == 1 and h == graph.height)
+                boundaries[#boundaries + 1] = x + background.origin.x
+            end
+        end,
+    })
+    local activeStart = -viewport - background.origin.x
+    local activeEnd = activeStart + target.numberOfLines * scale
+    assert(#shadeRects == 2 and shadeRects[1][1] == 0 and math.abs(shadeRects[1][2] - activeStart) < 1e-9)
+    assert(math.abs(shadeRects[2][1] - activeEnd) < 1e-9)
+    assert(math.abs(shadeRects[2][2] - (background.width - activeEnd)) < 1e-9)
+    assert(#boundaries == #starts)
+    for index, start in ipairs(starts) do
+        assert(boundaries[index] == math.floor((start - songOffset) * scale + 0.5) - viewport)
+    end
+    assert(table.concat(horizontalLines, ",") == linePositions)
+    assert(table.concat(horizontalStrokes, ",") == lineWidths)
+end
+assertSongBackground({0, 3, 5, 11, 13, 15}, "20,60,40", "1,2")
+local previousSongUpdates, previousOrigin = canvasUpdates, background.origin.x
+songView.setStart(2.57)
+lane.refresh()
+assert(canvasUpdates == previousSongUpdates and background.origin.x ~= previousOrigin)
+assertSongBackground({0, 3, 5, 11, 13, 15}, "20,60,40", "1,2")
+
+-- Moving a boundary without changing the song length or active pattern invalidates the buffer.
+song.patterns[4].number_of_lines, song.patterns[5].number_of_lines = 3, 1
+song.patterns[4].number_of_lines_observable.notify()
+song.patterns[5].number_of_lines_observable.notify()
+songView.sync()
+assert(songView.total == 21 and songView.activeSlot().start == 5)
+lane.refresh()
+assert(canvasUpdates == previousSongUpdates + 1)
+assertSongBackground({0, 3, 5, 11, 14, 15}, "20,60,40", "1,2")
+modes.children[1].notifier(1)
+assertSongBackground({0, 3, 5, 11, 14, 15}, "20,40,60", "1")
+modes.children[1].notifier(2)
 
 -- Both single patterns and phrases shade only the portion beyond their length.
 local function assertStandaloneShade(length)
@@ -323,17 +369,18 @@ local function assertStandaloneShade(length)
         size = {width = background.width},
         begin_path = function() end, move_to = function() end, line_to = function() end, stroke = function() end,
         fill_rect = function(context, x, _, w)
-            assert(context.fill_color[4] ~= 78)
+            assert(context.fill_color[4] ~= 78 and context.fill_color[1] ~= 76)
             if context.fill_color[4] == 125 then
                 fillCount = fillCount + 1
                 assert(x == expectedX and w == background.width - expectedX)
             end
         end,
     })
-    assert(fillCount == 1 and #boundaries == 2)
+    assert(fillCount == 1)
 end
 geometry.stepOffset, geometry.horizontalPhase = 0, 0
-modules.settings.preferences.songSequenceView.value = false
+preferences.gridXZoom.value, geometry.continuousHorizontalZoom = 1, false
+preferences.songSequenceView.value = false
 lane.refresh()
 assertStandaloneShade(6)
 modules.settings.preferences.songSequenceView.value = true

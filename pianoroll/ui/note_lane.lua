@@ -130,21 +130,20 @@ return function(modules)
             local first = geometry.clamp(geometry.lineToX(-raster.offset, raster.scale, raster.phase), 0, context.size.width)
             local last = geometry.clamp(
                 geometry.lineToX(raster.activeLength - raster.offset, raster.scale, raster.phase), 0, context.size.width)
-            context.fill_color = {0, 0, 0, raster.songMode and 78 or 125}
-            if raster.songMode and first > 0 then context:fill_rect(0, 0, first, height) end
+            context.fill_color = {0, 0, 0, raster.slots and 78 or 125}
+            if raster.slots and first > 0 then context:fill_rect(0, 0, first, height) end
             if last < context.size.width then context:fill_rect(last, 0, context.size.width - last, height) end
-            if raster.songMode then
-                if first > 0 and first < context.size.width then dialog.drawPatternBoundary(context, first, height) end
-                if last > 0 and last < context.size.width then dialog.drawPatternBoundary(context, last, height) end
-            end
         end
+        if raster.slots then dialog.drawPatternBoundaries(context, raster, height) end
     end
 
     local function refreshBackground(target)
         local lpb = target and target.lpb
         local activeLength = target and target.numberOfLines
-        local songMode = target and not target.isPhrase and geometry.songView
-            and geometry.songView.enabled() or false
+        local songView = geometry.songView
+        local activeSlot = target and not target.isPhrase and songView and songView.enabled() and songView.activeSlot()
+        local songOffset = activeSlot and activeSlot.start or nil
+        local songLayout = activeSlot and songView.slots or nil
         local shading = preferences.outOfNoteScaleShadingAmount.value
         local emboss = preferences.gridEmbossEffectAmount.value
         local lineMode = preferences.gridVLines.value
@@ -155,7 +154,7 @@ return function(modules)
             or raster.mode ~= mode or raster.color ~= colors.colorBaseGridColor
             or raster.lpb ~= lpb or raster.shading ~= shading or raster.emboss ~= emboss
             or raster.lineMode ~= lineMode or raster.barShading ~= barShading or raster.activeLength ~= activeLength
-            or raster.songMode ~= songMode
+            or raster.songLayout ~= songLayout or raster.songOffset ~= songOffset
             or viewport < raster.pixel or viewport + width > raster.lastPixel then
             local buffer = math.max(1, math.ceil(96 / scale))
             local offset = math.floor(viewport / scale) - buffer
@@ -166,8 +165,11 @@ return function(modules)
                 pixel = pixel, lastPixel = pixel + canvasWidth,
                 scale = scale, width = width, mode = mode, color = colors.colorBaseGridColor,
                 lpb = lpb, shading = shading, emboss = emboss, lineMode = lineMode, barShading = barShading,
-                activeLength = activeLength, songMode = songMode,
+                activeLength = activeLength, songLayout = songLayout, songOffset = songOffset,
             }
+            if songLayout then
+                raster.slots = songView.visibleSlots(songOffset + pixel / scale, songOffset + raster.lastPixel / scale)
+            end
             background.width = canvasWidth
             local x = pixel - viewport
             if background.origin.x ~= x then

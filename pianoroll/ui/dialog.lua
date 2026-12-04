@@ -160,7 +160,7 @@ return function(modules)
         end
     end
 
-    local function drawPatternBoundaries(context, raster, height)
+    function module.drawPatternBoundaries(context, raster, height)
         local visibleEnd = raster.phase + context.size.width / raster.scale
         for _, slot in ipairs(raster.slots) do
             local column = slot.start - raster.songOffset - raster.offset
@@ -605,7 +605,7 @@ return function(modules)
                 context:fill_rect(0, activeRows * h, context.size.width, (gH - activeRows) * h)
             end
             if raster.songView then
-                drawPatternBoundaries(context, raster, activeRows * h)
+                module.drawPatternBoundaries(context, raster, activeRows * h)
             end
             if mark then mark("canvas.grid.bounds", before) end
         end
