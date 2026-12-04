@@ -95,7 +95,8 @@ return function(modules)
             local lines = math.ceil(raster.phase + context.size.width / raster.scale - 1e-9)
             local primary = colors.shadeColor(colors.colorBaseGridColor, raster.shading + 0.2)
             local secondary = colors.shadeColor(colors.colorBaseGridColor, raster.shading + 0.1)
-            dialog.drawVerticalGrid(context, lines, raster.scale, height, primary, secondary, raster.offset, raster.phase)
+            dialog.drawVerticalGrid(context, lines, raster.scale, height, primary, secondary,
+                raster.offset, raster.phase, raster.lpb)
             if raster.emboss > 0 then
                 context.stroke_color = {255, 255, 255, 30 * raster.emboss}
                 for line = 0, lines do

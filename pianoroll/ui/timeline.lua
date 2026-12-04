@@ -32,10 +32,9 @@ return function(modules)
         local count, phase = geometry.horizontalColumns(), geometry.horizontalPhase
         local barWidth = geometry.gridStepSizeW * geometry.gridWidth
         local width = geometry.pixelsPerLine(barWidth)
-        local canvasWidth = dialog.vbw.canvas.width
         if cachedLayout and cachedLayout.songView == songView and cachedLayout.slots == slots
             and cachedLayout.start == start and cachedLayout.total == total and cachedLayout.count == count
-            and cachedLayout.width == width and cachedLayout.phase == phase and cachedLayout.canvasWidth == canvasWidth
+            and cachedLayout.width == width and cachedLayout.phase == phase
             and cachedLayout.stepWidth == geometry.gridStepSizeW and cachedLayout.lpb == target.lpb then
             return cachedLayout
         end
@@ -49,7 +48,6 @@ return function(modules)
             width = width,
             barWidth = barWidth,
             phase = phase,
-            canvasWidth = canvasWidth,
             stepWidth = geometry.gridStepSizeW,
             lpb = target.lpb,
             cells = {},

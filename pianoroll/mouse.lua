@@ -549,10 +549,11 @@ return function(modules)
             geometry.setHorizontalStart(start, steps)
             start = geometry.stepOffset + geometry.horizontalPhase
         end
-        if previousStart ~= start or previousSpan ~= span then
+        local zoomChanged = previousSpan ~= geometry.horizontalSpan()
+        if previousStart ~= start or zoomChanged then
             dialog.syncStepScrollbar(steps, span, start)
             session.refreshStates.refreshPianoRollNeeded = true
-            session.refreshStates.updateGridCanvas = true
+            if zoomChanged then session.refreshStates.updateGridCanvas = true end
             session.refreshStates.refreshTimeline = true
         end
     end

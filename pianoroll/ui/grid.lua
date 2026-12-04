@@ -603,7 +603,6 @@ return function(modules)
         local views = dialog.vbw
         local lines = host.noteTarget().sequence.lines
         local renderNotes, reusableViews = {}, {}
-        views.pianorollColumns.visible = false
         for index, note in ipairs(notes) do
             local oldKey = note.idx
             local noteViews = viewsByNoteKey[oldKey]
@@ -643,7 +642,6 @@ return function(modules)
             module.drawNotesToGrid(renderNotes, reusableViews)
         end
         if noteLane and preferences.showNoteLane.value then noteLane.refresh() end
-        views.pianorollColumns.visible = true
     end
 
     --switch to current selected ghost if possible
@@ -655,11 +653,6 @@ return function(modules)
         else
             controls.showStatus("Info: Can't switch to ghost track, please select a ghost track first.")
         end
-    end
-
-    local function positionGridCanvas()
-        dialog.vbw["canvas"].origin = { 0, geometry.foldedRows() and 0
-            or ((geometry.noteOffset % 12) - 12) * geometry.gridStepSizeH }
     end
 
     module.resetGhostLayer = ghostLayer.reset
@@ -683,8 +676,8 @@ return function(modules)
     --update canvas, set new offsets
     local function updateCanvas()
         module.refreshGhostLayer()
+        dialog.refreshGridBackground(session.refreshStates.updateGridCanvas)
         if session.refreshStates.updateGridCanvas then
-            dialog.vbw["canvas"]:update()
             session.refreshStates.updateGridCanvas = false
             --refresh grid resolution value
             local lpb = host.noteTarget().lpb
@@ -696,8 +689,6 @@ return function(modules)
                     string.format("Zoom: %.2fx", 1 / preferences.gridXZoom.value)
             end
         end
-        --offset y of canvas
-        positionGridCanvas()
     end
 
     --reset pianoroll and enable notes
@@ -775,8 +766,7 @@ return function(modules)
 
     function module.showLockedTrack(track)
         if refreshFold(nil) then
-            positionGridCanvas()
-            dialog.vbw.canvas:update()
+            dialog.refreshGridBackground(true)
         end
         local views = dialog.vbw
         local label = views.locked_track_label
@@ -817,7 +807,6 @@ return function(modules)
             songView.sync()
             dialog.syncStepScrollbar(songView.total, geometry.horizontalSpan(), songView.viewportStart())
             modules.mouse.updateCursor()
-            songView.refreshPreviews()
             return
         end
         if songView and songView.total > 0 then songView.reset() end
@@ -852,7 +841,6 @@ return function(modules)
 
         --hide all elements, so renoise doesn't render it instant
         l_vbw["pianoKeys"].visible = false
-        l_vbw["pianorollColumns"].visible = false
 
         --set auto ghost track
         if not target.isPhrase and preferences.setLastEditedTrackAsGhost.value and module.lastTrackIndex and module.lastTrackIndex ~= l_song.selected_track_index and module.lastTrackIndex <= host.song.sequencer_track_count then
@@ -930,7 +918,6 @@ return function(modules)
             --show all with one call
             updateCanvas()
             l_vbw["pianoKeys"].visible = true
-            l_vbw["pianorollColumns"].visible = true
             return
         end
 
@@ -958,6 +945,5 @@ return function(modules)
         --show all with one call
         updateCanvas()
         l_vbw["pianoKeys"].visible = true
-        l_vbw["pianorollColumns"].visible = true
     end
 end

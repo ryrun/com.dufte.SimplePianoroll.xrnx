@@ -133,23 +133,27 @@ return function(modules)
 
         local canvas = dialog.vbw.canvas_ghosttrack
         local steps = song.selected_pattern.number_of_lines
-        local stepOffset, noteOffset = geometry.stepOffset, geometry.noteOffset
+        local noteOffset = geometry.noteOffset
         local visibleTop = noteOffset + geometry.visibleNoteRows()
-        local gridColumns = geometry.horizontalColumns()
-        local span, phase = geometry.horizontalSpan(), geometry.horizontalPhase
+        local width = geometry.gridWidth * geometry.gridStepSizeW
+        local pixelsPerLine = geometry.pixelsPerLine(width)
+        local viewport = geometry.gridViewportPixel(pixelsPerLine)
         local mirror = preferences.mirroringGhostTrack.value
         local redraw = session.refreshStates.updateGhostTrackCanvas or not (rendered and rendered.binding == binding
-            and rawequal(rendered.canvas, canvas) and rendered.steps == steps and rendered.gridColumns == gridColumns
-            and rendered.span == span and rendered.phase == phase
-            and rendered.stepOffset == stepOffset and rendered.mirror == mirror)
+            and rawequal(rendered.canvas, canvas) and rendered.steps == steps and rendered.width == width
+            and rendered.scale == pixelsPerLine and rendered.mirror == mirror
+            and viewport >= rendered.pixel and viewport + width <= rendered.lastPixel)
         if redraw then
-            local stepCount = math.max(0, math.min(steps - stepOffset, gridColumns))
+            local window = geometry.gridRasterWindow(width, pixelsPerLine, viewport)
+            local gridColumns = math.ceil(window.phase + window.canvasWidth / pixelsPerLine)
+            local stepCount = math.max(0, math.min(steps - window.offset, gridColumns))
             local segments, bottom, top = collectSegments(song.selected_pattern:track(trackIndex), track,
-                stepOffset, stepCount, mirror)
+                window.offset, stepCount, mirror)
             local shown = rendered and rawequal(rendered.canvas, canvas) and rendered.shown or false
-            rendered = {binding = binding, canvas = canvas, steps = steps, gridColumns = gridColumns,
-                span = span, phase = phase, stepOffset = stepOffset, mirror = mirror,
-                segments = segments, bottom = bottom, top = top, shown = shown}
+            rendered = window
+            rendered.binding, rendered.canvas, rendered.steps = binding, canvas, steps
+            rendered.width, rendered.scale, rendered.mirror = width, pixelsPerLine, mirror
+            rendered.segments, rendered.bottom, rendered.top, rendered.shown = segments, bottom, top, shown
             session.refreshStates.updateGhostTrackCanvas = false
         end
 
@@ -160,9 +164,11 @@ return function(modules)
         end
         if rendered.top then
             local y = (visibleTop - rendered.top) * geometry.gridStepSizeH
-            if not canvas.origin or canvas.origin.y ~= y then canvas.origin = {x = 0, y = y} end
+            local x = rendered.pixel - viewport
+            if not canvas.origin or canvas.origin.y ~= y or canvas.origin.x ~= x then canvas.origin = {x = x, y = y} end
             if redraw then
                 local height = (rendered.top - rendered.bottom + 1) * geometry.gridStepSizeH
+                if canvas.width ~= rendered.canvasWidth then canvas.width = rendered.canvasWidth end
                 if canvas.height ~= height then canvas.height = height end
                 canvas:update()
             end
@@ -175,7 +181,7 @@ return function(modules)
 
     function module.render(context)
         if not rendered or not rendered.top then return end
-        local width = context.size.width / rendered.span
+        local width = rendered.scale
         local height = geometry.gridStepSizeH
         context.fill_color = {255, 255, 255, 100}
         context:begin_path()

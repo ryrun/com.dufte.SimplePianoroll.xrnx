@@ -2,7 +2,6 @@ return function(modules)
     local module = modules.geometry
     local host = modules.host
     local preferences = modules.settings.preferences
-    local dialog = modules.dialog
 
     module.stepOffset = 0
     module.horizontalPhase = 0
@@ -149,6 +148,17 @@ return function(modules)
         return math.floor((module.stepOffset + module.horizontalPhase) * pixelsPerLine + 0.5)
     end
 
+    function module.gridRasterWindow(width, pixelsPerLine, viewport)
+        local buffer = math.ceil(width / (4 * pixelsPerLine))
+        local offset = math.floor(viewport / pixelsPerLine) - buffer
+        local pixel = math.floor(offset * pixelsPerLine + 0.5)
+        local canvasWidth = width + math.ceil((2 * buffer + 2) * pixelsPerLine)
+        return {
+            offset = offset, phase = pixel / pixelsPerLine - offset,
+            pixel = pixel, lastPixel = pixel + canvasWidth, canvasWidth = canvasWidth,
+        }
+    end
+
     function module.noteStartDelay(volume, pan, delay, target)
         local columns = target.columns
         local tickDelay = 0
@@ -185,9 +195,9 @@ return function(modules)
     end
 
     --calculate x-skip value for grid when zoom out, also align x value to grid when parameter is passsed
-    function module.computeAlignedGridSkipX(x)
-        local w = module.pixelsPerLine(dialog.vbw["canvas"].width)
-        local lpb = host.noteTarget().lpb
+    function module.computeAlignedGridSkipX(x, lpb)
+        local w = module.pixelsPerLine(module.gridStepSizeW * module.gridWidth)
+        lpb = lpb or host.noteTarget().lpb
         local minPx = module.gridStepSizeW * 0.8
         local skipX = 1
 

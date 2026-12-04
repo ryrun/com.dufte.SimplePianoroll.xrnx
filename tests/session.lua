@@ -910,7 +910,7 @@ do
     end
     local ghostModules = {
         host = {song = ghostSong}, dialog = {vbw = {canvas_ghosttrack = canvas()}},
-        geometry = {noteOffset = 0, gridWidth = 12, gridHeight = 12, gridStepSizeH = 10},
+        geometry = {noteOffset = 0, gridWidth = 12, gridHeight = 12, gridStepSizeW = 10, gridStepSizeH = 10},
         settings = {preferences = {gridXZoom = {value = 1}, mirroringGhostTrack = {value = false}}},
         session = {refreshStates = {}},
     }
@@ -924,7 +924,9 @@ do
         layer.render({
             size = {width = 120},
             begin_path = function() end,
-            move_to = function(_, x, y) starts[#starts + 1] = {x = x, y = y} end,
+            move_to = function(_, x, y)
+                starts[#starts + 1] = {x = x + ghostModules.dialog.vbw.canvas_ghosttrack.origin.x, y = y}
+            end,
             line_to = function() end,
             fill = function() end,
         })
@@ -947,18 +949,18 @@ do
     ghostModules.geometry.noteOffset = 1
     refreshGhost()
     local ghostCanvas = ghostModules.dialog.vbw.canvas_ghosttrack
-    assert(redraws == 4 and ghostCanvas.height == 110 and ghostCanvas.origin.y == -60)
+    assert(redraws == 4 and ghostCanvas.height == 350 and ghostCanvas.origin.y == -300)
     local segments = drawnSegments()
-    assert(#segments == 2 and segments[1].y == 100 and segments[2].x == 70 and segments[2].y == 0)
-    ghostModules.geometry.noteOffset = 30
+    assert(#segments == 3 and segments[1].y == 340 and segments[2].x == 70 and segments[3].y == 0)
+    ghostModules.geometry.noteOffset = 50
     refreshGhost()
     assert(redraws == 4 and not ghostCanvas.visible)
     ghostModules.geometry.noteOffset = 7
     refreshGhost()
-    assert(redraws == 4 and ghostCanvas.origin.y == 0 and ghostCanvas.visible)
+    assert(redraws == 4 and ghostCanvas.origin.y == -240 and ghostCanvas.visible)
     ghostModules.geometry.noteOffset = 6
     refreshGhost()
-    assert(redraws == 4 and ghostCanvas.origin.y == -10)
+    assert(redraws == 4 and ghostCanvas.origin.y == -250)
 
     ghostModules.geometry.stepOffset = 12
     refreshGhost()
@@ -980,7 +982,7 @@ do
     ghostCanvas = ghostModules.dialog.vbw.canvas_ghosttrack
     assert(redraws == 10 and ghostCanvas.height == 10 and ghostCanvas.origin.y == 50)
     segments = drawnSegments()
-    assert(#segments == 2 and segments[1].x == 0 and segments[2].x == 15)
+    assert(#segments == 2 and segments[1].x == -25 and segments[2].x == 15)
     assert(segments[1].y == 0 and segments[2].y == 0)
     ghostGeometry.noteOffset = 3
     refreshGhost()
@@ -991,15 +993,15 @@ do
     ghostGeometry.setHorizontalStart(12.5, 64)
     refreshGhost()
     local shiftedSegments = drawnSegments()
-    assert(redraws == 11 and #shiftedSegments == #segments)
-    assert(shiftedSegments[1].x == segments[1].x - 2.5)
+    assert(redraws == 10 and #shiftedSegments == #segments)
+    assert(shiftedSegments[1].x == segments[1].x - 3)
     ghostGeometry.resetHorizontalViewport()
     refreshGhost()
 
     selectedColumn.is_empty = true
     sourceLines:notify({track = 2})
     refreshGhost()
-    assert(redraws == 12 and not ghostModules.dialog.vbw.canvas_ghosttrack.visible)
+    assert(redraws == 10 and not ghostModules.dialog.vbw.canvas_ghosttrack.visible)
     selectedColumn.alias_pattern_index = 0
     selectedColumn.alias_pattern_index_observable:notify()
     refreshGhost()

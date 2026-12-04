@@ -181,7 +181,7 @@ local function testRedraw()
     modules.pattern.readPatternNotes = function() return notes, #notes, {}, 0 end
     modules.dialog.stepSlider = {min = 0, max = 1, pagestep = 1, value = 0}
     modules.geometry.noteOffset = 0
-    views.locked_track_label, views.pianoKeys, views.canvas = {}, {}, {height = 540}
+    views.locked_track_label, views.pianoKeys, views.canvas = {}, {}, {height = 540, update = function() end}
     grid.startDragMeasurement()
     grid.fillPianoRoll(true)
     grid.finishDragMeasurement()
@@ -613,3 +613,67 @@ local function testRedraw()
 end
 
 testRedraw()
+
+local function testGridBackgroundBuffer()
+    local redraws = 0
+    local canvas = {origin = {x = 0, y = 0}, update = function() redraws = redraws + 1 end}
+    local target = {numberOfLines = 256, lpb = 4}
+    local modules = {
+        host = {noteTarget = function() return target end, song = {selected_sequence_index = 2}},
+        geometry = {gridWidth = 16, gridStepSizeW = 10, gridStepSizeH = 10, noteOffset = 0},
+        dialog = {vbw = {canvas = canvas}, stepSlider = {min = 0, value = 0}},
+        settings = {preferences = {gridXZoom = {value = 1}}},
+        session = {refreshStates = {}},
+    }
+    require("pianoroll.geometry")(modules)
+    require("pianoroll.ui.dialog")(modules)
+    local geometry, dialog = modules.geometry, modules.dialog
+    geometry.continuousHorizontalZoom = true
+    dialog.refreshGridBackground()
+    assert(redraws == 1 and canvas.width == 260 and canvas.origin.x == -40)
+
+    dialog.setHorizontalScrollStart(0.23)
+    assert(modules.session.refreshStates.refreshPianoRollNeeded and not modules.session.refreshStates.updateGridCanvas)
+    dialog.refreshGridBackground()
+    assert(redraws == 1 and canvas.origin.x == -42)
+    geometry.noteOffset = 1
+    dialog.refreshGridBackground()
+    assert(redraws == 1 and canvas.origin.y == -110)
+    dialog.setHorizontalScrollStart(7)
+    dialog.refreshGridBackground()
+    assert(redraws == 2 and canvas.origin.x == -40)
+    modules.settings.preferences.gridXZoom.value = 2
+    dialog.refreshGridBackground()
+    assert(redraws == 3)
+    dialog.refreshGridBackground(true)
+    assert(redraws == 4)
+
+    geometry.setHorizontalStart(0, target.numberOfLines)
+    local requests = 0
+    local active = {index = 2, start = 32}
+    local slots = {{index = 1, start = 0}, active}
+    geometry.songView = {
+        enabled = function() return true end,
+        activeSlot = function() return active end,
+        total = 256,
+        visibleSlots = function(first, last)
+            assert(first < active.start and last > active.start + geometry.horizontalSpan())
+            return slots
+        end,
+        refreshPreviews = function(_, _, bufferedSlots)
+            assert(bufferedSlots == slots)
+            requests = requests + 1
+        end,
+    }
+    dialog.refreshGridBackground()
+    assert(redraws == 5 and requests == 1)
+    geometry.setHorizontalStart(1.3, target.numberOfLines)
+    geometry.noteOffset = 2
+    dialog.refreshGridBackground()
+    assert(redraws == 5 and requests == 1)
+    geometry.noteOffset = 13
+    dialog.refreshGridBackground()
+    assert(redraws == 6 and requests == 2)
+end
+
+testGridBackgroundBuffer()

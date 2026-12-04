@@ -133,11 +133,11 @@ return function(modules)
         return true
     end
 
-    function view.visibleSlots()
+    function view.visibleSlots(start, finish)
         local slots = {}
-        local first = view.slotAt(view.start)
+        local first = view.slotAt(math.max(0, start or view.start))
         if not first then return slots end
-        local finish = view.viewportStart() + geometry.horizontalSpan()
+        finish = finish or view.viewportStart() + geometry.horizontalSpan()
         for index = first.index, #view.slots do
             local slot = view.slots[index]
             if slot.start >= finish then break end
@@ -237,13 +237,15 @@ return function(modules)
         return entry.notes, entry.instrument
     end
 
-    function view.refreshPreviews()
+    function view.refreshPreviews(start, finish, slots)
         local columns, muteMask = previewColumns()
         local visible = {}
-        for _, slot in ipairs(view.visibleSlots()) do
+        local firstLine = start and math.floor(start) or view.start
+        local lastLine = finish and math.ceil(finish) or view.start + view.visibleLines()
+        for _, slot in ipairs(slots or view.visibleSlots()) do
             if slot.index ~= active then
-                local first = math.max(1, view.start - slot.start + 1)
-                local last = math.min(slot.length, view.start + view.visibleLines() - slot.start)
+                local first = math.max(1, firstLine - slot.start + 1)
+                local last = math.min(slot.length, lastLine - slot.start)
                 local previous = visible[slot.patternIndex]
                 visible[slot.patternIndex] = {first = previous and math.min(first, previous.first) or first,
                     last = previous and math.max(last, previous.last) or last}

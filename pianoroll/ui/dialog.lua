@@ -20,6 +20,7 @@ return function(modules)
     local scaleDialog = modules.scaleDialog
     local timelineModule = modules.timeline
     local noteLane = modules.noteLane
+    local gridRaster
 
     -- Canvas has no text API; use simple uppercase strokes for the three track labels.
     local labelGlyphs = {
@@ -68,9 +69,9 @@ return function(modules)
         context:stroke()
     end
 
-    function module.drawVerticalGrid(context, visibleLines, pixelsPerLine, height, primaryColor, secondaryColor, offset, phase)
+    function module.drawVerticalGrid(context, visibleLines, pixelsPerLine, height, primaryColor, secondaryColor, offset, phase, lpb)
         offset = offset or geometry.stepOffset
-        local skip = geometry.computeAlignedGridSkipX()
+        local skip = geometry.computeAlignedGridSkipX(nil, lpb)
         for line = 0, visibleLines do
             context.stroke_color = (line + offset) % skip == 0 and primaryColor or secondaryColor
             local x = geometry.lineToX(line, pixelsPerLine, phase)
@@ -108,26 +109,26 @@ return function(modules)
         end
     end
 
-    local function drawSongPreview(context, width, rowHeight, activeRows)
-        local songView = geometry.songView
-        local firstVisible = geometry.horizontalPhase
-        local visibleEnd = firstVisible + geometry.horizontalSpan()
-        local active = host.song.selected_sequence_index
+    local function drawSongPreview(context, raster, rowHeight, activeRows)
+        local width, phase = raster.scale, raster.phase
+        local visibleEnd = phase + context.size.width / width
         local originRows = geometry.foldedRows() and 0 or 12 - geometry.noteOffset % 12
-        for _, slot in ipairs(songView.visibleSlots()) do
-            local start = slot.start - songView.start
-            local first, last = math.max(firstVisible, start), math.min(visibleEnd, start + slot.length)
-            if slot.index ~= active then
+        for _, slot in ipairs(raster.slots) do
+            local start = slot.start - raster.songOffset - raster.offset
+            local first, last = math.max(phase, start), math.min(visibleEnd, start + slot.length)
+            if slot.index ~= raster.active then
                 context.fill_color = {0, 0, 0, 78}
-                context:fill_rect(geometry.lineToX(first, width), 0, (last - first) * width, context.size.height)
+                context:fill_rect(geometry.lineToX(first, width, phase), 0, (last - first) * width, context.size.height)
                 context.fill_color = {166, 174, 178, 160}
-                for _, note in ipairs(songView.previewNotes(slot)) do
-                    local row = geometry.noteValue2GridRowOffset(note.note)
-                    if row and row <= activeRows then
+                for _, note in ipairs(raster.songView.previewNotes(slot)) do
+                    local row = geometry.noteValue2GridRowOffset(note.note, true)
+                    local y = row and (originRows + activeRows - row) * rowHeight
+                    if y and y >= 0 and y < context.size.height then
                         local left = math.max(first, start + note.line - 1 + (note.dly or 0) / 256)
                         local right = math.min(last, start + note.line - 1 + note.len + (note.end_dly or 0) / 256)
                         if left < right then
-                            context:fill_rect(geometry.lineToX(left, width), (originRows + activeRows - row) * rowHeight + 1,
+                            context:fill_rect(geometry.lineToX(left, width, phase),
+                                y + 1,
                                 (right - left) * width, rowHeight - 2)
                         end
                     end
@@ -148,16 +149,56 @@ return function(modules)
         end
     end
 
-    local function drawPatternBoundaries(context, width, height, phase)
-        local songView = geometry.songView
-        local firstVisible = geometry.horizontalPhase
-        local visibleEnd = firstVisible + geometry.horizontalSpan()
-        for _, slot in ipairs(songView.visibleSlots()) do
-            local column = slot.start - songView.start
-            if column > firstVisible and column < visibleEnd then
-                module.drawPatternBoundary(context, geometry.lineToX(column, width, phase), height)
+    local function drawPatternBoundaries(context, raster, height)
+        local visibleEnd = raster.phase + context.size.width / raster.scale
+        for _, slot in ipairs(raster.slots) do
+            local column = slot.start - raster.songOffset - raster.offset
+            if column > raster.phase and column < visibleEnd then
+                module.drawPatternBoundary(context, geometry.lineToX(column, raster.scale, raster.phase), height)
             end
         end
+    end
+
+    function module.refreshGridBackground(force)
+        local canvas = module.vbw.canvas
+        local width = geometry.gridStepSizeW * geometry.gridWidth
+        local pixelsPerLine = geometry.pixelsPerLine(width)
+        local viewport = geometry.gridViewportPixel(pixelsPerLine)
+        local target = host.noteTarget()
+        local songView = geometry.songView
+        if not (songView and songView.enabled() and songView.activeSlot()) then songView = nil end
+        local songOffset = songView and songView.activeSlot().start or 0
+        local active = songView and host.song.selected_sequence_index
+        local total = songView and songView.total or target and target.numberOfLines
+        local lpb = target and target.lpb
+        local folded = geometry.foldedRows()
+        local pitchOffset = folded and geometry.noteOffset or songView and math.floor(geometry.noteOffset / 12)
+        local redraw = force or not gridRaster or not rawequal(gridRaster.canvas, canvas)
+            or gridRaster.width ~= width or gridRaster.scale ~= pixelsPerLine
+            or gridRaster.songView ~= songView or gridRaster.active ~= active or gridRaster.songOffset ~= songOffset
+            or gridRaster.total ~= total or gridRaster.lpb ~= lpb
+            or gridRaster.folded ~= folded or gridRaster.pitchOffset ~= pitchOffset
+            or viewport < gridRaster.pixel or viewport + width > gridRaster.lastPixel
+        if redraw then
+            gridRaster = geometry.gridRasterWindow(width, pixelsPerLine, viewport)
+            gridRaster.canvas, gridRaster.width, gridRaster.scale = canvas, width, pixelsPerLine
+            gridRaster.songView, gridRaster.songOffset, gridRaster.active = songView, songOffset, active
+            gridRaster.total, gridRaster.lpb = total, lpb
+            gridRaster.folded, gridRaster.pitchOffset = folded, pitchOffset
+            if songView then
+                local first = songOffset + gridRaster.pixel / pixelsPerLine
+                local last = songOffset + gridRaster.lastPixel / pixelsPerLine
+                gridRaster.slots = songView.visibleSlots(first, last)
+                songView.refreshPreviews(first, last, gridRaster.slots)
+            end
+            if canvas.width ~= gridRaster.canvasWidth then canvas.width = gridRaster.canvasWidth end
+        end
+        local x = gridRaster.pixel - viewport
+        local y = geometry.foldedRows() and 0 or ((geometry.noteOffset % 12) - 12) * geometry.gridStepSizeH
+        if not canvas.origin or canvas.origin.x ~= x or canvas.origin.y ~= y then
+            canvas.origin = {x = x, y = y}
+        end
+        if redraw then canvas:update() end
     end
 
     --scrollbar helpers
@@ -200,7 +241,6 @@ return function(modules)
         local after = (songMode and songView.start or geometry.stepOffset) + geometry.horizontalPhase
         module.syncStepScrollbar(length, geometry.horizontalSpan(), after)
         if before ~= after then
-            session.refreshStates.updateGridCanvas = true
             session.refreshStates.refreshPianoRollNeeded = true
             session.refreshStates.refreshTimeline = true
         end
@@ -435,18 +475,17 @@ return function(modules)
                         local folded = geometry.foldedRows()
                         local gH = folded and gridHeight or gridHeight + 12
                         local activeRows = folded and geometry.visibleNoteRows() or gH
-                        local gW = geometry.horizontalColumns()
                         local canvasWidth = context.size.width
-                        local w = geometry.pixelsPerLine(canvasWidth)
-                        local rasterPhase = geometry.gridViewportPixel(w) / w - geometry.stepOffset
                         local h = gridStepSizeH
-                        local target = host.noteTarget()
-                        if not target then
+                        local raster = gridRaster
+                        if not raster or not raster.lpb then
                             context.fill_color = colors.colorBaseGridColor
                             context:fill_rect(0, 0, context.size.width, context.size.height)
                             return
                         end
-                        local lpb, steps = target.lpb, target.numberOfLines - geometry.stepOffset
+                        local w, rasterPhase = raster.scale, raster.phase
+                        local gW = math.ceil(rasterPhase + canvasWidth / w)
+                        local steps = raster.total - raster.songOffset - raster.offset
 
                         --fill color
                         context.fill_color = colors.colorBaseGridColor
@@ -481,7 +520,7 @@ return function(modules)
                         local secondaryLineColor = colors.shadeColor(colors.colorBaseGridColor,
                             preferences.outOfNoteScaleShadingAmount.value + 0.1)
                         module.drawVerticalGrid(context, gW, w, h * gH, primaryLineColor, secondaryLineColor,
-                            geometry.stepOffset, rasterPhase)
+                            raster.offset, rasterPhase, raster.lpb)
 
                         --simple 3d emboss effect
                         if preferences.gridEmbossEffectAmount.value > 0 then
@@ -525,24 +564,22 @@ return function(modules)
                             end
                         end
 
-                        module.drawBarBeatGrid(context, gW, w, h * gH, lpb, geometry.stepOffset, rasterPhase)
+                        module.drawBarBeatGrid(context, gW, w, h * gH, raster.lpb, raster.offset, rasterPhase)
 
-                        local songMode = geometry.songView and geometry.songView.enabled()
-                        if songMode then
-                            drawSongPreview(context, w, h, geometry.visibleNoteRows())
-                            steps = math.max(0, geometry.songView.total - geometry.songView.start)
+                        if raster.songView then
+                            drawSongPreview(context, raster, h, geometry.visibleNoteRows())
                         end
                         --Darken sections in the grid that cannot be used
                         context.fill_color = { 0, 0, 0, 125 }
-                        local activeEnd = math.max(0, geometry.lineToX(steps, w))
+                        local activeEnd = math.max(0, geometry.lineToX(steps, w, rasterPhase))
                         if activeEnd < canvasWidth then
                             context:fill_rect(activeEnd, 0, canvasWidth - activeEnd, activeRows * h)
                         end
                         if activeRows < gH then
                             context:fill_rect(0, activeRows * h, context.size.width, (gH - activeRows) * h)
                         end
-                        if songMode then
-                            drawPatternBoundaries(context, w, activeRows * h, rasterPhase)
+                        if raster.songView then
+                            drawPatternBoundaries(context, raster, activeRows * h)
                         end
                     end
                 },
@@ -637,10 +674,6 @@ return function(modules)
                 if noteOffset ~= geometry.noteOffset then
                     geometry.noteOffset = noteOffset
                     session.refreshStates.refreshPianoRollNeeded = true
-                    local songView = geometry.songView
-                    if geometry.foldedRows() or (songView and songView.enabled() and songView.hasVisibleNeighbors()) then
-                        session.refreshStates.updateGridCanvas = true
-                    end
                 end
             end,
             value = 0

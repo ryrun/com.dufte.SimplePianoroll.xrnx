@@ -121,6 +121,7 @@ return function(modules)
         module.refreshStates.refreshControls = true
         module.refreshStates.refreshPianoRollNeeded = true
         module.refreshStates.refreshChordDetection = true
+        if geometry.songView and geometry.songView.enabled() then module.refreshStates.updateGridCanvas = true end
     end
 
     local function observeColumnRefresh(observable)
@@ -530,7 +531,7 @@ return function(modules)
                 if auxiliaryUi.dialogVars.preferencesWasShown and auxiliaryUi.dialogVars.preferencesObj
                     and not auxiliaryUi.dialogVars.preferencesObj.visible then
                     colors.initColors()
-                    dialog.vbw.canvas:update()
+                    dialog.refreshGridBackground(true)
                     auxiliaryUi.dialogVars.preferencesWasShown = false
                     module.refreshStates.refreshAfterPreferencesClose = false
                     dialog.restoreFocus()
