@@ -452,6 +452,7 @@ return function(modules)
                         delayWidth = 0
                         addWidth = 0
                         cutValue = nil
+                        local cutOnNoteLine = false
 
                         if l_song_st.volume_column_visible and current_note_end_vel >= 192 and current_note_end_vel <= 207 then
                             cutValue = current_note_end_vel
@@ -461,6 +462,7 @@ return function(modules)
                             if current_note_vel >= 192 and current_note_vel <= 207 then
                                 current_note_len = 1
                                 cutValue = current_note_vel
+                                cutOnNoteLine = true
                                 --wenn note is cut and outside, dont render it
                                 if geometry.stepOffset >= current_note_line then
                                     goto continue
@@ -475,6 +477,7 @@ return function(modules)
                         if l_song_st.panning_column_visible then
                             if current_note_pan >= 192 and current_note_pan <= 207 then
                                 current_note_len = 1
+                                cutOnNoteLine = true
                                 if not cutValue or (cutValue > 0 and current_note_pan < cutValue) then
                                     cutValue = current_note_pan
                                 end
@@ -494,6 +497,7 @@ return function(modules)
                             end
                         end
 
+                        local hasTickDelay = delayWidth > 0
                         local endStep = current_note_step - 1 + current_note_len
                         local cutTicks = cutValue and cutValue - 192
                         if cutTicks and cutTicks < ticksPerLine then
@@ -502,6 +506,9 @@ return function(modules)
                         if l_song_st.delay_column_visible then
                             delayWidth = l_math_max(current_note_dly, delayWidth)
                             addWidth = current_note_end_dly
+                        end
+                        if cutOnNoteLine and hasTickDelay and cutTicks < ticksPerLine then
+                            endStep = endStep + delayWidth / 0x100
                         end
 
                         local noteStartX = l_math_max(0,

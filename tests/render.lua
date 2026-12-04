@@ -246,6 +246,7 @@ local function testRedraw()
     geometry.stepOffset = 0
     for _, case in ipairs({
         {zoom = 1, step = 1, volume = 0xC1, x = 0, width = 8},
+        {zoom = 1, step = 1, volume = 0xC6, pan = 0x1A6, x = 8, width = 8},
         {zoom = 1.05, step = 68, pan = 0xC1, x = 1009, width = 8},
         {zoom = 2, step = 128, volume = 0xC1, x = 1016, width = 8},
         {zoom = 4, step = 1, volume = 0xC1, x = 0, width = 1},
