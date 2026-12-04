@@ -19,6 +19,7 @@ return function(modules)
     local preferencesDialog = modules.preferencesDialog
     local scaleDialog = modules.scaleDialog
     local timelineModule = modules.timeline
+    local noteLane = modules.noteLane
 
     -- Canvas has no text API; use simple uppercase strokes for the three track labels.
     local labelGlyphs = {
@@ -67,17 +68,44 @@ return function(modules)
         context:stroke()
     end
 
-    function module.drawVerticalGrid(context, visibleLines, pixelsPerLine, height, primaryColor, secondaryColor)
+    function module.drawVerticalGrid(context, visibleLines, pixelsPerLine, height, primaryColor, secondaryColor, offset, phase)
+        offset = offset or geometry.stepOffset
         local skip = geometry.computeAlignedGridSkipX()
         for line = 0, visibleLines do
-            context.stroke_color = (line + geometry.stepOffset) % skip == 0 and primaryColor or secondaryColor
-            local x = geometry.lineToX(line, pixelsPerLine)
+            context.stroke_color = (line + offset) % skip == 0 and primaryColor or secondaryColor
+            local x = geometry.lineToX(line, pixelsPerLine, phase)
             context:begin_path()
             context:move_to(x, 0)
             context:line_to(x, height)
             context:stroke()
         end
         context.stroke_color = primaryColor
+    end
+
+    function module.drawBarBeatGrid(context, visibleLines, pixelsPerLine, height, lpb, offset, phase)
+        local mode = preferences.gridVLines.value
+        if mode ~= 2 and mode ~= 3 then return end
+        local group = mode == 2 and lpb * 4 or lpb
+        local function drawLines(interval, shade)
+            context.stroke_color = colors.shadeColor(colors.colorBaseGridColor,
+                preferences.outOfNoteScaleShadingAmount.value + shade)
+            for line = -offset % interval, visibleLines, interval do
+                local x = geometry.lineToX(line, pixelsPerLine, phase)
+                context:begin_path()
+                context:move_to(x, 0)
+                context:line_to(x, height)
+                context:stroke()
+            end
+        end
+        drawLines(group, 0.5)
+        if mode == 2 then drawLines(lpb, 0.25) end
+
+        context.fill_color = {0, 0, 0, 100 * preferences.oddBarsShadingAmount.value}
+        local first = (-offset + group) % (2 * group) - 2 * group
+        for line = first, visibleLines, 2 * group do
+            local x = geometry.lineToX(line, pixelsPerLine, phase)
+            context:fill_rect(x, 0, group * pixelsPerLine, height)
+        end
     end
 
     local function drawSongPreview(context, width, rowHeight, activeRows)
@@ -108,27 +136,27 @@ return function(modules)
         end
     end
 
-    local function drawPatternBoundaries(context, width, height)
+    function module.drawPatternBoundary(context, x, height)
+        local base = colors.colorBaseGridColor
+        local brightness = 0.2126 * base[1] + 0.7152 * base[2] + 0.0722 * base[3]
+        x = math.floor(x + 0.5) - 1
+        context.fill_color = colors.shadeColor(base, 0.82)
+        context:fill_rect(x, 0, 2, height)
+        if brightness < 44 then
+            context.fill_color = {76, 84, 89, 255}
+            context:fill_rect(x + 1, 0, 1, height)
+        end
+    end
+
+    local function drawPatternBoundaries(context, width, height, phase)
         local songView = geometry.songView
         local firstVisible = geometry.horizontalPhase
         local visibleEnd = firstVisible + geometry.horizontalSpan()
-        local base = colors.colorBaseGridColor
-        local separator = colors.shadeColor(base, 0.82)
-        local brightness = 0.2126 * base[1] + 0.7152 * base[2] + 0.0722 * base[3]
-        local darkGrid = brightness < 44
-        local function addBoundary(column)
-            if column > firstVisible and column < visibleEnd then
-                local x = math.floor(geometry.lineToX(column, width) + 0.5) - 1
-                context.fill_color = separator
-                context:fill_rect(x, 0, 2, height)
-                if darkGrid then
-                    context.fill_color = {76, 84, 89, 255}
-                    context:fill_rect(x + 1, 0, 1, height)
-                end
-            end
-        end
         for _, slot in ipairs(songView.visibleSlots()) do
-            addBoundary(slot.start - songView.start)
+            local column = slot.start - songView.start
+            if column > firstVisible and column < visibleEnd then
+                module.drawPatternBoundary(context, geometry.lineToX(column, width, phase), height)
+            end
         end
     end
 
@@ -342,6 +370,7 @@ return function(modules)
     end
 
     function module.createPianoRollDialog(gridWidth, gridHeight, gridStepSizeW, gridStepSizeH)
+        local laneHeight = 5 * gridStepSizeH
         noteControls = {}
         local stepY, stepHeight = timelineModule.positionStepGeometry(gridStepSizeH)
         local playCursor = module.vb:stack {
@@ -409,6 +438,7 @@ return function(modules)
                         local gW = geometry.horizontalColumns()
                         local canvasWidth = context.size.width
                         local w = geometry.pixelsPerLine(canvasWidth)
+                        local rasterPhase = geometry.gridViewportPixel(w) / w - geometry.stepOffset
                         local h = gridStepSizeH
                         local target = host.noteTarget()
                         if not target then
@@ -450,15 +480,16 @@ return function(modules)
 
                         local secondaryLineColor = colors.shadeColor(colors.colorBaseGridColor,
                             preferences.outOfNoteScaleShadingAmount.value + 0.1)
-                        module.drawVerticalGrid(context, gW, w, h * gH, primaryLineColor, secondaryLineColor)
+                        module.drawVerticalGrid(context, gW, w, h * gH, primaryLineColor, secondaryLineColor,
+                            geometry.stepOffset, rasterPhase)
 
                         --simple 3d emboss effect
                         if preferences.gridEmbossEffectAmount.value > 0 then
                             context.stroke_color = { 255, 255, 255, 30 * preferences.gridEmbossEffectAmount.value }
                             for x = 0, gW do
                                 context:begin_path()
-                                context:move_to(geometry.lineToX(x, w) + 1, 0)
-                                context:line_to(geometry.lineToX(x, w) + 1, h * gH)
+                                context:move_to(geometry.lineToX(x, w, rasterPhase) + 1, 0)
+                                context:line_to(geometry.lineToX(x, w, rasterPhase) + 1, h * gH)
                                 context:stroke()
                             end
                             for y = 0, gH do
@@ -494,50 +525,7 @@ return function(modules)
                             end
                         end
 
-                        --bar lines
-                        for x = 0, gW do
-                            if (preferences.gridVLines.value == 2 and (x + geometry.stepOffset) % (lpb * 4) == 0) or
-                                (preferences.gridVLines.value == 3 and (x + geometry.stepOffset) % lpb == 0)
-                            then
-                                context:begin_path()
-                                context:move_to(geometry.lineToX(x, w), 0)
-                                context:line_to(geometry.lineToX(x, w), h * gH)
-                                context:stroke()
-                            end
-                        end
-
-                        --beat lines
-                        context.stroke_color = colors.shadeColor(colors.colorBaseGridColor,
-                            preferences.outOfNoteScaleShadingAmount.value + 0.25)
-                        for x = 0, gW do
-                            if (preferences.gridVLines.value == 2 and (x + geometry.stepOffset) % lpb == 0)
-                            then
-                                context:begin_path()
-                                context:move_to(geometry.lineToX(x, w), 0)
-                                context:line_to(geometry.lineToX(x, w), h * gH)
-                                context:stroke()
-                            end
-                        end
-
-                        --bar/beat coloring
-                        context.fill_color = { 0, 0, 0, 100 * preferences.oddBarsShadingAmount.value }
-                        for x = lpb * -8, gW do
-                            if (preferences.gridVLines.value == 2 and (x + geometry.stepOffset + (lpb * 4)) % (lpb * 8) == 0) or
-                                (preferences.gridVLines.value == 3 and (x + geometry.stepOffset + lpb) % (lpb * 2) == 0)
-                            then
-                                context:begin_path()
-                                context:move_to(geometry.lineToX(x, w), 0)
-                                if preferences.gridVLines.value == 3 then
-                                    context:line_to(geometry.lineToX(x + lpb, w), 0)
-                                    context:line_to(geometry.lineToX(x + lpb, w), h * gH)
-                                else
-                                    context:line_to(geometry.lineToX(x + (lpb * 4), w), 0)
-                                    context:line_to(geometry.lineToX(x + (lpb * 4), w), h * gH)
-                                end
-                                context:line_to(geometry.lineToX(x, w), h * gH)
-                                context:fill()
-                            end
-                        end
+                        module.drawBarBeatGrid(context, gW, w, h * gH, lpb, geometry.stepOffset, rasterPhase)
 
                         local songMode = geometry.songView and geometry.songView.enabled()
                         if songMode then
@@ -554,7 +542,7 @@ return function(modules)
                             context:fill_rect(0, activeRows * h, context.size.width, (gH - activeRows) * h)
                         end
                         if songMode then
-                            drawPatternBoundaries(context, w, activeRows * h)
+                            drawPatternBoundaries(context, w, activeRows * h, rasterPhase)
                         end
                     end
                 },
@@ -580,7 +568,7 @@ return function(modules)
                     grid.recordCanvasRender("selection")
                     context.stroke_color = colors.colorStepOn
                     local preview = mouse.xypadpos.previewmode or mouse.songScrubActive()
-                    context.line_width = preview and 4 or 2
+                    context.line_width = preview and 4 or geometry.selectionOutlineWidth
                     context:begin_path()
                     if preview then
                         -- Draws a vertical line in preview mode
@@ -790,6 +778,9 @@ return function(modules)
                                     module.noteSlider,
                                     whiteKeys,
                                 },
+                                noteLane.createDivider("note_lane_left_divider",
+                                    geometry.pianoKeyWidth + module.noteSlider.width),
+                                noteLane.createModePanel(geometry.pianoKeyWidth + module.noteSlider.width, laneHeight),
                                 module.vb:space {
                                     height = 2
                                 },
@@ -839,6 +830,8 @@ return function(modules)
                             module.vb:column {
                                 spacing = -1,
                                 pianorollColumns,
+                                noteLane.createDivider("note_lane_grid_divider", gridStepSizeW * gridWidth),
+                                noteLane.createView(gridStepSizeW * gridWidth, laneHeight),
                                 module.vb:space {
                                     height = 2
                                 },
@@ -1007,6 +1000,16 @@ return function(modules)
                                                             tooltip = "Preferences ...",
                                                             notifier = function()
                                                                 preferencesDialog.showPreferences()
+                                                            end,
+                                                        },
+                                                        module.vb:button {
+                                                            id = "note_lane_toggle",
+                                                            bitmap = "Icons/Automation_Envelope.bmp",
+                                                            width = 24,
+                                                            color = preferences.showNoteLane.value and colors.colorStepOn or {0, 0, 0},
+                                                            tooltip = "Show/Hide note velocity and pan",
+                                                            notifier = function()
+                                                                noteLane.setVisible(not preferences.showNoteLane.value)
                                                             end,
                                                         },
                                                         module.vb:button {

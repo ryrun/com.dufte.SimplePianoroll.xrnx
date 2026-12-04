@@ -446,26 +446,13 @@ return function(modules)
         if notes then
             for _, note in pairs(notes) do
                 if grid.noteData[note.index] == note.data then
-                    local button = grid.getNoteButtons(note.index)
                     if highlight then
                         n = n + 1
                         module.notesOnStep[n] = note.note
                     end
                     rows[note.row] = note.note
-                    if button then
-                        if highlight then
-                            if not grid.noteData[note.index] or not selection.noteInSelection(grid.noteData[note.index]) then
-                                if preferences.useTrackColorFor.value == 2 then
-                                    button.color = dialog.vbw["trackcolor"].color
-                                else
-                                    button.color = colors.colorNoteHighlight
-                                end
-                            end
-                        else
-                            if not grid.noteData[note.index] or not selection.noteInSelection(grid.noteData[note.index]) then
-                                button.color = colors.colorNoteVelocity(note.vel, nil, nil, note.ins)
-                            end
-                        end
+                    if not selection.noteInSelection(note.data) then
+                        colors.setNoteColor(note.data, highlight)
                     end
                 end
             end

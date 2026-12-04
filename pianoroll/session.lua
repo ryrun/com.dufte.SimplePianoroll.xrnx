@@ -215,6 +215,7 @@ return function(modules)
     end
 
     local function suspendNoteEditing()
+        if modules.noteLane and preferences.showNoteLane.value then modules.noteLane.reset() end
         editor.afterEditProcessTime = nil
         module.refreshStates.blockLineModifier = false
         module.refreshStates.refreshHistogram = false
@@ -705,6 +706,7 @@ return function(modules)
     local function openWindow(hidden)
         --only create pianoroll grid, when window is not created and not visible
         if not dialog.windowObj or not dialog.windowObj.visible then
+            if modules.noteLane and preferences.showNoteLane.value then modules.noteLane.reset() end
             cancelNoteDrag()
             input.clearHeldNotes()
             timeline.lastStepOn = nil

@@ -35,6 +35,14 @@ return function(modules)
                                 style = "strong",
                                 align = "center",
                             },
+                            auxiliaryUi.vbp:row {
+                                auxiliaryUi.vbp:checkbox {
+                                    id = "show_note_lane",
+                                    value = preferences.showNoteLane.value,
+                                    notifier = function(value) modules.noteLane.setVisible(value) end,
+                                },
+                                auxiliaryUi.vbp:text {text = "Show note velocity and pan"},
+                            },
                             auxiliaryUi.vbp:horizontal_aligner {
                                 mode = "justify",
                                 auxiliaryUi.vbp:text {text = "Pattern view:", width = "50%"},
@@ -1235,6 +1243,7 @@ return function(modules)
                                         "Are you sure you want to reset all settings to their default values?",
                                         { "Yes", "No" }
                                     ) == "Yes" then
+                                    modules.noteLane.setVisible(defaultPreferences.showNoteLane)
                                     for key in pairs(defaultPreferences) do
                                         if preferences[key] then
                                             preferences[key].value = defaultPreferences[key]
@@ -1284,6 +1293,7 @@ return function(modules)
             auxiliaryUi.vbwp.midi.value = #newList
         end
         auxiliaryUi.vbwp.song_sequence_view.value = preferences.songSequenceView.value and 2 or 1
+        auxiliaryUi.vbwp.show_note_lane.value = preferences.showNoteLane.value
         if not auxiliaryUi.dialogVars.preferencesObj or not auxiliaryUi.dialogVars.preferencesObj.visible then
             auxiliaryUi.dialogVars.preferencesObj = host.app:show_custom_dialog(
                 "Preferences - " .. "Simple Pianoroll v" .. host.manifest:property("Version").value, auxiliaryUi.dialogVars

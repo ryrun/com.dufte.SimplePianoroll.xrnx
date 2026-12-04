@@ -12,6 +12,7 @@ return function(modules)
     local dialog = modules.dialog
     local module = modules.grid
     local timeline = modules.timeline
+    local noteLane = modules.noteLane
     local ghostLayer = require("pianoroll.ui.ghost_layer")(modules)
 
     module.noteOnStep = {}
@@ -199,12 +200,12 @@ return function(modules)
     local dragMeasurement, canvasMeasurement
 
     local function newCanvasMeasurement()
-        return {background = 0, ghost = 0, selection = 0, position = 0, ruler = 0}
+        return {background = 0, ghost = 0, selection = 0, position = 0, ruler = 0, noteLane = 0}
     end
 
     local function formatCanvasMeasurement(result)
-        return string.format("%d background renders, %d ghost renders, %d selection renders, %d position bar renders, %d timeline ruler renders",
-            result.background, result.ghost, result.selection, result.position, result.ruler)
+        return string.format("%d background renders, %d ghost renders, %d selection renders, %d position bar renders, %d timeline ruler renders, %d note lane renders",
+            result.background, result.ghost, result.selection, result.position, result.ruler, result.noteLane)
     end
 
     function module.recordCanvasRender(layer)
@@ -449,7 +450,6 @@ return function(modules)
                 if current_note_rowIndex >= 1 and current_note_rowIndex <= geometry.gridHeight then
                     if current_note_step <= gW and current_note_len > 0 then
                         retriggerWidth = 0
-                        delayWidth = 0
                         addWidth = 0
                         cutValue = nil
                         local cutOnNoteLine = false
@@ -467,8 +467,6 @@ return function(modules)
                                 if geometry.stepOffset >= current_note_line then
                                     goto continue
                                 end
-                            elseif current_note_vel >= 416 and current_note_vel <= 431 then
-                                delayWidth = current_note_vel
                             elseif current_note_vel >= 432 and current_note_vel <= 447 then
                                 retriggerWidth = current_note_vel
                             end
@@ -481,30 +479,20 @@ return function(modules)
                                 if not cutValue or (cutValue > 0 and current_note_pan < cutValue) then
                                     cutValue = current_note_pan
                                 end
-                            elseif current_note_pan >= 416 and current_note_pan <= 431 then
-                                delayWidth = current_note_pan
                             elseif current_note_pan >= 432 and current_note_pan <= 447 then
                                 retriggerWidth = current_note_pan
                             end
                         end
 
-                        if delayWidth > 0 then
-                            delayWidth = delayWidth - 416
-                            if delayWidth < ticksPerLine then
-                                delayWidth = l_math_floor(0x100 / ticksPerLine * delayWidth)
-                            else
-                                delayWidth = 0
-                            end
-                        end
-
-                        local hasTickDelay = delayWidth > 0
+                        local hasTickDelay
+                        delayWidth, hasTickDelay = geometry.noteStartDelay(
+                            current_note_vel, current_note_pan, current_note_dly, target)
                         local endStep = current_note_step - 1 + current_note_len
                         local cutTicks = cutValue and cutValue - 192
                         if cutTicks and cutTicks < ticksPerLine then
                             endStep = endStep - 1 + cutTicks / ticksPerLine
                         end
                         if l_song_st.delay_column_visible then
-                            delayWidth = l_math_max(current_note_dly, delayWidth)
                             addWidth = current_note_end_dly
                         end
                         if cutOnNoteLine and hasTickDelay and cutTicks < ticksPerLine then
@@ -654,6 +642,7 @@ return function(modules)
         if #renderNotes > 0 then
             module.drawNotesToGrid(renderNotes, reusableViews)
         end
+        if noteLane and preferences.showNoteLane.value then noteLane.refresh() end
         views.pianorollColumns.visible = true
     end
 
@@ -817,6 +806,7 @@ return function(modules)
         module.noteData = {}
         module.noteOnStep = {}
         playbackEntries = {}
+        if noteLane and preferences.showNoteLane.value then noteLane.refresh() end
         session.takePatternLineChanges()
         session.refreshStates.refreshPianoRollNeeded = false
     end
@@ -931,6 +921,7 @@ return function(modules)
         if newNotes_length > 0 then
             module.drawNotesToGrid(newNotes)
         end
+        if noteLane and preferences.showNoteLane.value then noteLane.refresh(next(changedLines) == nil) end
 
         if not target.isPhrase then session.markPatternNotesCurrent() end
 

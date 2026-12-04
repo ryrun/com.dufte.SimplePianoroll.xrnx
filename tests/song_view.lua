@@ -47,7 +47,7 @@ local modules = {
     preview = {}, selection = {}, controls = {checkMode = function(mode)
         return (previewMode and mode == "preview") or (penMode and mode == "pen")
     end},
-    colors = {setKeyboardKeyColor = function() end},
+    colors = {setKeyboardKeyColor = function() end, setNoteColor = function() end},
     session = {refreshStates = {}, pauseFollowPlayerWhileEditing = function(force)
         assert(force)
         if song.transport.follow_player then

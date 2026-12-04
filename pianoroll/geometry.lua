@@ -6,6 +6,7 @@ return function(modules)
 
     module.stepOffset = 0
     module.horizontalPhase = 0
+    module.selectionOutlineWidth = 2
     module.songView = require("pianoroll.song_view")(modules)
     local pitchCount = 120
     local foldedPitches, foldedIndices
@@ -141,6 +142,25 @@ return function(modules)
     -- Coordinates inside the viewport use zero-based lines relative to the integer step offset.
     function module.lineToX(line, pixelsPerLine, phase)
         return (line - (phase or module.horizontalPhase)) * pixelsPerLine
+    end
+
+    -- Native canvas origins are whole pixels. Snap both rasters to the same viewport pixel.
+    function module.gridViewportPixel(pixelsPerLine)
+        return math.floor((module.stepOffset + module.horizontalPhase) * pixelsPerLine + 0.5)
+    end
+
+    function module.noteStartDelay(volume, pan, delay, target)
+        local columns = target.columns
+        local tickDelay = 0
+        if columns.volume_column_visible and volume >= 416 and volume <= 431 then
+            tickDelay = volume - 416
+        end
+        if columns.panning_column_visible and pan >= 416 and pan <= 431 then
+            tickDelay = pan - 416
+        end
+        local tickOffset = tickDelay > 0 and tickDelay < target.tpl
+            and math.floor(256 / target.tpl * tickDelay) or 0
+        return math.max(tickOffset, columns.delay_column_visible and delay or 0), tickOffset > 0
     end
 
     function module.xToLine(x, pixelsPerLine)

@@ -32,6 +32,7 @@ local initializers = {
     { "timeline", require("pianoroll.ui.timeline") },
     { "toolbar", require("pianoroll.ui.toolbar") },
     { "toolPanel", require("pianoroll.ui.tool_panel") },
+    { "noteLane", require("pianoroll.ui.note_lane") },
 }
 for _, entry in ipairs(initializers) do
     modules[entry[1]] = {}

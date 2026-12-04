@@ -1,0 +1,312 @@
+local function view(properties)
+    properties.origin = {x = 0, y = 0}
+    properties.size = {width = properties.width, height = properties.height}
+    if properties.visible == nil then properties.visible = true end
+    properties.children = {properties[1]}
+    properties.views = properties.children
+    function properties:add_child(child) self.children[#self.children + 1] = child end
+    function properties:remove_child(child)
+        for index, value in ipairs(self.children) do
+            if child == value then table.remove(self.children, index) return end
+        end
+        error("Unknown lane child")
+    end
+    return properties
+end
+
+local canvasUpdates, overlayUpdates, undoCount, delayReads = 0, 0, 0, 0
+local vb = {stack = function(_, props) return view(props) end}
+vb.column, vb.popup, vb.button, vb.space, vb.row = vb.stack, vb.stack, vb.stack, vb.stack, vb.stack
+function vb:canvas(props)
+    function props:update()
+        if self.mode == "plain" then canvasUpdates = canvasUpdates + 1 else overlayUpdates = overlayUpdates + 1 end
+    end
+    return view(props)
+end
+
+local sequence, columns = {lines = {}}, {
+    visible_note_columns = 2,
+    volume_column_visible = true, panning_column_visible = true, delay_column_visible = true,
+}
+local target = {sequence = sequence, columns = columns, tpl = 12, numberOfLines = 64}
+local pen = true
+local colors = {{20, 40, 60}, {80, 90, 100}}
+local input = {modifier = {}}
+function input.updatePointerModifiers(flags) input.modifier.keyControl = flags.control end
+local modules = {
+    host = {song = {selected_sequence_index = 1}, noteTarget = function() return target end,
+        canEditNotes = function() return true end},
+    dialog = {vb = vb, vbw = {note_lane_toggle = {}}},
+    geometry = {gridWidth = 10, noteOffset = 48},
+    grid = {noteData = {}, noteOnStep = {}, recordCanvasRender = function() end},
+    colors = {colorBaseGridColor = {12, 12, 12}, colorStepOn = {40, 50, 60}},
+    settings = {preferences = {showNoteLane = {value = false}, gridXZoom = {value = 1},
+        gridVLines = {value = 2}, gridEmbossEffectAmount = {value = 0},
+        outOfNoteScaleShadingAmount = {value = 0.1}, oddBarsShadingAmount = {value = 0.2}}},
+    controls = {checkMode = function() return pen end},
+    input = input,
+    selection = {noteSelection = {}},
+    timeline = {},
+    editor = {setUndoDescription = function() undoCount = undoCount + 1 end},
+    session = {refreshStates = {}},
+    auxiliaryUi = {vbwp = {show_note_lane = {}}},
+    noteLane = {},
+    pattern = {},
+}
+local grid, geometry, selection = modules.grid, modules.geometry, modules.selection
+local lane = modules.noteLane
+require("pianoroll.geometry")(modules)
+require("pianoroll.pattern")(modules)
+require("pianoroll.ui.note_lane")(modules)
+local delay = geometry.noteStartDelay
+function geometry.noteStartDelay(...)
+    delayReads = delayReads + 1
+    return delay(...)
+end
+function grid.noteRowForIndex(note) return note end
+function grid.findNoteAt(step, pitch, column)
+    for _, note in pairs(grid.noteData) do
+        if note.step == step and note.note == pitch and note.column == column then return note end
+    end
+end
+function grid.getNoteButtons(key)
+    local note = grid.noteData[key]
+    return note and {color = colors[note.ins]}
+end
+function selection.noteInSelection(note)
+    for index, selected in ipairs(selection.noteSelection) do
+        if selected.line == note.line and selected.column == note.column then return index end
+    end
+end
+function selection.updateNoteSelection(notes, clear)
+    assert(clear)
+    selection.noteSelection = notes or {}
+end
+function modules.colors.setNoteColor(note) lane.setNoteColor(note, colors[note.ins]) end
+modules.colors.colorNoteVelocity = function(_, _, _, instrument) return colors[instrument] end
+
+local function addNote(line, column, volume, pan, instrument, delay)
+    local row = sequence.lines[line] or {cells = {}, note_column = function(self, index) return self.cells[index] end}
+    sequence.lines[line] = row
+    local cell = {note_value = 57 + column, volume_string = volume, panning_string = pan}
+    row.cells[column] = cell
+    local key = line .. "_" .. column
+    grid.noteData[key] = {
+        idx = key, step = line, line = line, column = column, note = cell.note_value, ins = instrument,
+        vel = modules.pattern.fromRenoiseHex(volume) or 255, pan = modules.pattern.fromRenoiseHex(pan) or 255,
+        dly = delay or 0,
+    }
+    return cell
+end
+
+local first = addNote(1, 1, "..", "..", 1)
+local effect = addNote(3, 1, "C6", "Q6", 2)
+local low = addNote(5, 1, "20", "00", 1)
+local high = addNote(5, 2, "60", "80", 2)
+local last = addNote(9, 1, "30", "40", 1, 128)
+local leftDivider = lane.createDivider("note_lane_left_divider", 80)
+local gridDivider = lane.createDivider("note_lane_grid_divider", 160)
+modules.dialog.vbw.note_lane_left_divider, modules.dialog.vbw.note_lane_grid_divider = leftDivider, gridDivider
+local modes = lane.createModePanel(80, 80)
+local graph = lane.createView(160, 80)
+local function event(kind, x, y, shift, control, button, meta)
+    button = button or "left"
+    graph.mouse_handler({
+        type = kind, position = {x = x, y = y}, button = button,
+        modifier_flags = {shift = shift, control = control, meta = meta}, button_flags = {[button] = kind ~= "up"},
+    })
+end
+local function click(x, y, shift)
+    event("down", x, y, shift)
+    event("up", x, y, shift)
+end
+local function handle(index) return graph.children[2].children[index * 2] end
+
+lane.refresh()
+assert(delayReads == 0 and canvasUpdates == 0 and #graph.children == 0)
+lane.setVisible(true)
+lane.refresh()
+assert(graph.visible and modes.visible and modules.auxiliaryUi.vbwp.show_note_lane.value)
+assert(leftDivider.visible and gridDivider.visible and gridDivider.height == 6)
+local firstBar = graph.children[2].children[1]
+assert(handle(1).size.width == 10 and firstBar.size.width == 6)
+assert(firstBar.origin.y + firstBar.size.height == graph.height)
+assert(canvasUpdates == 1 and delayReads == 5)
+assert(handle(1).origin.x == 0 and handle(1).origin.y == 1) -- Empty velocity is 127.
+assert(handle(2).origin.x == 40 and handle(2).tooltip:find("C6", 1, true))
+assert(handle(3).color == colors[1] and handle(4).color == colors[2])
+assert(handle(5).origin.x == 136) -- The delay column shifts the start by half a line.
+
+-- A rectangle around the high handle misses the low handle at the same X.
+event("move", 66, 22)
+assert(graph.cursor == "pencil")
+event("down", 60, 16, false, true)
+event("drag", 70, 26, false, true)
+local overlay = graph.children[3]
+assert(overlay.visible and overlay.mode == "transparent" and overlayUpdates == 2 and canvasUpdates == 1)
+local path = {}
+local function recordPoint(_, x, y) path[#path + 1] = x .. "," .. y end
+local context = {
+    begin_path = function() end,
+    move_to = recordPoint,
+    line_to = recordPoint,
+    stroke = function(view)
+        assert(view.line_width == 2 and view.stroke_color == modules.colors.colorStepOn)
+    end,
+}
+overlay.render(context)
+assert(table.concat(path, " ") == "60,16 70,16 70,26 60,26 60,16")
+event("up", 70, 26, false, true)
+assert(#selection.noteSelection == 1 and selection.noteSelection[1].column == 2)
+assert(not overlay.visible and high.volume_string == "60")
+event("down", 54, 38)
+assert(handle(4).origin.y == 35) -- 10 pixels left of the bar.
+event("drag", 80, 38)
+assert(high.volume_string == "60") -- Preview before the single committed undo action.
+event("up", 80, 38)
+assert(high.volume_string == "43" and low.volume_string == "20" and effect.volume_string == "C6")
+assert(undoCount == 1 and canvasUpdates == 1)
+event("down", 22, 38, false, false, "right")
+assert(#selection.noteSelection == 0)
+-- macOS Control-click can arrive as a right-button gesture with the meta flag.
+event("down", 60, 34, false, false, "right", true)
+event("drag", 70, 43, false, false, "right", true)
+event("up", 70, 43, false, false, "right", true)
+assert(#selection.noteSelection == 1 and selection.noteSelection[1].column == 2)
+event("down", 22, 38, false, false, "right")
+
+-- A ramp commits all changed notes together and preserves the effect field.
+click(0, 76)
+assert(first.volume_string == "01" and undoCount == 2)
+click(136, 4, true)
+assert(low.volume_string == "3C" and high.volume_string == "3C" and last.volume_string == "7F")
+assert(undoCount == 3 and effect.volume_string == "C6" and canvasUpdates == 1)
+click(136, 76)
+click(0, 4, true)
+assert(first.volume_string == "7F" and last.volume_string == "01" and low.volume_string == "44")
+assert(undoCount == 5)
+
+modes.children[1].notifier(2)
+assert(canvasUpdates == 2 and handle(1).origin.y == 37) -- Empty pan is centered.
+assert(handle(2).tooltip:find("Q6", 1, true))
+assert(handle(3).origin.y == 1 and handle(4).origin.y == 73)
+local leftPanBar, rightPanBar = graph.children[2].children[5], graph.children[2].children[7]
+assert(leftPanBar.origin.y + leftPanBar.size.height == 42 and rightPanBar.origin.y == 38)
+pen = false
+event("move", 58, 4)
+assert(graph.cursor == "resize_vertical")
+event("move", 79, 4)
+assert(graph.cursor == "resize_vertical")
+event("down", 66, 4)
+event("drag", 66, 76)
+event("up", 66, 76)
+assert(low.panning_string == "80" and effect.panning_string == "Q6" and undoCount == 6)
+
+-- The lane moves its raster at the same snapped pixel as the Piano Grid.
+local previousOrigin = graph.children[1].origin.x
+geometry.horizontalPhase = 0.23
+lane.refresh()
+assert(canvasUpdates == 2 and graph.children[1].origin.x == previousOrigin - 4)
+lane.refresh()
+assert(canvasUpdates == 2)
+local previousReads = delayReads
+geometry.noteOffset = 49
+lane.refresh(true)
+assert(delayReads == previousReads and canvasUpdates == 2)
+geometry.stepOffset = 12
+lane.refresh()
+assert(canvasUpdates == 3)
+
+-- Switching to another target clears the old gesture and removes old markers.
+pen = true
+sequence = {lines = {}}
+target = {isPhrase = true, sequence = sequence, columns = columns, tpl = 12, numberOfLines = 64}
+grid.noteData = {}
+geometry.stepOffset, geometry.horizontalPhase = 0, 0
+local phrase = addNote(1, 1, "..", "00", 2)
+lane.refresh()
+assert(handle(1).visible and not handle(2).visible)
+click(16, 76, true) -- 10 pixels right of the 6-pixel bar.
+assert(phrase.panning_string == "80" and undoCount == 7)
+local rendersBeforeDisable = canvasUpdates
+lane.setVisible(false)
+lane.setNoteColor(grid.noteData["1_1"], colors[1])
+previousReads = delayReads
+lane.refresh()
+event("down", 0, 0)
+assert(not graph.visible and not modes.visible and #graph.children == 0)
+assert(not leftDivider.visible and not gridDivider.visible)
+assert(delayReads == previousReads and canvasUpdates == rendersBeforeDisable and undoCount == 7)
+
+-- Nearby delayed notes are separate targets even inside the same brush hit zone.
+sequence = {lines = {}}
+target = {sequence = sequence, columns = columns, tpl = 12, numberOfLines = 6}
+grid.noteData = {}
+local sharedStart = addNote(5, 1, "..", "00", 1)
+local delayedStart = addNote(5, 2, "..", "00", 2, 16)
+click(67, 40) -- Disabled lane leaves both notes untouched.
+assert(sharedStart.panning_string == "00" and delayedStart.panning_string == "00")
+lane.setVisible(true)
+lane.refresh()
+click(67, 40)
+assert(sharedStart.panning_string == "40" and delayedStart.panning_string == "00")
+
+-- A follow-up ramp starts at the release point of the previous gesture.
+event("down", 10, 25)
+event("drag", 25, 45)
+event("up", 35, 50)
+event("down", 67, 15, true)
+path = {}
+graph.children[3].render({
+    begin_path = function() end, move_to = recordPoint, line_to = recordPoint, stroke = function() end,
+})
+assert(table.concat(path, " ") == "35,50 67,15")
+event("up", 67, 15, true)
+local storedPan = tonumber(sharedStart.panning_string, 16)
+local storedY = math.floor(4 + storedPan / 128 * 72 + 0.5)
+assert(storedY ~= 15)
+event("down", 100, 25, true)
+path = {}
+graph.children[3].render({
+    begin_path = function() end, move_to = recordPoint, line_to = recordPoint, stroke = function() end,
+})
+assert(table.concat(path, " ") == "67," .. storedY .. " 100,25")
+event("up", 100, 25, true)
+
+-- The cached Song Sequence background darkens both sides of the active pattern.
+modules.settings.preferences.songSequenceView = {value = true}
+geometry.stepOffset, geometry.horizontalPhase = -2, 0.23
+target.lpb = 4
+lane.refresh()
+local shadeRects = {}
+local boundaries = {}
+local horizontalLines = {}
+modules.dialog.drawPatternBoundary = function(_, x, height)
+    assert(height == graph.height)
+    boundaries[#boundaries + 1] = x
+end
+local background = graph.children[1]
+modules.colors.shadeColor = function(color) return color end
+modules.dialog.drawVerticalGrid = function(_, _, scale, _, _, _, offset, phase)
+    local laneX = background.origin.x + geometry.lineToX(-offset, scale, phase)
+    assert(laneX == -geometry.gridViewportPixel(scale))
+end
+modules.dialog.drawBarBeatGrid = function(_, _, scale, _, lpb, offset, phase)
+    local laneX = background.origin.x + geometry.lineToX(-offset, scale, phase)
+    assert(lpb == 4 and laneX == -geometry.gridViewportPixel(scale))
+end
+background.render({
+    size = {width = background.width},
+    begin_path = function() end,
+    move_to = function(_, _, y) horizontalLines[#horizontalLines + 1] = y end,
+    line_to = function() end, stroke = function() end,
+    fill_rect = function(context, x, _, w)
+        if context.fill_color[4] == 78 then shadeRects[#shadeRects + 1] = {x, w} end
+    end,
+})
+local activeStart = -geometry.gridViewportPixel(16) - background.origin.x
+local activeEnd = activeStart + 6 * 16
+assert(#shadeRects == 2 and shadeRects[1][1] == 0 and shadeRects[1][2] == activeStart)
+assert(shadeRects[2][1] == activeEnd and shadeRects[2][2] == background.width - activeEnd)
+assert(#boundaries == 2 and boundaries[1] == activeStart and boundaries[2] == activeEnd)
+assert(table.concat(horizontalLines, ",") == "20,40,60")

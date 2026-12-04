@@ -181,8 +181,11 @@ return function(modules)
     --function set set note button colors
     function module.setNoteColor(note_data, isOnStep, isInSelection)
         local nB = grid.getNoteButtons(note_data.idx)
-        if nB then
-            nB.color = module.colorNoteVelocity(note_data.vel, isOnStep, isInSelection, note_data.ins)
+        local laneVisible = modules.noteLane and preferences.showNoteLane.value
+        if nB or laneVisible then
+            local color = module.colorNoteVelocity(note_data.vel, isOnStep, isInSelection, note_data.ins)
+            if nB then nB.color = color end
+            if laneVisible then modules.noteLane.setNoteColor(note_data, color) end
         end
     end
 
