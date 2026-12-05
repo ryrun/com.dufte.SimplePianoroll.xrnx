@@ -392,6 +392,7 @@ return function(modules)
             module.refreshStates.updateGridCanvas = true
             module.refreshStates.refreshPianoRollNeeded = true
             module.refreshStates.refreshTimeline = true
+            if not host.isPhraseMode() then module.refreshStates.refreshControls = true end
         end)
         host.song.instruments_observable:add_notifier(function()
             observeInstruments(host.song.instruments)
@@ -604,6 +605,7 @@ return function(modules)
             --refresh when preferences is closed
             if (not auxiliaryUi.dialogVars.preferencesObj or (auxiliaryUi.dialogVars.preferencesObj and not auxiliaryUi.dialogVars.preferencesObj.visible)) and module.refreshStates.refreshAfterPreferencesClose then
                 module.refreshStates.refreshAfterPreferencesClose = false
+                module.refreshStates.refreshControls = true
                 module.refreshStates.refreshPianoRollNeeded = true
                 module.refreshStates.updateGridCanvas = true
                 module.refreshStates.refreshTimeline = true

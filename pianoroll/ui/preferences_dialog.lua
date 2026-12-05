@@ -879,6 +879,18 @@ return function(modules)
                             auxiliaryUi.vbp:horizontal_aligner {
                                 mode = "justify",
                                 auxiliaryUi.vbp:text {
+                                    text = "Note length display:",
+                                    width = "50%",
+                                },
+                                auxiliaryUi.vbp:popup {
+                                    width = "50%",
+                                    items = {"Lines", "Note values"},
+                                    bind = preferences.noteLengthDisplay,
+                                },
+                            },
+                            auxiliaryUi.vbp:horizontal_aligner {
+                                mode = "justify",
+                                auxiliaryUi.vbp:text {
                                     text = "Sort new notes by:",
                                     width = "50%"
                                 },

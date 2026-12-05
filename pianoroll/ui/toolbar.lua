@@ -201,28 +201,9 @@ return function(modules)
                     min = 1,
                     max = 512,
                     value = controls.currentNoteLength,
-                    notifier = function(number)
-                        if #selection.noteSelection > 0 and controls.currentNoteLength ~= number then
-                            editor.changeSizeSelectedNotes(number)
-                            session.refreshStates.refreshPianoRollNeeded = true
-                        end
-                        controls.currentNoteLength = number
-                        session.refreshStates.refreshControls = true
-                        --fix for bad keyevents of key handler, bug
-                        dialog.restoreFocus()
-                    end,
-                    tonumber = function(string)
-                        local lpb = host.noteTarget().lpb
-                        if string == "bar" then
-                            return lpb * 4
-                        elseif string == "beat" then
-                            return lpb
-                        end
-                        return tonumber(string)
-                    end,
-                    tostring = function(number)
-                        return tostring(number)
-                    end
+                    notifier = controls.setNoteLengthFromField,
+                    tonumber = controls.parseNoteLength,
+                    tostring = controls.formatNoteLength,
                 }, true),
                 dialog.vb:row {
                     spacing = -3,

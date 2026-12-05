@@ -412,18 +412,8 @@ return function(modules)
                                 min = 1,
                                 max = 512,
                                 value = controls.currentNoteLength,
-                                tonumber = function(string)
-                                    local lpb = host.noteTarget().lpb
-                                    if string == "bar" then
-                                        return lpb * 4
-                                    elseif string == "beat" then
-                                        return lpb
-                                    end
-                                    return tonumber(string)
-                                end,
-                                tostring = function(number)
-                                    return tostring(number)
-                                end
+                                tonumber = controls.parseNoteLength,
+                                tostring = controls.formatNoteLength,
                             }),
                         },
                         noteTool("button", {

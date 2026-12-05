@@ -181,6 +181,7 @@ modules.geometry.gridStepSizeH = 15
 modules.geometry.pianoKeyWidth = 64
 local preferences = modules.settings.preferences
 preferences.chordDetection = {value = true}
+preferences.noteLengthDisplay = {value = 1}
 preferences.notePreview = {value = true}
 preferences.phraseNotePreview = {value = true}
 preferences.scaleHighlightingType = {value = 1}
@@ -453,6 +454,27 @@ assert(modules.host.phraseContext.sample == 1)
 assert(views.ins.tooltip == "Snare [01] - Synth")
 
 assert(views.note_len.active and views.note_len.tonumber("beat") == 7)
+local arpLength = views.arp_notelen.value
+assert(views.note_len.tostring(2) == "2" and views.arp_notelen.tostring(3) == "3")
+preferences.noteLengthDisplay.value = 2
+refreshNoteControls()
+assert(views.note_len.tostring(2) == "1/14")
+assert(views.arp_notelen.value == arpLength)
+phraseA.lpb = 6
+phraseA.lpb_observable:notify()
+assert(states.refreshControls)
+refreshNoteControls()
+for _, field in ipairs({views.note_len, views.arp_notelen}) do
+    assert(field.tostring(1) == "1/16T" and field.tostring(3) == "1/8")
+    assert(field.tostring(2) == "1/8T" and field.tonumber("1/8T") == 2)
+    assert(field.tonumber("1/8") == 3 and field.tonumber("1/16") == nil)
+    assert(field.tonumber("bar") == 24 and field.tonumber(" 5 ") == 5)
+    assert(field.tonumber("1/0") == nil and field.tonumber("513") == nil)
+end
+assert(views.arp_notelen.value == arpLength)
+phraseA.lpb = 7
+phraseA.lpb_observable:notify()
+refreshNoteControls()
 local noteChanges = {}
 modules.selection.noteSelection = {{}}
 modules.editor.changePropertiesOfSelectedNotes = function(...)
@@ -647,6 +669,13 @@ song.selected_instrument_index = 2
 views.ins.notifier(1)
 assert(modules.controls.currentInstrument == 0 and song.selected_instrument_index == 1)
 song.transport.lpb = 4
+song.transport.lpb_observable:notify()
+assert(states.refreshControls)
+for _, field in ipairs({views.note_len, views.arp_notelen}) do
+    assert(field.tostring(1) == "1/16" and field.tostring(2) == "1/8" and field.tostring(3) == "1/8.")
+    assert(field.tostring(5) == "5/16" and field.tonumber("1/8.") == 3)
+    assert(field.tonumber("3/16") == 3 and field.tonumber("1/16T") == nil)
+end
 views.pianoKeys = {}
 views.gridresolution, views.gridresolutiontooltip = {}, {}
 views.canvas.height, views.canvas.update = 780, function() end

@@ -14,6 +14,76 @@ return function(modules)
     local timeline = modules.timeline
 
     module.currentNoteLength = 2
+    local displayedLengthLPB
+    local displayedLengthMode
+    local refreshingLengthFields = false
+
+    local function lengthLPB()
+        local target = host.noteTarget()
+        return target and target.lpb
+    end
+
+    local function isPowerOfTwo(value)
+        if value < 1 or value % 1 ~= 0 then return false end
+        while value % 2 == 0 do value = value / 2 end
+        return value == 1
+    end
+
+    function module.formatNoteLength(lines)
+        if preferences.noteLengthDisplay.value == 1 then return tostring(lines) end
+        local lpb = lengthLPB()
+        if not lpb then return tostring(lines) end
+        local wholeNote = 4 * lpb
+        local divisor, remainder = wholeNote, lines
+        while remainder ~= 0 do
+            divisor, remainder = remainder, divisor % remainder
+        end
+        local numerator, denominator = lines / divisor, wholeNote / divisor
+        if numerator == 3 and isPowerOfTwo(denominator / 2) then
+            return string.format("1/%d.", denominator / 2)
+        end
+        local tripletBase = 2 * denominator / (3 * numerator)
+        if denominator % 3 == 0 and isPowerOfTwo(tripletBase) then
+            return string.format("1/%dT", tripletBase)
+        end
+        return string.format("%d/%d", numerator, denominator)
+    end
+
+    function module.parseNoteLength(text)
+        local lpb = lengthLPB()
+        local lines = tonumber(text)
+        if lpb then
+            local unit = text:match("^%s*(%a+)%s*$")
+            local numerator, denominator, suffix = text:match("^%s*(%d+)%s*/%s*(%d+)([.Tt]?)%s*$")
+            if unit == "bar" then
+                lines = 4 * lpb
+            elseif unit == "beat" then
+                lines = lpb
+            elseif denominator and tonumber(denominator) > 0 then
+                lines = tonumber(numerator) * (4 * lpb) / tonumber(denominator)
+                if suffix ~= "" then
+                    if tonumber(numerator) ~= 1 or not isPowerOfTwo(tonumber(denominator)) then return end
+                    if suffix == "." then
+                        lines = lines * 3 / 2
+                    else
+                        lines = lines * 2 / 3
+                    end
+                end
+            end
+        end
+        if lines and lines >= 1 and lines <= 512 and lines % 1 == 0 then return lines end
+    end
+
+    function module.setNoteLengthFromField(lines)
+        if refreshingLengthFields then return end
+        if #modules.selection.noteSelection > 0 and module.currentNoteLength ~= lines then
+            modules.editor.changeSizeSelectedNotes(lines)
+            session.refreshStates.refreshPianoRollNeeded = true
+        end
+        module.currentNoteLength = lines
+        session.refreshStates.refreshControls = true
+        dialog.restoreFocus()
+    end
 
     module.currentNoteVelocity = 255
 
@@ -48,7 +118,27 @@ return function(modules)
     end
 
     local function refreshNoteParameters(columns)
-        dialog.vbw.note_len.value = module.currentNoteLength
+        local length = dialog.vbw.note_len
+        local lpb = lengthLPB()
+        local lengthMode = preferences.noteLengthDisplay.value
+        if lpb ~= displayedLengthLPB or lengthMode ~= displayedLengthMode then
+            displayedLengthLPB = lpb
+            displayedLengthMode = lengthMode
+            -- A ValueBox can keep its formatted text when assigned the same number.
+            -- Force it to format again while suppressing the note edit notifier.
+            refreshingLengthFields = true
+            if length.value == module.currentNoteLength then
+                length.value = length.value == 1 and 2 or 1
+            end
+            local arp = dialog.vbw.arp_notelen
+            if arp then
+                local value = arp.value
+                arp.value = value == 1 and 2 or 1
+                arp.value = value
+            end
+        end
+        length.value = module.currentNoteLength
+        refreshingLengthFields = false
 
         if columns.volume_column_visible then
             -- velocity column visible
