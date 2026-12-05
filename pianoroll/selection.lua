@@ -390,6 +390,9 @@ return function(modules)
             end
         end
         --jump sel start
+        if host.isPhraseMode() and (note_data ~= nil or clear) then
+            session.refreshStates.refreshChordDetection = true
+        end
         if #module.noteSelection > 0 and noNoteReadOut ~= true then
             --only jump to note, when piano roll main window is visible
             if dialog.windowObj.visible and (note_data ~= nil or not host.isPhraseMode()) then

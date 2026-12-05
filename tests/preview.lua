@@ -183,4 +183,36 @@ checkOverlappingKeys("sample_on", "sample_off", "mouse")
 checkOverlappingKeys("sample_on", "sample_off", "keyboard")
 checkCleanup("sample_off")
 
+modules.host.song = song
+modules.music, modules.scale = {}, {}
+local views = {currentnotes = {}, currentchord = {}, chordprog = {}}
+modules.dialog = {vbw = views}
+require("pianoroll.music")(modules)
+require("pianoroll.scale")(modules)
+modules.scale.currentScale, modules.scale.currentScaleOffset = 2, 1
+local refreshChord = modules.scale.refreshDetectedChord
+modules.selection.noteSelection = {{note = 62}, {note = 65}, {note = 69}}
+modules.timeline.notesOnStep = {60}
+refreshChord()
+assert(views.currentchord.text == "D min")
+local state = modules.mouse.xypadpos
+state.previewmode, state.dragging = true, true
+for _, pitch in ipairs({60, 64, 67}) do
+    preview.triggerNoteOfCurrentInstrument(song, pitch, true, 127, false, 0)
+end
+assert(modules.session.refreshStates.refreshChordDetection)
+refreshChord()
+assert(views.currentnotes.text == "C,E,G" and views.currentchord.text == "C Maj")
+preview.triggerNoteOfCurrentInstrument(song, 67, false, nil, nil, 0)
+assert(modules.session.refreshStates.refreshChordDetection)
+refreshChord()
+assert(views.currentnotes.text == "C,E")
+preview.stopPhraseNotePreviews()
+state.previewmode, state.dragging = false, false
+refreshChord()
+assert(views.currentchord.text == "D min")
+modules.selection.noteSelection = {}
+refreshChord()
+assert(views.currentnotes.text == "-" and views.currentchord.text == "-")
+
 renoise = savedRenoise

@@ -156,18 +156,25 @@ return function(modules)
         local chord
         local chordprog = ""
         local dis
-        --current playing notes?
-        for key in pairs(timeline.notesPlaying) do
-            table.insert(rawnotes, key)
+        local phraseMode = host.isPhraseMode()
+        if phraseMode then
+            modules.preview.appendPhrasePreviewPitches(rawnotes)
+        else
+            for key in pairs(timeline.notesPlaying) do
+                table.insert(rawnotes, key)
+            end
         end
         --no notes found? current selected notes?
-        if #rawnotes == 0 and #selection.noteSelection > 0 and not host.song.transport.playing and not (mouse.xypadpos.previewmode and mouse.xypadpos.leftClick) then
+        if #rawnotes == 0 and #selection.noteSelection > 0
+            and (phraseMode or not host.song.transport.playing)
+            and not (mouse.xypadpos.previewmode and
+                (mouse.xypadpos.leftClick or (phraseMode and mouse.xypadpos.dragging))) then
             for i = 1, #selection.noteSelection do
                 table.insert(rawnotes, selection.noteSelection[i].note)
             end
         end
         --no notes found, current notes on step?
-        if #rawnotes == 0 and #timeline.notesOnStep > 0 then
+        if not phraseMode and #rawnotes == 0 and #timeline.notesOnStep > 0 then
             rawnotes = timeline.notesOnStep
         end
         --no notes?

@@ -100,6 +100,7 @@ require("pianoroll.host")(modules)
 require("pianoroll.ui.dialog")(modules)
 dialog.restoreFocus = function() end
 require("pianoroll.geometry")(modules)
+modules.scale = {}
 require("pianoroll.session")(modules)
 modules.session.main_function()
 modules.session.main_function()
@@ -171,7 +172,7 @@ modules.session.takePatternLineChanges()
 
 
 -- Exercise the locked window through the same track observer and idle callback.
-modules.music, modules.scale = {}, {}
+modules.music = {}
 require("pianoroll.music")(modules)
 require("pianoroll.scale")(modules)
 modules.geometry.noteOffset = 0
@@ -179,6 +180,7 @@ modules.geometry.gridHeight = 2
 modules.geometry.gridStepSizeH = 15
 modules.geometry.pianoKeyWidth = 64
 local preferences = modules.settings.preferences
+preferences.chordDetection = {value = true}
 preferences.notePreview = {value = true}
 preferences.phraseNotePreview = {value = true}
 preferences.scaleHighlightingType = {value = 1}
@@ -199,7 +201,8 @@ local views = {
     timelinemousecontrol = {cursor = "zoom"},
     locked_track_label = {update = function() end}, canvas_selection = {visible = true}, canvas_ghosttrack = {visible = true},
     pianorollColumns = {remove_child = function() end}, se = {}, sp = {}, trackcolor = {}, chorddetection = {},
-    currentscale = {text = ""}, notepreview = {}, key_state = {}, k1 = {active = false}, k2 = {active = false},
+    currentscale = {text = ""}, currentnotes = {}, currentchord = {}, chordprog = {},
+    notepreview = {}, key_state = {}, k1 = {active = false}, k2 = {active = false},
 }
 local anonymousControls = {}
 local vb = setmetatable({}, {__index = function(_, kind)
@@ -391,6 +394,12 @@ assert(dialogs == 1 and title == "Simple Pianoroll vtest - Beta (a123456)")
 local target = assert(modules.host.noteTarget())
 assert(target.sequence == phraseA and target.lpb == 7 and target.numberOfLines == 23)
 require("pianoroll.pattern")(modules)
+refreshNoteControls()
+assert(views.chorddetection.visible)
+preferences.chordDetection.value = false
+refreshNoteControls()
+assert(not views.chorddetection.visible)
+preferences.chordDetection.value = true
 refreshNoteControls()
 assert(views.trackcolor.text == "Bass" and views.trackcolor.active)
 assert(views.trackcolor.width == modules.geometry.pianoKeyWidth + dialog.noteSlider.width)

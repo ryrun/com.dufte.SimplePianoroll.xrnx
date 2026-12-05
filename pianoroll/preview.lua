@@ -41,6 +41,7 @@ return function(modules)
     end
 
     local function stopPhraseNote(note)
+        session.refreshStates.refreshChordDetection = true
         local context = note.context
         if note.sample then
             if note.sample <= #context.instrument.samples then
@@ -78,6 +79,16 @@ return function(modules)
 
     function module.stopPhraseNotePreviews()
         clearNotes(phraseNotes, stopPhraseNote)
+    end
+
+    function module.appendPhrasePreviewPitches(pitches)
+        local seen = {}
+        for _, note in pairs(phraseNotes) do
+            if not seen[note.pitch] then
+                pitches[#pitches + 1] = note.pitch
+                seen[note.pitch] = true
+            end
+        end
     end
 
     function module.stopPreviewNotes(song)
@@ -208,6 +219,7 @@ return function(modules)
         local note = {context = context, sample = sample, track = track, pitch = pitch,
             expires = pressed == nil and (os.clock() + preferences.triggerTime.value / 1000) or nil}
         phraseNotes[key] = note
+        session.refreshStates.refreshChordDetection = true
         if pianoKey then return retainNote(phraseNotes, key, note, stopPhraseNote) end
         if pressed == true then
             return function()

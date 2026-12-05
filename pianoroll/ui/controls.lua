@@ -178,7 +178,11 @@ return function(modules)
                     views.ins.tooltip = views.ins.tooltip .. "\nEnable the sample column in Renoise's Phrase Editor"
                 end
             end
-            dialog.vbw.chorddetection.visible = false
+            local showChordDetection = canEditNotes and preferences.chordDetection.value
+            if showChordDetection and not views.chorddetection.visible then
+                session.refreshStates.refreshChordDetection = true
+            end
+            views.chorddetection.visible = showChordDetection
             dialog.vbw.mode_pen.color = input.penMode and colors.colorStepOn or colors.colorDefault
             dialog.vbw.mode_select.color = (input.penMode or input.audioPreviewMode) and colors.colorDefault or colors.colorStepOn
             dialog.vbw.mode_audiopreview.color = input.audioPreviewMode and colors.colorStepOn or colors.colorDefault

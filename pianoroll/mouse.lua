@@ -1500,6 +1500,9 @@ return function(modules)
                     module.xypadpos.dragging = true
                     module.xypadpos.mouseCursor = "erase"
                 elseif module.xypadpos.previewmode then
+                    if phraseMode and not module.xypadpos.dragging then
+                        session.refreshStates.refreshChordDetection = true
+                    end
                     local playNotes = {}
                     if module.xypadpos.mousepreview then
                         previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)

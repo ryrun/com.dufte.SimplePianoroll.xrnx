@@ -522,6 +522,7 @@ return function(modules)
                     auxiliaryUi.dialogVars.preferencesWasShown = false
                     module.refreshStates.refreshPianoRollNeeded = true
                     module.refreshStates.updateGridCanvas = true
+                    module.refreshStates.refreshControls = true
                     dialog.restoreFocus()
                 end
                 if host.canEditNotes() and input.updatePointerModifiers() then mouse.updateCursor() end
@@ -531,6 +532,9 @@ return function(modules)
                     if module.refreshStates.refreshTimeline then timeline.fillTimeline() end
                     timeline.refreshEditPosIndicator()
                     preview.expirePreviewNotes(host.song, os.clock())
+                    if module.refreshStates.refreshChordDetection and preferences.chordDetection.value then
+                        scale.refreshDetectedChord()
+                    end
                     if module.refreshStates.refreshHistogram then
                         module.refreshStates.refreshHistogram = false
                         if histogram.histogramObj and histogram.histogramObj.visible then histogram.refreshHistogramWindow() end
@@ -771,6 +775,7 @@ return function(modules)
                 dialog.createPianoRollDialog(geometry.gridWidth, geometry.gridHeight, geometry.gridStepSizeW, geometry.gridStepSizeH)
             end
             --fill new created pianoroll, timeline and refresh controls
+            if host.isPhraseMode() then module.refreshStates.refreshChordDetection = true end
             controls.refreshNoteControls()
             grid.fillPianoRoll(nil, not hidden)
             if host.canEditNotes() then timeline.fillTimeline() end
