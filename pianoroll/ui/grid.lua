@@ -110,7 +110,10 @@ return function(modules)
             pitchToReveal = nil
         end
         local instrumentIndex, instrument
-        if target and not target.isPhrase then
+        local editingPhrase = target and target.isPhrase
+        if editingPhrase then
+            instrument = target.instrument
+        elseif target then
             instrumentIndex = controls.currentInstrument
             if instrumentIndex == nil then
                 instrumentIndex = song.selected_instrument_index and song.selected_instrument_index - 1
@@ -118,8 +121,8 @@ return function(modules)
             local instruments = song.instruments
             instrument = instrumentIndex and instruments and instruments[instrumentIndex + 1]
         end
-        availableKit = getDrumKit(instrument)
-        if availableKit then
+        availableKit = getDrumKit(instrument, editingPhrase)
+        if availableKit and not editingPhrase then
             for _, note in ipairs(notes) do
                 if note.ins ~= instrumentIndex or not availableKit.labels[note.note] then
                     availableKit = nil
@@ -179,7 +182,25 @@ return function(modules)
         module.neutralFold = neutralFold
         local foldChanged
         if activeKit then
-            foldChanged = geometry.setFoldPitches(activeKit.pitches)
+            local pitches = activeKit.pitches
+            if editingPhrase then
+                local extra
+                for _, note in ipairs(notes) do
+                    local pitch = note.note
+                    if not activeKit.labels[pitch] then
+                        if not extra then
+                            extra = {}
+                            pitches = {unpack(pitches)}
+                        end
+                        if not extra[pitch] then
+                            pitches[#pitches + 1] = pitch
+                            extra[pitch] = true
+                        end
+                    end
+                end
+                if extra then table.sort(pitches) end
+            end
+            foldChanged = geometry.setFoldPitches(pitches)
         else
             foldChanged = geometry.setFoldClasses(classes, extraPitches)
         end
@@ -338,6 +359,7 @@ return function(modules)
         local target = host.noteTarget()
         local ticksPerLine = target.tpl
         local l_song_st = target.columns
+        local phraseSampleLabels = activeKit and target.isPhrase and l_song_st.instrument_column_visible and activeKit.sampleLabels
         local l_vbw = dialog.vbw
         local l_math_min = math.min
         local l_math_max = math.max
@@ -404,7 +426,8 @@ return function(modules)
             current_note_rowIndex = noteData.rowIndex
             current_note = noteData.note
             current_note_len = noteData.len
-            current_note_string = activeKit and activeKit.labels[noteData.note] or noteData.noteString
+            current_note_string = (phraseSampleLabels and phraseSampleLabels[noteData.ins])
+                or (activeKit and activeKit.labels[noteData.note]) or noteData.noteString
             current_note_vel = noteData.vel
             current_note_end_vel = noteData.end_vel
             current_note_pan = noteData.pan
@@ -791,7 +814,7 @@ return function(modules)
             colors.setKeyboardKeyColor(y, false, false)
             --set root label
             if activeKit then
-                key.text = activeKit.labels[pitch]
+                key.text = activeKit.labels[pitch] or ""
                 key.align = "left"
             elseif showAllLabels or preferences.keyLabels.value == 4 or
                 (preferences.keyLabels.value == 2 and (

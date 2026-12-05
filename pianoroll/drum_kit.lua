@@ -1,5 +1,5 @@
 return function(requestRefresh)
-    local instrument, kit, dirty
+    local instrument, cachedEditingPhrase, kit, dirty
     local observers = {}
 
     local function invalidate()
@@ -21,9 +21,11 @@ return function(requestRefresh)
         observers = {}
     end
 
-    local function readKit(current)
-        observe(current.phrase_playback_mode_observable)
-        if current.phrase_playback_mode ~= renoise.Instrument.PHRASES_OFF then return end
+    local function readKit(current, editingPhrase)
+        if not editingPhrase then
+            observe(current.phrase_playback_mode_observable)
+            if current.phrase_playback_mode ~= renoise.Instrument.PHRASES_OFF then return end
+        end
 
         local mappings = current.sample_mappings
         if not mappings then return end
@@ -36,7 +38,15 @@ return function(requestRefresh)
         observe(current.samples_observable)
         local samples = current.samples or {}
         local sampleIndices = {}
-        for index, sample in ipairs(samples) do sampleIndices[sample] = index end
+        local sampleLabels = editingPhrase and {} or nil
+        for index, sample in ipairs(samples) do
+            sampleIndices[sample] = index
+            if sampleLabels then
+                observe(sample.name_observable)
+                local name = sample.name
+                sampleLabels[index - 1] = name and name ~= "" and name or ("Sample " .. index)
+            end
+        end
         local pitches, namesByPitch, usedSamples = {}, {}, {}
         local valid = true
         for _, mapping in ipairs(mappings[renoise.Instrument.LAYER_NOTE_ON] or {}) do
@@ -49,7 +59,7 @@ return function(requestRefresh)
                 valid = false
             else
                 usedSamples[sample] = true
-                observe(sample.name_observable)
+                if not sampleLabels then observe(sample.name_observable) end
                 local pad = namesByPitch[pitch]
                 if not pad then
                     pad = {names = {}, seen = {}}
@@ -70,14 +80,15 @@ return function(requestRefresh)
         table.sort(pitches)
         local labels = {}
         for pitch, pad in pairs(namesByPitch) do labels[pitch] = table.concat(pad.names, " / ") end
-        return {pitches = pitches, labels = labels}
+        return {pitches = pitches, labels = labels, sampleLabels = sampleLabels}
     end
 
-    return function(current)
-        if rawequal(current, instrument) and not dirty then return kit end
+    return function(current, editingPhrase)
+        editingPhrase = editingPhrase == true
+        if rawequal(current, instrument) and editingPhrase == cachedEditingPhrase and not dirty then return kit end
         detach()
-        instrument, dirty = current, false
-        kit = current and readKit(current)
+        instrument, cachedEditingPhrase, dirty = current, editingPhrase, false
+        kit = current and readKit(current, editingPhrase)
         return kit
     end
 end

@@ -789,6 +789,54 @@ local function testRedraw()
     mappingChanges.callback()
     grid.fillPianoRoll(nil, true)
     assert(geometry.noteRowCount() == 3 and views.k1.text == "Kick / Sub Kick")
+
+    local patternTarget = modules.host.noteTarget
+    local phraseLines = {}
+    for line = 1, 24 do phraseLines[line] = emptyLine end
+    local phraseColumns = {visible_note_columns = 1, instrument_column_visible = true,
+        column_is_muted = function() return false end}
+    local phraseTarget = {isPhrase = true, columns = phraseColumns, sequence = {lines = phraseLines},
+        instrument = kitInstrument, numberOfLines = 24, tpl = 12, lpb = 4}
+    modules.host.phraseContext = {valid = true, instrument = kitInstrument}
+    modules.host.noteTarget = function() return phraseTarget end
+    local tambourine = {name = "Tambourine", name_observable = observable()}
+    kitInstrument.samples[5] = tambourine
+    local function phraseLine(pitch, instrument, label)
+        local cell = {note_value = pitch, instrument_value = instrument, note_string = label,
+            volume_string = "..", panning_string = "..", delay_string = ".."}
+        return {note_column = function() return cell end}
+    end
+    for _, mode in ipairs({renoise.Instrument.PHRASES_OFF, renoise.Instrument.PHRASES_PLAY_SELECTIVE,
+            renoise.Instrument.PHRASES_PLAY_KEYMAP}) do
+        kitInstrument.phrase_playback_mode = mode
+        phraseLines[2], phraseLines[5], phraseLines[8] = emptyLine, emptyLine, emptyLine
+        grid.fillPianoRoll(nil, true)
+        assert(geometry.noteRowCount() == 3 and views.foldnotes.bitmap == "Icons/Library.bmp")
+        assert(next(grid.noteData) == nil and not phraseModeChanges.callback)
+
+        phraseLines[2] = phraseLine(60, 1, "C-5")
+        phraseLines[5] = phraseLine(66, 4, "F#5")
+        phraseLines[8] = phraseLine(68, 255, "G#5")
+        grid.fillPianoRoll()
+        assert(geometry.noteRowCount() == 5 and views.k1.text == "Kick / Sub Kick")
+        assert(geometry.gridOffset2NoteValue(4) == 66 and views.k4.text == "")
+        assert(geometry.gridOffset2NoteValue(5) == 68 and views.k5.text == "")
+        assert(noteButtonText(2) == "Snare" and noteButtonText(5) == "Tambourine" and noteButtonText(8) == "G#5")
+        assert(phraseLines[2]:note_column(1).instrument_value == 1)
+        assert(phraseLines[5]:note_column(1).instrument_value == 4)
+    end
+    tambourine.name = "Shaker"
+    tambourine.name_observable.callback()
+    grid.fillPianoRoll(true)
+    assert(noteButtonText(5) == "Shaker")
+    phraseColumns.instrument_column_visible = false
+    grid.fillPianoRoll(true)
+    assert(noteButtonText(2) == "Kick / Sub Kick" and noteButtonText(5) == "F#5")
+    modules.host.phraseContext = nil
+    modules.host.noteTarget = patternTarget
+    grid.fillPianoRoll(nil, true)
+    assert(geometry.noteRowCount() == 120 and views.foldnotes.tooltip == "Fold: Off")
+    assert(phraseModeChanges.callback and not tambourine.name_observable.callback)
     grid.resetDrumKit()
     renoise.Instrument = oldInstrumentApi
     table.count = originalCount
