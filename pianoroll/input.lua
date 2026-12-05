@@ -66,6 +66,8 @@ return function(modules)
         session.refreshStates.refreshControls = true
     end
 
+    local isMac = os.platform and os.platform() == "MACINTOSH"
+
     function module.updateModifiers(flags)
         if not flags then return end
         local swap = preferences.swapCtrlAlt.value
@@ -74,21 +76,38 @@ return function(modules)
         module.modifier.keyShift = flags.shift == true
     end
 
-    local isMac = os.platform and os.platform() == "MACINTOSH"
-
-    function module.updatePointerModifiers(eventFlags)
+    local function updateHostModifiers(eventFlags, modifierText, keyboard)
         local flags = eventFlags or {}
         local hostFlags = host.app.key_modifier_flags or {}
         local legacy = host.app.key_modifier_states or {}
-        local control, alt, shift = module.modifier.keyControl, module.modifier.keyAlt, module.modifier.keyShift
+        local text = modifierText or ""
+        local meta = flags.meta or hostFlags.meta or text:find("meta", 1, true) ~= nil
+        -- Renoise reports physical Control separately from Command on macOS.
+        local physicalControl = isMac and (meta or flags.super or hostFlags.super
+            or text:find("super", 1, true) ~= nil)
+        local shift
+        if text ~= "" then
+            -- Match the Pattern Editor's key-event string when Renoise supplies it.
+            shift = text:find("shift", 1, true) ~= nil
+        elseif keyboard then
+            shift = flags.shift == true
+        else
+            shift = flags.shift or hostFlags.shift or legacy.shift == "pressed"
+        end
 
-        -- On macOS, Renoise's modern control flag means Command. Physical Control is meta.
-        local physicalControl = isMac and (flags.meta or flags.super or hostFlags.meta or hostFlags.super)
         module.updateModifiers({
-            control = flags.control or hostFlags.control or physicalControl or legacy.control == "pressed",
-            alt = flags.alt or hostFlags.alt or legacy.alt == "pressed" or legacy.option == "pressed",
-            shift = flags.shift or hostFlags.shift or legacy.shift == "pressed",
+            control = flags.control or hostFlags.control or physicalControl or legacy.control == "pressed"
+                or text:find("control", 1, true) ~= nil or text:find("command", 1, true) ~= nil,
+            alt = flags.alt or hostFlags.alt or legacy.alt == "pressed" or legacy.option == "pressed"
+                or text:find("alt", 1, true) ~= nil or text:find("option", 1, true) ~= nil,
+            shift = shift,
         })
+        return meta
+    end
+
+    function module.updatePointerModifiers(eventFlags)
+        local control, alt, shift = module.modifier.keyControl, module.modifier.keyAlt, module.modifier.keyShift
+        updateHostModifiers(eventFlags)
         return control ~= module.modifier.keyControl or alt ~= module.modifier.keyAlt or shift ~= module.modifier.keyShift
     end
 
@@ -168,20 +187,15 @@ return function(modules)
         local name = key.name
         isModifierKey = name == "lalt" or name == "ralt" or name == "lshift" or name == "rshift"
             or name == "lcontrol" or name == "rcontrol"
-        if phraseMode and not isModifierKey and key.modifiers ~= nil then
-            local flags = key.modifier_flags or {
-                shift = key.modifiers:find("shift", 1, true) ~= nil,
-                alt = key.modifiers:find("alt", 1, true) ~= nil or key.modifiers:find("option", 1, true) ~= nil,
-                control = key.modifiers:find("control", 1, true) ~= nil or key.modifiers:find("command", 1, true) ~= nil,
-            }
-            module.updateModifiers(flags)
+        if phraseMode and not isModifierKey and (key.modifier_flags or key.modifiers ~= nil) then
+            local meta = updateHostModifiers(key.modifier_flags, key.modifiers, true)
             module.modifier.keyRShift = false
             module.modifier.keyRControl = false
             local held = {}
             if module.modifier.keyShift then held[#held + 1] = "shift" end
             if module.modifier.keyAlt then held[#held + 1] = "alt" end
             if module.modifier.keyControl then held[#held + 1] = "control" end
-            if flags.meta then held[#held + 1] = "meta" end
+            if meta and not isMac then held[#held + 1] = "meta" end
             modifiers = table.concat(held, " + ")
         end
 

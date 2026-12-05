@@ -513,6 +513,49 @@ mouseEvent("up", 65, 35)
 
 assert(key("f2"))
 
+local function selectAllWithFlags(flags, modifiers)
+    return modules.input.handleKeyEvent({name = "a", state = "pressed", modifier_flags = flags, modifiers = modifiers})
+end
+for _, flags in ipairs({{meta = true}, {super = true}, {control = true}}) do
+    assert(key("esc"))
+    assert(selectAllWithFlags(flags))
+    assert(#modules.selection.noteSelection == 2)
+end
+assert(key("esc"))
+assert(key("a", "meta") and #modules.selection.noteSelection == 2)
+assert(key("esc"))
+assert(selectAllWithFlags({}, "control") and #modules.selection.noteSelection == 2)
+assert(key("esc"))
+modules.host.app.key_modifier_flags = {meta = true}
+assert(selectAllWithFlags({}, "") and #modules.selection.noteSelection == 2)
+assert(key("esc"))
+modules.host.app.key_modifier_flags = {meta = true, shift = true}
+assert(modules.input.handleKeyEvent({
+    name = "lmeta", state = "pressed", modifier_flags = {meta = true, shift = true}, modifiers = "control",
+}) == false)
+assert(views.key_state.text == "CONTROL + LMETA")
+assert(selectAllWithFlags({meta = true, shift = true}, "control") and #modules.selection.noteSelection == 2)
+assert(key("esc"))
+assert(selectAllWithFlags({meta = true}, "") and #modules.selection.noteSelection == 2)
+assert(key("esc"))
+selectAllWithFlags({meta = true}, "shift + control")
+assert(#modules.selection.noteSelection == 0)
+modules.host.app.key_modifier_flags = nil
+for _, flags in ipairs({{meta = true, shift = true}, {meta = true, alt = true}}) do
+    assert(key("esc"))
+    selectAllWithFlags(flags)
+    assert(#modules.selection.noteSelection == 0)
+end
+local swapCtrlAlt = modules.settings.preferences.swapCtrlAlt
+swapCtrlAlt.value = true
+-- The scroll-wheel path applies only the wheel event's explicit Control/Alt flags.
+modules.input.updateModifiers({meta = true})
+assert(not modules.input.modifier.keyAlt)
+selectAllWithFlags({meta = true})
+assert(#modules.selection.noteSelection == 0)
+assert(selectAllWithFlags({alt = true}) and #modules.selection.noteSelection == 2)
+swapCtrlAlt.value = false
+
 assert(key("esc"))
 assert(#modules.selection.noteSelection == 0)
 assert(key("a", "command"))
