@@ -90,6 +90,7 @@ return function(modules)
     local function renderBackground(context)
         if not raster then return end
         grid.recordCanvasRender("noteLane")
+        local embossColor = raster.emboss > 0 and {255, 255, 255, 30 * raster.emboss}
         context.fill_color = colors.colorBaseGridColor
         context:fill_rect(0, 0, context.size.width, height)
         if raster.lpb then
@@ -98,33 +99,25 @@ return function(modules)
             local secondary = colors.shadeColor(colors.colorBaseGridColor, raster.shading + 0.1)
             dialog.drawVerticalGrid(context, lines, raster.scale, height, primary, secondary,
                 raster.offset, raster.phase, raster.lpb)
-            if raster.emboss > 0 then
-                context.fill_color = {255, 255, 255, 30 * raster.emboss}
-                for line = 0, lines do
-                    local x = round(geometry.lineToX(line, raster.scale, raster.phase)) + 1
-                    context:fill_rect(x, 0, 1, height)
-                end
+            if embossColor then
+                context.fill_color = embossColor
+                dialog.drawVerticalEmboss(context, lines, raster.scale, height, raster.phase)
             end
             dialog.drawBarBeatGrid(context, lines, raster.scale, height, raster.lpb, raster.offset, raster.phase)
         end
-        context.stroke_color = colors.shadeColor(colors.colorBaseGridColor, raster.shading + 0.25)
-        context:begin_path()
-        for line = 1, 3 do
-            if mode ~= 2 or line ~= 2 then
-                local y = round(line * height / 4)
-                context:move_to(0, y)
-                context:line_to(context.size.width, y)
-            end
-        end
-        context:stroke()
-        if mode == 2 then
-            local y = positionY(64)
-            context.line_width = 2
-            context:begin_path()
-            context:move_to(0, y)
-            context:line_to(context.size.width, y)
-            context:stroke()
-            context.line_width = 1
+        local quarter, threeQuarters = round(height / 4), round(3 * height / 4)
+        local centerTop = mode == 2 and positionY(64) - 1 or round(height / 2)
+        local centerHeight = mode == 2 and 2 or 1
+        local canvasWidth = context.size.width
+        context.fill_color = colors.shadeColor(colors.colorBaseGridColor, raster.shading + 0.25)
+        context:fill_rect(0, quarter, canvasWidth, 1)
+        context:fill_rect(0, centerTop, canvasWidth, centerHeight)
+        context:fill_rect(0, threeQuarters, canvasWidth, 1)
+        if embossColor then
+            context.fill_color = embossColor
+            context:fill_rect(0, quarter + 1, canvasWidth, 1)
+            context:fill_rect(0, centerTop + centerHeight, canvasWidth, 1)
+            context:fill_rect(0, threeQuarters + 1, canvasWidth, 1)
         end
         if raster.activeLength then
             local first = geometry.clamp(geometry.lineToX(-raster.offset, raster.scale, raster.phase), 0, context.size.width)

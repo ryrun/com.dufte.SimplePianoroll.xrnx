@@ -301,7 +301,8 @@ songView.sync()
 songView.setStart(2.23)
 lane.refresh()
 local background = graph.children[1]
-modules.colors.shadeColor = function(color) return color end
+local horizontalLineColor = {8, 8, 8}
+modules.colors.shadeColor = function(color, shade) return shade == 0.35 and horizontalLineColor or color end
 dialog.drawVerticalGrid = function(_, _, scale, _, _, _, offset, phase)
     local laneX = background.origin.x + geometry.lineToX(-offset, scale, phase)
     assert(math.abs(laneX + geometry.gridViewportPixel(scale)) < 1e-9)
@@ -310,18 +311,29 @@ dialog.drawBarBeatGrid = function(_, _, scale, _, lpb, offset, phase)
     local laneX = background.origin.x + geometry.lineToX(-offset, scale, phase)
     assert(lpb == 4 and math.abs(laneX + geometry.gridViewportPixel(scale)) < 1e-9)
 end
-local function assertSongBackground(starts, linePositions, lineWidths)
+local function assertSongBackground(starts, centerTop, centerHeight)
     local scale = geometry.pixelsPerLine(graph.width)
     local viewport = geometry.gridViewportPixel(scale)
     local songOffset = songView.activeSlot().start
-    local shadeRects, boundaries, horizontalLines, horizontalStrokes = {}, {}, {}, {}
+    local shadeRects, boundaries, horizontalLines = {}, {}, {}
+    local highlights, verticalHighlights = {}, 0
     background.render({
         size = {width = background.width},
-        begin_path = function() end,
-        move_to = function(_, _, y) horizontalLines[#horizontalLines + 1] = y end,
-        line_to = function() end,
-        stroke = function(context) horizontalStrokes[#horizontalStrokes + 1] = context.line_width or 1 end,
-        fill_rect = function(context, x, _, w, h)
+        fill_rect = function(context, x, y, w, h)
+            if context.fill_color == horizontalLineColor then
+                assert(x == 0 and w == background.width)
+                horizontalLines[#horizontalLines + 1] = {y, h}
+            end
+            if context.fill_color[1] == 255 then
+                assert(context.fill_color[4] == 30 * preferences.gridEmbossEffectAmount.value)
+                if h == 1 then
+                    assert(x == 0 and w == background.width)
+                    highlights[#highlights + 1] = y
+                else
+                    assert(w == 1 and h == graph.height)
+                    verticalHighlights = verticalHighlights + 1
+                end
+            end
             if context.fill_color[4] == 78 then shadeRects[#shadeRects + 1] = {x, w} end
             if context.fill_color[1] == 76 then
                 assert(w == 1 and h == graph.height)
@@ -338,15 +350,23 @@ local function assertSongBackground(starts, linePositions, lineWidths)
     for index, start in ipairs(starts) do
         assert(boundaries[index] == math.floor((start - songOffset) * scale + 0.5) - viewport)
     end
-    assert(table.concat(horizontalLines, ",") == linePositions)
-    assert(table.concat(horizontalStrokes, ",") == lineWidths)
+    assert(#horizontalLines == 3)
+    assert(horizontalLines[1][1] == 20 and horizontalLines[1][2] == 1)
+    assert(horizontalLines[2][1] == centerTop and horizontalLines[2][2] == centerHeight)
+    assert(horizontalLines[3][1] == 60 and horizontalLines[3][2] == 1)
+    if preferences.gridEmbossEffectAmount.value > 0 then
+        assert(verticalHighlights > 0 and #highlights == 3)
+        for index, line in ipairs(horizontalLines) do assert(highlights[index] == line[1] + line[2]) end
+    else
+        assert(verticalHighlights == 0 and #highlights == 0)
+    end
 end
-assertSongBackground({0, 3, 5, 11, 13, 15}, "20,60,40", "1,2")
+assertSongBackground({0, 3, 5, 11, 13, 15}, 39, 2)
 local previousSongUpdates, previousOrigin = canvasUpdates, background.origin.x
 songView.setStart(2.57)
 lane.refresh()
 assert(canvasUpdates == previousSongUpdates and background.origin.x ~= previousOrigin)
-assertSongBackground({0, 3, 5, 11, 13, 15}, "20,60,40", "1,2")
+assertSongBackground({0, 3, 5, 11, 13, 15}, 39, 2)
 
 -- Moving a boundary without changing the song length or active pattern invalidates the buffer.
 song.patterns[4].number_of_lines, song.patterns[5].number_of_lines = 3, 1
@@ -356,10 +376,23 @@ songView.sync()
 assert(songView.total == 21 and songView.activeSlot().start == 5)
 lane.refresh()
 assert(canvasUpdates == previousSongUpdates + 1)
-assertSongBackground({0, 3, 5, 11, 14, 15}, "20,60,40", "1,2")
+assertSongBackground({0, 3, 5, 11, 14, 15}, 39, 2)
 modes.children[1].notifier(1)
-assertSongBackground({0, 3, 5, 11, 14, 15}, "20,40,60", "1")
+assertSongBackground({0, 3, 5, 11, 14, 15}, 40, 1)
 modes.children[1].notifier(2)
+
+local beforeEmboss = canvasUpdates
+preferences.gridEmbossEffectAmount.value = 0.5
+lane.refresh()
+assert(canvasUpdates == beforeEmboss + 1)
+assertSongBackground({0, 3, 5, 11, 14, 15}, 39, 2)
+songView.setStart(2.83)
+lane.refresh()
+assert(canvasUpdates == beforeEmboss + 1)
+modes.children[1].notifier(1)
+assertSongBackground({0, 3, 5, 11, 14, 15}, 40, 1)
+modes.children[1].notifier(2)
+preferences.gridEmbossEffectAmount.value = 0
 
 -- Both single patterns and phrases shade only the portion beyond their length.
 local function assertStandaloneShade(length)

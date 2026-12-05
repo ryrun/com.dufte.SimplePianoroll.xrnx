@@ -97,6 +97,13 @@ return function(modules)
         end
     end
 
+    function module.drawVerticalEmboss(context, visibleLines, pixelsPerLine, height, phase)
+        for line = 0, visibleLines do
+            local x = math.floor(geometry.lineToX(line, pixelsPerLine, phase) + 0.5) + 1
+            context:fill_rect(x, 0, 1, height)
+        end
+    end
+
     function module.drawBarBeatGrid(context, visibleLines, pixelsPerLine, height, lpb, offset, phase)
         local mode = preferences.gridVLines.value
         if mode ~= 2 and mode ~= 3 then return end
@@ -556,10 +563,7 @@ return function(modules)
             --simple 3d emboss effect
             if preferences.gridEmbossEffectAmount.value > 0 then
                 context.fill_color = { 255, 255, 255, 30 * preferences.gridEmbossEffectAmount.value }
-                for x = 0, gW do
-                    local lineX = math.floor(geometry.lineToX(x, w, rasterPhase) + 0.5) + 1
-                    context:fill_rect(lineX, 0, 1, h * gH)
-                end
+                module.drawVerticalEmboss(context, gW, w, h * gH, rasterPhase)
                 for y = 0, gH do
                     context:fill_rect(0, (y + 1) * h + 1, canvasWidth, 1)
                 end
