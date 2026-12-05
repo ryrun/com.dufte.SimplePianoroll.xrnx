@@ -190,12 +190,14 @@ return function(modules)
         local total = songView and songView.total or target and target.numberOfLines
         local lpb = target and target.lpb
         local folded = geometry.foldedRows()
+        local neutralFold = grid and grid.neutralFold == true or false
         local pitchOffset = folded and geometry.noteOffset or songView and math.floor(geometry.noteOffset / 12)
         local newCanvas = not gridRaster or not rawequal(gridRaster.canvas, canvas)
         local scaleChanged = not newCanvas and (gridRaster.width ~= width or gridRaster.scale ~= pixelsPerLine)
         local targetChanged = not newCanvas and (gridRaster.songView ~= songView or gridRaster.active ~= active
             or gridRaster.songOffset ~= songOffset or gridRaster.total ~= total or gridRaster.lpb ~= lpb)
-        local pitchChanged = not newCanvas and (gridRaster.folded ~= folded or gridRaster.pitchOffset ~= pitchOffset)
+        local pitchChanged = not newCanvas and (gridRaster.folded ~= folded or gridRaster.pitchOffset ~= pitchOffset
+            or gridRaster.neutralFold ~= neutralFold)
         local bufferMiss = not newCanvas and not scaleChanged
             and (viewport < gridRaster.pixel or viewport + width > gridRaster.lastPixel)
         local redraw = force or newCanvas or scaleChanged or targetChanged or pitchChanged or bufferMiss
@@ -240,6 +242,7 @@ return function(modules)
             gridRaster.songView, gridRaster.songOffset, gridRaster.active = songView, songOffset, active
             gridRaster.total, gridRaster.lpb = total, lpb
             gridRaster.folded, gridRaster.pitchOffset = folded, pitchOffset
+            gridRaster.neutralFold = neutralFold
             if songView then
                 local first = songOffset + gridRaster.pixel / pixelsPerLine
                 local last = songOffset + gridRaster.lastPixel / pixelsPerLine
@@ -536,12 +539,14 @@ return function(modules)
             context:fill_rect(0, 0, context.size.width, context.size.height)
 
             --row coloring
-            context.fill_color = colors.shadeColor(colors.colorBaseGridColor, preferences.outOfNoteScaleShadingAmount.value)
-            for y = 0, gH - 1 do
-                local pitch = gH - y - 1
-                if folded then pitch = geometry.gridOffset2NoteValue(activeRows - y) end
-                if pitch and not scale.noteInScale(pitch % 12) then
-                    context:fill_rect(0, y * h, canvasWidth, h)
+            if not raster.neutralFold then
+                context.fill_color = colors.shadeColor(colors.colorBaseGridColor, preferences.outOfNoteScaleShadingAmount.value)
+                for y = 0, gH - 1 do
+                    local pitch = gH - y - 1
+                    if folded then pitch = geometry.gridOffset2NoteValue(activeRows - y) end
+                    if pitch and not scale.noteInScale(pitch % 12) then
+                        context:fill_rect(0, y * h, canvasWidth, h)
+                    end
                 end
             end
 
@@ -882,7 +887,10 @@ return function(modules)
                                         width = module.noteSlider.width,
                                         height = gridStepSizeH + 5,
                                         tooltip = "Fold: Off",
-                                        notifier = grid.toggleFold,
+                                        notifier = function()
+                                            input.updatePointerModifiers()
+                                            grid.toggleFold(input.modifier.keyControl)
+                                        end,
                                     }, true),
                                     module.noteControl("button", {
                                         id = "currentscale",

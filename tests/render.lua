@@ -406,6 +406,7 @@ local function testRedraw()
     geometry.gridWidth, geometry.stepOffset, geometry.noteOffset = 12, 0, 24
     prefs.gridXZoom.value = 1
     prefs.enableKeyInfo, prefs.scaleHighlightingType = {value = false}, {value = 5}
+    prefs.foldOctaveShadingAmount = {value = 0.20}
     prefs.keyboardStyle, prefs.keyLabels = {value = 2}, {value = 1}
     views.key_state_panel, views.foldnotes, views.canvas_ghosttrack = {}, {}, {}
     for row = 1, geometry.gridHeight do views["k" .. row] = {} end
@@ -624,6 +625,172 @@ local function testRedraw()
     grid.redrawNotes({rawR1})
     assert(marker.visible and marker.origin.x > oldX)
     assert(grid.findNoteByButtonId(marker.id).line == 3)
+
+    -- Drumkit Fold retains all pads, labels current notes, and falls back on mixed patterns.
+    local oldInstrumentApi = renoise.Instrument
+    renoise.Instrument = {LAYER_NOTE_ON = 1, PHRASES_OFF = 1, PHRASES_PLAY_SELECTIVE = 2, PHRASES_PLAY_KEYMAP = 3}
+    local function observable()
+        return {
+            add_notifier = function(self, callback) assert(not self.callback) self.callback = callback end,
+            remove_notifier = function(self, callback) assert(self.callback == callback) self.callback = nil end,
+        }
+    end
+    local kick = {name = "Kick", name_observable = observable()}
+    local snare, unnamed = {name = "Snare"}, {name = ""}
+    local kickMapping = {sample = kick, base_note = 53, note_range = {60, 60}}
+    local snareMapping = {sample = snare, base_note = 61, note_range = {61, 61}}
+    local lastMapping = {sample = unnamed, base_note = 62, note_range = {62, 62}}
+    local mappings = {snareMapping, lastMapping, kickMapping}
+    local mappingChanges = observable()
+    local mappingReads = 0
+    local phraseModeChanges = observable()
+    local kitInstrument = setmetatable({samples = {kick, snare, unnamed}, sample_mappings_observable = mappingChanges,
+        phrase_playback_mode = renoise.Instrument.PHRASES_OFF, phrase_playback_mode_observable = phraseModeChanges}, {
+        __index = function(_, key)
+            if key == "sample_mappings" then
+                mappingReads = mappingReads + 1
+                return {mappings}
+            end
+        end,
+    })
+    song.instruments = {kitInstrument, {}}
+    prefs.scaleHighlightingType.value = 2
+    prefs.keyboardStyle.value = 1
+    modules.colors.colorList, modules.colors.colorKeyWhite, modules.colors.colorKeyBlack = {}, {}, {}
+    local shadedOctaveColor = {}
+    modules.colors.shadeColor = function(color, shade)
+        return color == modules.colors.colorKeyWhite and shade == 0.20 and shadedOctaveColor or color
+    end
+    local function assertFlatFoldColors()
+        assert(grid.neutralFold)
+        local seen = {}
+        for row = 1, geometry.visibleNoteRows() do
+            local pitch = geometry.gridOffset2NoteValue(row)
+            local octave = math.floor(pitch / 12)
+            local color = octave % 2 == 0 and modules.colors.colorKeyWhite or shadedOctaveColor
+            assert(modules.colors.defaultColor["k" .. row] == color and views["k" .. row].align == "right")
+            seen[color] = true
+        end
+        assert(seen[modules.colors.colorKeyWhite] and seen[shadedOctaveColor])
+    end
+    local function assertKit()
+        assert(geometry.noteRowCount() == 3 and not views.k4.visible)
+        assert(views.k1.text == kick.name and views.k2.text == "Snare" and views.k3.text == "Sample 3")
+        for row = 1, 3 do assert(modules.colors.defaultColor["k" .. row] == modules.colors.colorList) end
+        assert(views.foldnotes.bitmap == "Icons/Library.bmp" and views.foldnotes.tooltip == "")
+    end
+    local function noteButtonText(line)
+        for key, data in pairs(grid.noteData) do
+            if data.line == line then return assert(grid.getNoteButtons(key)).text end
+        end
+    end
+    grid.fillPianoRoll(nil, true)
+    assertKit()
+    assert(noteButtonText(2) == "Kick")
+    local cachedNotifier = kick.name_observable.callback
+    local cachedReads = mappingReads
+    geometry.stepOffset = 1
+    grid.fillPianoRoll(true)
+    assert(mappingReads == cachedReads)
+    geometry.stepOffset = 0
+    kick.name = "Deep Kick"
+    cachedNotifier()
+    assert(modules.session.refreshStates.refreshPianoRollNeeded)
+    grid.fillPianoRoll(true)
+    assertKit()
+    assert(noteButtonText(2) == "Deep Kick")
+
+    grid.toggleFold(true)
+    grid.fillPianoRoll()
+    assert(geometry.noteRowCount() == 120 and views.foldnotes.tooltip == "Fold: Off")
+    assert(noteButtonText(2) == "C-4")
+    song.selected_pattern_index = song.selected_pattern_index + 1
+    grid.fillPianoRoll()
+    assert(views.foldnotes.tooltip == "Fold: Off")
+    grid.toggleFold()
+    grid.fillPianoRoll()
+    assertKit()
+    grid.toggleFold()
+    grid.fillPianoRoll()
+    assert(views.foldnotes.tooltip == "Fold: Used Notes")
+    assertFlatFoldColors()
+    prefs.keyboardStyle.value = 2
+    grid.fillPianoRoll()
+    assert(modules.colors.defaultColor.k1 == modules.colors.colorList and views.k1.align == "left")
+    prefs.keyboardStyle.value = 1
+    grid.toggleFold()
+    grid.fillPianoRoll()
+    assert(views.foldnotes.tooltip == "Fold: Scale")
+    assertFlatFoldColors()
+    grid.toggleFold(true)
+    grid.resetDrumKit()
+    assert(not kick.name_observable.callback and not mappingChanges.callback)
+    grid.fillPianoRoll(nil, true)
+    assertKit()
+
+    local emptyLine = lines[5]
+    local mixedNote = {note_value = 61, instrument_value = 1, note_string = "C#4",
+        volume_string = "..", panning_string = "..", delay_string = ".."}
+    lines[5] = {note_column = function() return mixedNote end}
+    grid.fillPianoRoll(true)
+    assert(geometry.noteRowCount() == 120 and views.foldnotes.tooltip == "Fold: Off")
+    assert(noteButtonText(2) == "C-4" and noteButtonText(5) == "C#4")
+    grid.toggleFold()
+    grid.fillPianoRoll()
+    assert(views.foldnotes.tooltip == "Fold: Used Notes")
+    grid.toggleFold(true)
+    lines[5] = emptyLine
+    kickMapping.note_range = {59, 60}
+    mappingChanges.callback()
+    grid.fillPianoRoll(nil, true)
+    assert(views.foldnotes.tooltip == "Fold: Off")
+    kickMapping.note_range = {60, 60}
+    mappingChanges.callback()
+    grid.fillPianoRoll(nil, true)
+    assertKit()
+
+    lastMapping.sample = snare
+    mappingChanges.callback()
+    grid.fillPianoRoll(nil, true)
+    assert(views.foldnotes.tooltip == "Fold: Off")
+    lastMapping.sample, lastMapping.base_note, lastMapping.note_range = unnamed, 64, {64, 64}
+    mappingChanges.callback()
+    grid.fillPianoRoll(nil, true)
+    assertKit()
+    assert(geometry.gridOffset2NoteValue(3) == 64)
+    kitInstrument.phrase_playback_mode = renoise.Instrument.PHRASES_PLAY_SELECTIVE
+    phraseModeChanges.callback()
+    grid.fillPianoRoll()
+    assert(views.foldnotes.tooltip == "Fold: Off" and noteButtonText(2) == "C-4")
+    kitInstrument.phrase_playback_mode = renoise.Instrument.PHRASES_PLAY_KEYMAP
+    phraseModeChanges.callback()
+    grid.fillPianoRoll(nil, true)
+    assert(views.foldnotes.tooltip == "Fold: Off")
+    lastMapping.base_note, lastMapping.note_range = 62, {62, 62}
+    kitInstrument.phrase_playback_mode = renoise.Instrument.PHRASES_OFF
+    phraseModeChanges.callback()
+    lines[2] = emptyLine
+    grid.fillPianoRoll(nil, true)
+    assertKit()
+    assert(next(grid.noteData) == nil)
+    grid.resetDrumKit()
+    local noteOffMappingChanges = observable()
+    kitInstrument.sample_mappings_observable = {mappingChanges, noteOffMappingChanges}
+    grid.fillPianoRoll(nil, true)
+    assertKit()
+    assert(mappingChanges.callback and noteOffMappingChanges.callback)
+    noteOffMappingChanges.callback()
+    assert(modules.session.refreshStates.refreshPianoRollNeeded)
+    local kickLayer = {name = "Sub Kick"}
+    kitInstrument.samples[4] = kickLayer
+    mappings[4] = {sample = kickLayer, note_range = {60, 60}}
+    mappings[5] = {sample = {name = "Kick"}, note_range = {60, 60}}
+    kick.name = "Kick"
+    mappingChanges.callback()
+    grid.fillPianoRoll(nil, true)
+    assert(geometry.noteRowCount() == 3 and views.k1.text == "Kick / Sub Kick")
+    grid.resetDrumKit()
+    renoise.Instrument = oldInstrumentApi
     table.count = originalCount
 end
 
@@ -636,6 +803,7 @@ local function testGridBackgroundBuffer()
     local target = {numberOfLines = 256, lpb = 4}
     local modules = {
         host = {noteTarget = function() return target end, song = {selected_sequence_index = 2}},
+        grid = {},
         geometry = {gridWidth = 16, gridStepSizeW = 10, gridStepSizeH = 10, noteOffset = 0},
         dialog = {vbw = {canvas = canvas}, stepSlider = {min = 0, value = 0}},
         settings = {preferences = {gridXZoom = {value = 1}}},
@@ -715,6 +883,14 @@ local function testGridBackgroundBuffer()
     dialog.refreshGridBackground()
     assert(redraws == 9 and counts["grid.scroll.jump_at_least_viewport"] == 3)
 
+    modules.grid.neutralFold = true
+    dialog.refreshGridBackground()
+    assert(redraws == 10)
+    dialog.refreshGridBackground()
+    assert(redraws == 10)
+    modules.grid.neutralFold = false
+    dialog.refreshGridBackground()
+    assert(redraws == 11)
 end
 
 testGridBackgroundBuffer()

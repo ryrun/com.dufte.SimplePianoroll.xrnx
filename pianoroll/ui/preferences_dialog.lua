@@ -35,14 +35,6 @@ return function(modules)
                                 style = "strong",
                                 align = "center",
                             },
-                            auxiliaryUi.vbp:row {
-                                auxiliaryUi.vbp:checkbox {
-                                    id = "show_note_lane",
-                                    value = preferences.showNoteLane.value,
-                                    notifier = function(value) modules.noteLane.setVisible(value) end,
-                                },
-                                auxiliaryUi.vbp:text {text = "Show note velocity and pan"},
-                            },
                             auxiliaryUi.vbp:horizontal_aligner {
                                 mode = "justify",
                                 auxiliaryUi.vbp:text {text = "Pattern view:", width = "50%"},
@@ -235,6 +227,24 @@ return function(modules)
                             auxiliaryUi.vbp:horizontal_aligner {
                                 mode = "justify",
                                 auxiliaryUi.vbp:text {
+                                    text = "Shading amount for folded octaves:",
+                                },
+                                auxiliaryUi.vbp:valuebox {
+                                    steps = { 0.01, 0.1 },
+                                    min = 0,
+                                    max = 1,
+                                    bind = preferences.foldOctaveShadingAmount,
+                                    tostring = function(v)
+                                        return string.format("%.2f", v)
+                                    end,
+                                    tonumber = function(v)
+                                        return tonumber(v)
+                                    end
+                                },
+                            },
+                            auxiliaryUi.vbp:horizontal_aligner {
+                                mode = "justify",
+                                auxiliaryUi.vbp:text {
                                     text = "Emboss effect amount:",
                                 },
                                 auxiliaryUi.vbp:valuebox {
@@ -342,6 +352,14 @@ return function(modules)
                                         return tonumber(v)
                                     end
                                 },
+                            },
+                            auxiliaryUi.vbp:row {
+                                auxiliaryUi.vbp:checkbox {
+                                    id = "show_note_lane",
+                                    value = preferences.showNoteLane.value,
+                                    notifier = function(value) modules.noteLane.setVisible(value) end,
+                                },
+                                auxiliaryUi.vbp:text {text = "Show note velocity and pan"},
                             },
                             auxiliaryUi.vbp:space {
                                 height = 8,

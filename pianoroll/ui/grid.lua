@@ -35,21 +35,28 @@ return function(modules)
     module.noteButtons = {}
 
     module.noteData = {}
+    module.neutralFold = false
     local foldMode, foldRefreshPending = "off", false
     local foldClasses
     local automaticFoldScaleLocked = false
     local foldSong, foldPhrase, foldTrackIndex, foldPatternIndex
     local pitchToReveal
+    local availableKit, activeKit
+    local getDrumKit = require("pianoroll.drum_kit")(function()
+        session.refreshStates.refreshPianoRollNeeded = true
+    end)
 
     local foldIcons = {
         off = "Icons/Transport_PatternJumpOn.bmp",
         used = "Icons/Transport_PatternJumpOn.bmp",
         scale = "Icons/Transport_ChordModeOn.bmp",
+        drum = "Icons/Library.bmp",
     }
     local foldTooltips = {
         off = "Fold: Off",
         used = "Fold: Used Notes",
         scale = "Fold: Scale",
+        drum = "",
     }
 
     local function hasActiveScale()
@@ -61,8 +68,13 @@ return function(modules)
         session.refreshStates.refreshPianoRollNeeded = true
     end
 
-    function module.toggleFold()
-        if foldMode == "off" and next(module.noteData or {}) then
+    function module.toggleFold(turnOff)
+        if turnOff then
+            if foldMode == "off" then return end
+            foldMode = "off"
+        elseif foldMode == "off" and availableKit then
+            foldMode = "drum"
+        elseif (foldMode == "off" or foldMode == "drum") and next(module.noteData or {}) then
             foldMode = "used"
         elseif foldMode ~= "scale" and hasActiveScale() then
             foldMode = "scale"
@@ -74,11 +86,16 @@ return function(modules)
         session.refreshStates.refreshPianoRollNeeded = true
     end
 
+    function module.resetDrumKit()
+        getDrumKit(nil)
+        availableKit, activeKit = nil, nil
+    end
+
     function module.finishFoldGesture()
         if foldRefreshPending then session.refreshStates.refreshPianoRollNeeded = true end
     end
 
-    local function refreshFold(target, notes, usedNoteIndices)
+    local function refreshFold(target, notes, usedNoteIndices, opening)
         local song, phrase = host.song, host.phraseContext
         local trackIndex = not phrase and song.selected_track_index
         local patternIndex = not phrase and song.selected_pattern_index
@@ -92,7 +109,32 @@ return function(modules)
             automaticFoldScaleLocked = false
             pitchToReveal = nil
         end
-        if target and not targetChanged and not patternChanged and (foldMode ~= "off" or geometry.foldedRows())
+        local instrumentIndex, instrument
+        if target and not target.isPhrase then
+            instrumentIndex = controls.currentInstrument
+            if instrumentIndex == nil then
+                instrumentIndex = song.selected_instrument_index and song.selected_instrument_index - 1
+            end
+            local instruments = song.instruments
+            instrument = instrumentIndex and instruments and instruments[instrumentIndex + 1]
+        end
+        availableKit = getDrumKit(instrument)
+        if availableKit then
+            for _, note in ipairs(notes) do
+                if note.ins ~= instrumentIndex or not availableKit.labels[note.note] then
+                    availableKit = nil
+                    break
+                end
+            end
+        end
+        local drumInvalidated = foldMode == "drum" and not availableKit
+        if opening and availableKit then
+            foldMode = "drum"
+        elseif drumInvalidated then
+            foldMode = "off"
+        end
+        if target and not targetChanged and not patternChanged and not drumInvalidated
+            and (foldMode ~= "off" or geometry.foldedRows())
             and modules.mouse.noteGestureActive() then
             foldRefreshPending = true
             return false
@@ -129,7 +171,18 @@ return function(modules)
             if button.bitmap ~= foldIcons[foldMode] then button.bitmap = foldIcons[foldMode] end
             if button.tooltip ~= foldTooltips[foldMode] then button.tooltip = foldTooltips[foldMode] end
         end
-        local foldChanged = geometry.setFoldClasses(classes, extraPitches)
+        local drumKit = foldMode == "drum" and availableKit or nil
+        local labelsChanged = activeKit ~= drumKit
+        activeKit = drumKit
+        local neutralFold = target ~= nil and foldMode ~= "off"
+        local appearanceChanged = module.neutralFold ~= neutralFold
+        module.neutralFold = neutralFold
+        local foldChanged
+        if activeKit then
+            foldChanged = geometry.setFoldPitches(activeKit.pitches)
+        else
+            foldChanged = geometry.setFoldClasses(classes, extraPitches)
+        end
         local changed = foldChanged
         if foldMode ~= "off" and target and pitchToReveal then
             local row = geometry.noteValue2GridRowOffset(pitchToReveal, true)
@@ -147,7 +200,7 @@ return function(modules)
             if foldChanged and target and not target.isPhrase then session.refreshStates.updateGhostTrackCanvas = true end
             if changed then dialog.syncNoteScrollbar() end
         end
-        return changed or scaleChanged
+        return changed or scaleChanged or labelsChanged or appearanceChanged
     end
 
     local hiddenNoteRow = -120
@@ -351,7 +404,7 @@ return function(modules)
             current_note_rowIndex = noteData.rowIndex
             current_note = noteData.note
             current_note_len = noteData.len
-            current_note_string = noteData.noteString
+            current_note_string = activeKit and activeKit.labels[noteData.note] or noteData.noteString
             current_note_vel = noteData.vel
             current_note_end_vel = noteData.end_vel
             current_note_pan = noteData.pan
@@ -701,6 +754,9 @@ return function(modules)
     --reset pianoroll and enable notes
     local function refreshPianoKeys()
         local showAllLabels = foldMode ~= "off" and host.canEditNotes()
+        local useListStyle = activeKit ~= nil or preferences.keyboardStyle.value == 2
+        local shadedOctaveColor = module.neutralFold and not useListStyle
+            and colors.shadeColor(colors.colorKeyWhite, preferences.foldOctaveShadingAmount.value)
         for y = 1, geometry.gridHeight do
             local idx = "k" .. y
             local key = dialog.vbw[idx]
@@ -709,56 +765,48 @@ return function(modules)
             if pitch == nil then goto continue end
             local keyTop = geometry.pianoKeyRowTop(y)
             if not key.origin or key.origin.y ~= keyTop then key.origin = { x = -1, y = keyTop } end
-            local yPLusOffMod12 = pitch % 12
+            local pitchClass = pitch % 12
             local isRootKey = false
-            local outOfPentatnicScale = false
-            local nIdx
-            if preferences.scaleHighlightingType.value ~= 5 then
-                nIdx = scale.noteIndexInScale(yPLusOffMod12)
-                if nIdx == 5 or nIdx == 11 then
-                    outOfPentatnicScale = true
-                end
-                if scale.currentScale == 2 then
-                    if nIdx == 0 then
-                        isRootKey = true
-                    end
-                elseif scale.currentScale == 3 then
-                    if nIdx == 9 then
-                        isRootKey = true
-                    end
-                end
-            elseif preferences.scaleHighlightingType.value == 5 and scale.currentScale == 2 and scale.noteIndexInScale(yPLusOffMod12) == 0 then
-                isRootKey = true
-            end
-            if preferences.keyboardStyle.value == 2 then
+            if useListStyle then
                 colors.defaultColor[idx] = colors.colorList
-            elseif scale.noteInScale(yPLusOffMod12, true) then
+            elseif module.neutralFold then
+                colors.defaultColor[idx] = pitch % 24 < 12 and colors.colorKeyWhite or shadedOctaveColor
+            elseif scale.noteInScale(pitchClass, true) then
                 colors.defaultColor[idx] = colors.colorKeyWhite
             else
                 colors.defaultColor[idx] = colors.colorKeyBlack
             end
-            if isRootKey then
-                colors.defaultColor[idx] = colors.shadeColor(colors.defaultColor[idx], preferences.rootKeyShadingAmount.value)
-            elseif outOfPentatnicScale then
-                colors.defaultColor[idx] = colors.alphablendColors(colors.defaultColor[idx], colors.colorNoteHighlight2,
-                    preferences.outOfPentatonicScaleHighlightingAmount.value)
+            if not module.neutralFold then
+                local automaticScale = preferences.scaleHighlightingType.value == 5
+                local noteIndex = (not automaticScale or scale.currentScale == 2) and scale.noteIndexInScale(pitchClass)
+                isRootKey = (scale.currentScale == 2 and noteIndex == 0)
+                    or (not automaticScale and scale.currentScale == 3 and noteIndex == 9)
+                if isRootKey then
+                    colors.defaultColor[idx] = colors.shadeColor(colors.defaultColor[idx], preferences.rootKeyShadingAmount.value)
+                elseif not automaticScale and (noteIndex == 5 or noteIndex == 11) then
+                    colors.defaultColor[idx] = colors.alphablendColors(colors.defaultColor[idx], colors.colorNoteHighlight2,
+                        preferences.outOfPentatonicScaleHighlightingAmount.value)
+                end
             end
             colors.setKeyboardKeyColor(y, false, false)
             --set root label
-            if showAllLabels or preferences.keyLabels.value == 4 or
+            if activeKit then
+                key.text = activeKit.labels[pitch]
+                key.align = "left"
+            elseif showAllLabels or preferences.keyLabels.value == 4 or
                 (preferences.keyLabels.value == 2 and (
-                    ((scale.currentScale == 1 or (preferences.scaleHighlightingType.value == 5 and scale.currentScale == 1)) and scale.noteIndexInScale(yPLusOffMod12, true) == 0) or
+                    ((scale.currentScale == 1 or (preferences.scaleHighlightingType.value == 5 and scale.currentScale == 1)) and scale.noteIndexInScale(pitchClass, true) == 0) or
                     isRootKey))
                 or
                 (preferences.keyLabels.value == 3 and
-                    scale.noteInScale(yPLusOffMod12))
+                    scale.noteInScale(pitchClass))
             then
-                local note = music.notesTable[yPLusOffMod12 + 1]
+                local note = music.notesTable[pitchClass + 1]
                 if string.len(note) == 1 then
                     note = note .. "-"
                 end
                 key.text = note .. tostring(math.floor(pitch / 12))
-                if preferences.keyboardStyle.value == 2 then
+                if useListStyle then
                     key.align = "left"
                 else
                     key.align = "right"
@@ -831,7 +879,7 @@ return function(modules)
         dialog.syncStepScrollbar(steps, geometry.horizontalSpan(), offset)
     end
 
-    function module.fillPianoRoll(quickRefresh)
+    function module.fillPianoRoll(quickRefresh, opening)
         if not host.canEditNotes() then
             module.showLockedTrack(host.song.selected_track)
             return
@@ -878,7 +926,7 @@ return function(modules)
             controls.currentInstrument = firstInstrument
             session.refreshStates.refreshControls = true
         end
-        if refreshFold(target, newNotes, usedNoteIndices) then quickRefresh = false end
+        if refreshFold(target, newNotes, usedNoteIndices, opening) then quickRefresh = false end
         for _, note in ipairs(newNotes) do note.rowIndex = module.noteRowForIndex(note.note) end
 
         if not quickRefresh then

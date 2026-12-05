@@ -74,7 +74,7 @@ local dialog = {restoreFocus = function() end}
 dialog.windowObj = {visible = true, close = function() end}
 local modules = {
     session = {}, host = {}, dialog = dialog, editor = {}, controls = {},
-    grid = {cancelDragMeasurement = function() end, resetGhostLayer = function() end},
+    grid = {cancelDragMeasurement = function() end, resetGhostLayer = function() end, resetDrumKit = function() end},
     preview = {}, timeline = {}, selection = {resetPatternSnapshot = function() end}, geometry = {},
     actions = {}, input = {clearHeldNotes = function() end},
     mouse = {cancelPianoKeys = function() end, cancelTimelineDrag = function() end, cancelSongScrub = function() end,

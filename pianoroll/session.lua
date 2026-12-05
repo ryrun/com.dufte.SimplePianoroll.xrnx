@@ -337,6 +337,7 @@ return function(modules)
         if host.phraseContext then host.phraseContext.valid = false end
         detachPhrase()
         detachPattern()
+        grid.resetDrumKit()
         cancelNoteDrag()
         if host.song then suspendNoteEditing() end
         if geometry.songView then geometry.songView.reset() end
@@ -352,6 +353,7 @@ return function(modules)
             detachPattern()
             if geometry.songView then geometry.songView.reset() end
             grid.resetGhostLayer()
+            grid.resetDrumKit()
             cancelNoteDrag()
             detachPhrase()
             if host.isPhraseMode() then preview.clearPhrasePlayback() end
@@ -665,6 +667,7 @@ return function(modules)
             cancelNoteDrag()
             if geometry.songView and geometry.songView.total > 0 then geometry.songView.reset() end
             grid.resetGhostLayer()
+            grid.resetDrumKit()
             input.clearHeldNotes()
             if host.isPhraseMode() then
                 preview.stopPhraseNotePreviews()
@@ -759,7 +762,7 @@ return function(modules)
             end
             --fill new created pianoroll, timeline and refresh controls
             controls.refreshNoteControls()
-            grid.fillPianoRoll()
+            grid.fillPianoRoll(nil, not hidden)
             if host.canEditNotes() then timeline.fillTimeline() end
             --center note view
             if grid.lowestNote ~= nil and preferences.centerViewOnOpen.value then

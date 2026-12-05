@@ -70,19 +70,8 @@ return function(modules)
             0, module.noteRowCount() - module.visibleNoteRows())
     end
 
-    function module.setFoldClasses(classes, extraPitches)
-        local pitches, indices
-        if classes and next(classes) then
-            pitches, indices = {}, {}
-            for pitch = 0, pitchCount - 1 do
-                if classes[pitch % 12] or (extraPitches and extraPitches[pitch]) then
-                    pitches[#pitches + 1] = pitch
-                    indices[pitch] = #pitches - 1
-                end
-            end
-            if #pitches == pitchCount then pitches, indices = nil, nil end
-        end
-        if not pitches and not foldedPitches then return false end
+    function module.setFoldPitches(pitches)
+        if pitches == foldedPitches then return false end
         if pitches and foldedPitches and #pitches == #foldedPitches then
             local identical = true
             for i = 1, #pitches do
@@ -94,9 +83,28 @@ return function(modules)
             if identical then return false end
         end
         local center = module.gridOffset2NoteValue(math.ceil(module.visibleNoteRows() / 2))
+        local indices
+        if pitches then
+            indices = {}
+            for index, pitch in ipairs(pitches) do indices[pitch] = index - 1 end
+        end
         foldedPitches, foldedIndices = pitches, indices
         module.centerNoteViewport(center)
         return true
+    end
+
+    function module.setFoldClasses(classes, extraPitches)
+        local pitches
+        if classes and next(classes) then
+            pitches = {}
+            for pitch = 0, pitchCount - 1 do
+                if classes[pitch % 12] or (extraPitches and extraPitches[pitch]) then
+                    pitches[#pitches + 1] = pitch
+                end
+            end
+            if #pitches == pitchCount then pitches = nil end
+        end
+        return module.setFoldPitches(pitches)
     end
 
     --force value between and inclusive min/max values, return lowerBound when value is nan
