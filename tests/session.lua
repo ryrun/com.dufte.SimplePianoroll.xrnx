@@ -672,8 +672,9 @@ song.transport.lpb = 4
 song.transport.lpb_observable:notify()
 assert(states.refreshControls)
 for _, field in ipairs({views.note_len, views.arp_notelen}) do
-    assert(field.tostring(1) == "1/16" and field.tostring(2) == "1/8" and field.tostring(3) == "1/8.")
+    assert(field.tostring(1) == "1/16" and field.tostring(2) == "1/8" and field.tostring(3) == "1/8D")
     assert(field.tostring(5) == "5/16" and field.tonumber("1/8.") == 3)
+    assert(field.tonumber("1/8D") == 3 and field.tonumber("1/8d") == 3)
     assert(field.tonumber("3/16") == 3 and field.tonumber("1/16T") == nil)
 end
 views.pianoKeys = {}

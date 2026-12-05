@@ -40,7 +40,7 @@ return function(modules)
         end
         local numerator, denominator = lines / divisor, wholeNote / divisor
         if numerator == 3 and isPowerOfTwo(denominator / 2) then
-            return string.format("1/%d.", denominator / 2)
+            return string.format("1/%dD", denominator / 2)
         end
         local tripletBase = 2 * denominator / (3 * numerator)
         if denominator % 3 == 0 and isPowerOfTwo(tripletBase) then
@@ -54,7 +54,7 @@ return function(modules)
         local lines = tonumber(text)
         if lpb then
             local unit = text:match("^%s*(%a+)%s*$")
-            local numerator, denominator, suffix = text:match("^%s*(%d+)%s*/%s*(%d+)([.Tt]?)%s*$")
+            local numerator, denominator, suffix = text:match("^%s*(%d+)%s*/%s*(%d+)([.DdTt]?)%s*$")
             if unit == "bar" then
                 lines = 4 * lpb
             elseif unit == "beat" then
@@ -63,10 +63,10 @@ return function(modules)
                 lines = tonumber(numerator) * (4 * lpb) / tonumber(denominator)
                 if suffix ~= "" then
                     if tonumber(numerator) ~= 1 or not isPowerOfTwo(tonumber(denominator)) then return end
-                    if suffix == "." then
-                        lines = lines * 3 / 2
-                    else
+                    if suffix:lower() == "t" then
                         lines = lines * 2 / 3
+                    else
+                        lines = lines * 3 / 2
                     end
                 end
             end
