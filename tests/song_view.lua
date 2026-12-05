@@ -524,6 +524,16 @@ middleClick("up", 81)
 assert(audio[#audio] == "-2:60" and not mouse.songScrubActive() and not scrubCursor.visible)
 assert(modules.dialog.vbw.pianorollColumns.cursor == "pencil")
 
+-- Preview follows X in the unused part of a folded viewport, too.
+modules.input.updatePointerModifiers = function(flags) modules.input.modifier.keyControl = flags.control == true end
+geometry.setFoldPitches({48, 60, 67})
+mouse.handleMouse({type = "down", position = {x = 81, y = 110}, button = "middle", button_flags = {middle = true}})
+assert(mouse.songScrubActive() and scrubCursor.visible and audio[#audio] == "+2:60")
+mouse.handleMouse({type = "up", position = {x = 81, y = 110}, button = "middle", button_flags = {}})
+assert(not mouse.songScrubActive() and not scrubCursor.visible and audio[#audio] == "-2:60")
+assert(modules.dialog.vbw.pianorollColumns.cursor == "default")
+geometry.setFoldPitches(nil)
+
 -- A line change in the source invalidates the alias used by the canvas and the scrub gesture.
 view.reset()
 require("pianoroll.pattern")(modules)
@@ -906,3 +916,90 @@ for _, isPhrase in ipairs({false, true, false}) do
     assert(repaints == positionRendersBefore + 1 and backgroundRenders == backgroundRendersBefore + 1)
     assert(#rebuiltLabels == labelCount)
 end
+
+-- Folded mouse gestures use the full canvas for the rectangle and the visible rows for note hits.
+geometry.resetHorizontalViewport()
+geometry.setFoldPitches({48, 60, 67})
+modules.settings.preferences.gridXZoom.value = 1
+modules.settings.preferences.enableInvisibleLasso = {value = false}
+modules.controls.checkMode = function(mode)
+    return (mode == "pen" and penMode and not modules.input.modifier.keyControl) or (mode == "preview" and previewMode)
+end
+modules.grid.findNoteByButtonId = function() end
+modules.grid.finishFoldGesture = function() end
+modules.grid.finishDragMeasurement = function() end
+modules.session.finishNoteDrag = function() end
+modules.selection.updateNoteSelection = function(notes) modules.selection.noteSelection = notes or {} end
+local note = {step = 2, line = 2, note = 60, len = 2, ins = 0, column = 1, vel = 64}
+local function foldMouse(kind, x, y, control, direction, button)
+    button = button or "left"
+    mouse.handleMouse({type = kind, position = {x = x, y = y}, button = button,
+        button_flags = {[button] = kind == "down" or kind == "drag"}, modifier_flags = {control = control},
+        hover_views = {{id = "canvas"}}, direction = direction})
+end
+local scrolled = 0
+mouse.handleScrollWheel = function() scrolled = scrolled + 1 end
+for _, context in ipairs({"pattern", "song", "phrase"}) do
+    local phrase = context == "phrase"
+    modules.host.phraseContext = phrase and phraseContext or nil
+    modules.host.isPhraseMode = function() return phrase end
+    modules.host.noteTarget = function()
+        return {numberOfLines = 20, tpl = 12, lpb = 4, columns = song.selected_track, isPhrase = phrase}
+    end
+    modules.settings.preferences.songSequenceView.value = context == "song"
+    geometry.stepOffset, geometry.horizontalPhase = 0, 0
+    if context == "song" then view.sync() view.setStart(view.activeSlot().start) end
+    mouse.cancelNoteInteraction()
+    modules.grid.noteData = {note}
+    modules.selection.noteSelection = {note}
+    penMode, previewMode = true, false
+
+    foldMouse("down", 5, 115)
+    assert(not mouse.noteGestureActive() and views.pianorollColumns.cursor == "default")
+    foldMouse("drag", 29, 5)
+    foldMouse("up", 29, 5)
+    assert(not scrubCursor.visible and modules.selection.noteSelection[1] == note)
+    foldMouse("down", 5, 115, false, nil, "right")
+    assert(#modules.selection.noteSelection == 0)
+    foldMouse("drag", 29, 12, false, nil, "right")
+    foldMouse("up", 29, 12, false, nil, "right")
+    assert(#modules.selection.noteSelection == 0 and not mouse.xypadpos.removemode)
+    assert(modules.grid.noteData[1] == note)
+    foldMouse("move", 29, 5)
+    assert(views.pianorollColumns.cursor == "pencil")
+    foldMouse("wheel", 5, 115, false, "down")
+
+    modules.selection.noteSelection = {}
+    foldMouse("down", 5, 115, true)
+    foldMouse("drag", 29, 12, true)
+    assert(scrubCursor.visible and mouse.xypadpos.ny < 1 and modules.selection.noteSelection[1] == note)
+    foldMouse("up", 29, 12, true)
+    assert(not mouse.noteGestureActive() and not scrubCursor.visible)
+
+    foldMouse("down", 5, 12, true)
+    foldMouse("drag", 29, 115, true)
+    assert(scrubCursor.visible and mouse.xypadpos.y < 1 and modules.selection.noteSelection[1] == note)
+    foldMouse("up", 29, 115, true)
+    assert(not mouse.noteGestureActive() and not scrubCursor.visible)
+
+    penMode = false
+    foldMouse("down", 5, 115, false)
+    foldMouse("drag", 29, 110, false)
+    assert(scrubCursor.visible and #modules.selection.noteSelection == 0)
+    foldMouse("up", 29, 110, false)
+
+    if context ~= "song" then
+        local notesPlayed = {}
+        modules.preview.triggerNoteOfCurrentInstrument = function(_, pitch, pressed)
+            if pitch == note.note then notesPlayed[#notesPlayed + 1] = pressed and "on" or "off" end
+        end
+        for _, button in ipairs({"left", "middle"}) do
+            previewMode, penMode = button == "left", button == "middle"
+            foldMouse("down", 15, 115, false, nil, button)
+            assert(scrubCursor.visible and views.pianorollColumns.cursor == "play" and notesPlayed[#notesPlayed] == "on")
+            foldMouse("up", 15, 115, false, nil, button)
+            assert(not scrubCursor.visible and notesPlayed[#notesPlayed] == "off")
+        end
+    end
+end
+assert(scrolled == 3)

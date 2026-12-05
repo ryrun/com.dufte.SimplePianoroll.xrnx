@@ -607,6 +607,9 @@ return function(modules)
         local smin = math.min(x, x2)
         local smax = math.max(x, x2)
         local ymin, ymax = math.min(y, y2), math.max(y, y2)
+        if geometry.foldedRows() then
+            ymin, ymax = math.max(1, ymin), math.min(geometry.visibleNoteRows(), ymax)
+        end
         local note_data
         local newNoteSelection = {}
         local n = 0
@@ -654,7 +657,7 @@ return function(modules)
         local n = 0
 
         -- stop tracking when the mouse stops moving
-        if event.type ~= "move" then
+        if event.type ~= "move" or (geometry.foldedRows() and event.position.y >= geometry.noteRowTop(0)) then
             mouse.xypadpos.pointSet = {}
             mouse.xypadpos.lval_x = -1
             mouse.xypadpos.lval_y = -1

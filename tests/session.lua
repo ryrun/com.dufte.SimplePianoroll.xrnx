@@ -745,6 +745,7 @@ song.patterns = {song.selected_pattern}
 song.patterns_observable = observable()
 song.sequencer = {pattern_sequence = {1}, pattern_sequence_observable = observable()}
 views.pianorollColumns.width = 1024
+views.pianorollColumns.height = 630
 views.canvas_selection.update = function() end
 local audio = {}
 function song:trigger_instrument_note_on(instrument, trackIndex, pitch)

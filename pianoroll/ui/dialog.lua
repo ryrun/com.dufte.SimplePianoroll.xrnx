@@ -671,13 +671,17 @@ return function(modules)
                     if preview then
                         -- Draws a vertical line in preview mode
                         context:move_to(0, 0)
-                        context:line_to(0, geometry.noteRowTop(0))
+                        context:line_to(0, context.size.height)
                     else
                         -- Calculate grid dimensions
                         local w = geometry.pixelsPerLine(context.size.width)
                         local rx, rx2 = math.min(mouse.xypadpos.nx, mouse.xypadpos.x) - 1, math.max(mouse.xypadpos.nx, mouse.xypadpos.x)
                         local ry = geometry.noteRowTop(math.max(mouse.xypadpos.ny, mouse.xypadpos.y))
                         local ry2 = geometry.noteRowTop(math.min(mouse.xypadpos.ny, mouse.xypadpos.y) - 1)
+                        if geometry.foldedRows() then
+                            ry = geometry.clamp(ry, 0, context.size.height)
+                            ry2 = geometry.clamp(ry2, 0, context.size.height)
+                        end
                         -- Draws a rectangle based on the current xypadpos coordinates
                         local left, right = geometry.lineToX(rx, w), geometry.lineToX(rx2, w)
                         context:move_to(left, ry)

@@ -146,6 +146,15 @@ return function(modules)
         return module.xypadpos.gestureActive == true
     end
 
+    local function belowFoldRows(y)
+        return y and geometry.foldedRows() and y >= geometry.noteRowTop(0)
+    end
+
+    local function foldSelectionRow(y)
+        local visible = geometry.visibleNoteRows()
+        return geometry.clamp(y, visible - geometry.gridHeight + 1, visible)
+    end
+
     --refresh mouse cursor in pianorollColumns
     function module.updateCursor()
         local pianorollColumns = dialog.vbw["pianorollColumns"]
@@ -159,6 +168,10 @@ return function(modules)
                 pianorollColumns.cursor = "default"
                 return
             end
+        end
+        if belowFoldRows(module.xypadpos.gridPointerY) then
+            pianorollColumns.cursor = (preview or module.xypadpos.previewmode) and "play" or "default"
+            return
         end
         local setCursor = nil
 
@@ -274,7 +287,7 @@ return function(modules)
     --will be called, when an empty grid button was clicked
     local function pianoGridClick(x, y, released)
         local pitch = geometry.gridOffset2NoteValue(y)
-        if pitch == nil then return end
+        if pitch == nil and (released or controls.checkMode("pen") or controls.checkMode("preview")) then return end
         local outside = false
         local noteDrawn = {}
 
@@ -841,7 +854,7 @@ return function(modules)
     local function drawSelectionRectangle(x, y, addToSelection)
         local state = module.xypadpos
         if geometry.foldedRows() then
-            y = geometry.clamp(y, 1, geometry.visibleNoteRows())
+            y = foldSelectionRow(y)
         end
         local canvas = dialog.vbw.canvas_selection
         state.x, state.y = x, y
@@ -1103,7 +1116,7 @@ return function(modules)
         local gridView = dialog.vbw.pianorollColumns
         local songPosition = songView.positionAtX(position.x, gridView.width, true)
         local slot = songPosition and songView.slotAt(songPosition)
-        if not slot or position.y < 0 or position.y >= geometry.noteRowTop(0) then
+        if not slot or position.y < 0 or position.y >= gridView.height then
             silenceSongScrub()
             return
         end
@@ -1222,16 +1235,48 @@ return function(modules)
             module.cancelSongScrub()
             return event
         end
+        local state = module.xypadpos
+        if event.type == "exit" then
+            state.gridPointerY = nil
+        elseif event.position then
+            state.gridPointerY = event.position.y
+        end
+        local inactiveRow = belowFoldRows(state.gridPointerY)
+        local flags = event.modifier_flags or {}
+        local phraseMode = host.isPhraseMode()
+        if phraseMode or (inactiveRow and event.type == "down") then input.updatePointerModifiers(flags) end
+        local button = scrubEventButton(event)
+        if event.type == "down" then
+            state.ignoredFoldPress = nil
+            if inactiveRow and not controls.checkMode("preview") then
+                local pen = controls.checkMode("pen")
+                local control = input.modifier.keyControl or (phraseMode and (flags.meta or flags.super))
+                local selecting = (not pen and button == "left")
+                    or (control and (button == "left" or button == "right"))
+                if not selecting and not (pen and button == "middle") then
+                    if button == "right" and #selection.noteSelection > 0 then clearSelectionForEraser() end
+                    state.ignoredFoldPress = true
+                    state.gestureActive = false
+                    state.mouseCursor = nil
+                    module.updateCursor()
+                    return
+                end
+            end
+        elseif state.ignoredFoldPress then
+            if event.type == "up" then state.ignoredFoldPress = nil end
+            if event.type == "up" or event.type == "drag" then
+                module.updateCursor()
+                return
+            end
+        end
         local songView = geometry.songView
         local songMode = songView and songView.enabled()
         if songMode then
-            local state = module.xypadpos
             if event.type == "exit" then
                 state.songPointerX = nil
             else
                 state.songPointerX = event.position.x
             end
-            local button = scrubEventButton(event)
             local penScrub = event.type == "down" and button == "middle" and controls.checkMode("pen")
             if songScrub or penScrub or controls.checkMode("preview") then
                 if event.type == "wheel" then
@@ -1240,6 +1285,7 @@ return function(modules)
                 end
                 handleSongScrub(event, songView, button)
                 module.xypadpos.songPointerX = state.songPointerX
+                module.xypadpos.gridPointerY = state.gridPointerY
                 module.updateCursor()
                 return
             end
@@ -1253,7 +1299,7 @@ return function(modules)
             local slot = position and songView.slotAt(position)
             if not slot or slot.index ~= host.song.selected_sequence_index then
                 if event.type == "down" then
-                    if slot then
+                    if slot and not inactiveRow then
                         if event.button == "left" and songView.activateAt(position) then
                             module.xypadpos.gestureActive = false
                         elseif button == "right" and controls.checkMode("pen") then
@@ -1283,12 +1329,7 @@ return function(modules)
             module.xypadpos.leftResize = nil
             grid.finishFoldGesture()
         end
-        local flags = event.modifier_flags or {}
-        local phraseMode = host.isPhraseMode()
-        if phraseMode then
-            if event.type == "wheel" then return module.handleScrollWheel(event) end
-            if input.updatePointerModifiers(flags) then module.updateCursor() end
-        end
+        if event.type == "wheel" and (phraseMode or inactiveRow) then return module.handleScrollWheel(event) end
         local pianorollColumns = dialog.vbw["pianorollColumns"]
         local x, y, clickedNote, hitGrid, forceScaling, val_x, val_y, quickRefresh, forceFullRefresh
         local gridWidthScaled = geometry.horizontalColumns()
@@ -1311,7 +1352,8 @@ return function(modules)
                 local column = math.floor(geometry.xToLine(event.position.x, pixelsPerLine)) + 1
                 local row = math.floor(geometry.noteRowAtY(event.position.y))
                 column = geometry.clamp(column, 1, gridWidthScaled)
-                row = geometry.clamp(row, 1, visibleRows)
+                row = geometry.foldedRows() and foldSelectionRow(inactiveRow and math.min(0, row) or row)
+                    or geometry.clamp(row, 1, visibleRows)
                 if handlePhraseRectangle(event, column, row, startButton) then return end
             end
         end
@@ -1399,7 +1441,7 @@ return function(modules)
                 end
             end
             val_y = geometry.noteRowAtY(event.position.y)
-            local inactiveRow = visibleRows < geometry.gridHeight and val_y <= 1
+            if inactiveRow then val_y = math.min(0, val_y) end
 
             --special note selection method via invisible lasso
             if preferences.enableInvisibleLasso.value then
@@ -1407,6 +1449,12 @@ return function(modules)
             end
 
             if event.type == "drag" and (event.button_flags["left"] or event.button_flags["right"] or event.button_flags["middle"]) then
+                if inactiveRow and (module.xypadpos.removemode
+                    or (event.button_flags.right and not event.button_flags.left and not event.button_flags.middle
+                        and controls.checkMode("pen"))) then
+                    module.updateCursor()
+                    return
+                end
                 if event.button_flags["right"] and
                     not event.button_flags["left"] and
                     not event.button_flags["middle"] then
@@ -1659,13 +1707,17 @@ return function(modules)
                     hitGrid = true
                 end
                 x, y = math.floor(val_x), math.min(visibleRows, math.floor(val_y))
-                if geometry.foldedRows() and not clickedNote and (inactiveRow or geometry.gridOffset2NoteValue(y) == nil) then
+                if inactiveRow then
+                    clickedNote, forceScaling = nil, nil
+                    hitGrid = event.type == "down" and not controls.checkMode("pen")
+                    y = foldSelectionRow(y)
+                elseif geometry.foldedRows() and not clickedNote and geometry.gridOffset2NoteValue(y) == nil then
                     module.updateCursor()
                     return
                 end
 
                 if event.type == "down" and (
-                        (controls.checkMode("pen") and event.button == "middle") or
+                        (controls.checkMode("pen") and button == "middle") or
                         controls.checkMode("preview")
                     ) then
                     module.xypadpos.previewmode = true
