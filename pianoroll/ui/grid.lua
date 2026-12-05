@@ -701,7 +701,7 @@ return function(modules)
         if #renderNotes > 0 then
             module.drawNotesToGrid(renderNotes, reusableViews)
         end
-        if noteLane and preferences.showNoteLane.value then noteLane.refresh() end
+        if noteLane then noteLane.refresh() end
     end
 
     --switch to current selected ghost if possible
@@ -852,7 +852,7 @@ return function(modules)
         module.noteData = {}
         module.noteOnStep = {}
         playbackEntries = {}
-        if noteLane and preferences.showNoteLane.value then noteLane.refresh() end
+        if noteLane then noteLane.refresh() end
         session.takePatternLineChanges()
         session.refreshStates.refreshPianoRollNeeded = false
     end
@@ -965,7 +965,7 @@ return function(modules)
         if newNotes_length > 0 then
             module.drawNotesToGrid(newNotes)
         end
-        if noteLane and preferences.showNoteLane.value then noteLane.refresh(next(changedLines) == nil) end
+        if noteLane then noteLane.refresh(next(changedLines) == nil, target) end
 
         if not target.isPhrase then session.markPatternNotesCurrent() end
 

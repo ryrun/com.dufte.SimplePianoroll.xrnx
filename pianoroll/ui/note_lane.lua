@@ -9,12 +9,21 @@ return function(modules)
     local selection = modules.selection
     local preferences = modules.settings.preferences
     local preference = preferences.showNoteLane
+    module.visible = false
 
     local properties = {
-        {key = "vel", column = "volume_string", visible = "volume_column_visible", maximum = 127, empty = 127},
-        {key = "pan", column = "panning_string", visible = "panning_column_visible", maximum = 128, empty = 64},
+        {label = "Velocity", key = "vel", column = "volume_string", visible = "volume_column_visible", maximum = 127, empty = 127},
+        {label = "Pan", key = "pan", column = "panning_string", visible = "panning_column_visible", maximum = 128, empty = 64},
+        {label = "FX Cut", base = 0xC0, maximum = 15},
+        {label = "FX Delay", base = 0x1A0, maximum = 15},
+        {label = "FX Retrigger", base = 0x1B0, maximum = 15},
+        {label = "FX Chance", base = 0x220, maximum = 15},
     }
+    local fxModes = {}
+    for index = 3, #properties do fxModes[properties[index].base / 16] = index end
     local mode, width, height = 1
+    local modePopup, modeIndices, syncingMode, syncAvailability
+    local panelVisible = false
     local graph, modePanel, background, overlay, markers
     local entries, byCell, pool = {}, {}, {}
     local targetSequence, sequenceIndex, gesture, anchor, raster, layout
@@ -30,12 +39,12 @@ return function(modules)
 
     local function positionY(value)
         local fraction = value / properties[mode].maximum
-        return round(margin + (mode == 1 and 1 - fraction or fraction) * (height - 2 * margin))
+        return round(margin + (mode == 2 and fraction or 1 - fraction) * (height - 2 * margin))
     end
 
     local function valueAt(y)
         local fraction = geometry.clamp((y - margin) / (height - 2 * margin), 0, 1)
-        local value = round((mode == 1 and 1 - fraction or fraction) * properties[mode].maximum)
+        local value = round((mode == 2 and fraction or 1 - fraction) * properties[mode].maximum)
         return mode == 1 and math.max(1, value) or value
     end
 
@@ -52,6 +61,29 @@ return function(modules)
     local function sameTarget(target)
         return target and rawequal(target.sequence, targetSequence)
             and (target.isPhrase or sequenceIndex == host.song.selected_sequence_index)
+    end
+
+    local function modeHasColumn(property, columns)
+        if property.base then return columns.volume_column_visible or columns.panning_column_visible end
+        return columns[property.visible]
+    end
+
+    local function resolveFX(property, columns, volume, pan)
+        local base = property.base
+        if columns.volume_column_visible and volume and volume >= base and volume < base + 16 then
+            return volume, properties[1].key, properties[1].column
+        end
+        if columns.panning_column_visible and pan and pan >= base and pan < base + 16 then
+            return pan, properties[2].key, properties[2].column
+        end
+    end
+
+    local function readCell(property, columns, cell)
+        local fromHex = modules.pattern.fromRenoiseHex
+        if property.base then
+            return resolveFX(property, columns, fromHex(cell.volume_string), fromHex(cell.panning_string))
+        end
+        return fromHex(cell[property.column]), property.key, property.column
     end
 
     local function positionView(view, x, y, w, h)
@@ -75,7 +107,7 @@ return function(modules)
     local function layoutEntry(entry)
         local value = gesture and gesture.values and gesture.values[entry.key] or entry.value
         local y = positionY(value)
-        local baseline = mode == 1 and height or positionY(64)
+        local baseline = mode == 2 and positionY(64) or height
         local capWidth = math.min(handleWidth, width - entry.x)
         local top, bottom = math.min(y, baseline), math.max(y, baseline)
         if mode == 2 then
@@ -217,9 +249,11 @@ return function(modules)
         return {bar = bar, handle = handle}
     end
 
-    function module.refresh(allowVerticalReuse)
-        if not preference.value or not background then return end
-        local target = host.canEditNotes() and host.noteTarget() or nil
+    function module.refresh(allowVerticalReuse, target)
+        if not graph then return end
+        target = target or (host.canEditNotes() and host.noteTarget() or nil)
+        syncAvailability(target)
+        if not background then return end
         local same = sameTarget(target)
         if not same then
             gesture, anchor = nil, nil
@@ -252,10 +286,14 @@ return function(modules)
         entries, byCell = {}, {}
         if target then
             for _, note in pairs(grid.noteData or {}) do
-                local delay = geometry.noteStartDelay(note.vel, note.pan, note.dly, target)
-                local x = geometry.lineToX(note.step - 1 + delay / 256, scale)
-                if x >= 0 and x < width then
-                    entries[#entries + 1] = {note = note, x = x, key = cellKey(note)}
+                local raw, sourceKey
+                if property.base then raw, sourceKey = resolveFX(property, columns, note.vel, note.pan) end
+                if not property.base or raw then
+                    local delay = geometry.noteStartDelay(note.vel, note.pan, note.dly, target)
+                    local x = geometry.lineToX(note.step - 1 + delay / 256, scale)
+                    if x >= 0 and x < width then
+                        entries[#entries + 1] = {note = note, x = x, key = cellKey(note), raw = raw, sourceKey = sourceKey}
+                    end
                 end
             end
         end
@@ -266,14 +304,21 @@ return function(modules)
         for index, item in ipairs(entries) do
             local note = item.note
             local value = note[property.key]
-            local locked = value ~= nil and value ~= 255 and (value < 0 or value > 128)
+            local locked = not property.base and value ~= nil and value ~= 255 and (value < 0 or value > 128)
             local entry = pool[index] or newEntry()
             pool[index], entries[index], byCell[item.key] = entry, entry, entry
             entry.note, entry.key, entry.locked = note, item.key, locked
             entry.startX, entry.x = item.x, math.min(width - 1, round(item.x))
-            entry.value = (locked or value == nil or value == 255) and property.empty
-                or math.min(value, property.maximum)
-            local tooltip = locked and string.format("%s effect (locked)", modules.pattern.toRenoiseHex(value)) or ""
+            entry.raw, entry.sourceKey = item.raw, item.sourceKey
+            local tooltip = ""
+            if property.base then
+                entry.value = item.raw - property.base
+                tooltip = modules.pattern.toRenoiseHex(item.raw)
+            else
+                entry.value = (locked or value == nil or value == 255) and property.empty
+                    or math.min(value, property.maximum)
+                if locked then tooltip = string.format("%s effect (locked)", modules.pattern.toRenoiseHex(value)) end
+            end
             if entry.handle.tooltip ~= tooltip then entry.handle.tooltip = tooltip end
             layoutEntry(entry)
             local button = grid.getNoteButtons(note.idx)
@@ -301,7 +346,10 @@ return function(modules)
         if not gesture.original[entry.key] then
             local note = currentNote(entry.note)
             if not note then return end
-            gesture.original[entry.key] = {pitch = note.note, raw = note[properties[mode].key]}
+            local property = properties[mode]
+            gesture.original[entry.key] = {
+                pitch = note.note, raw = property.base and entry.raw or note[property.key], sourceKey = entry.sourceKey,
+            }
         end
         if gesture.values[entry.key] == value then return end
         gesture.values[entry.key] = value
@@ -377,34 +425,44 @@ return function(modules)
             local cell = row and row:note_column(column)
             local original = edit.original[key]
             if cell and cell.note_value == original.pitch then
-                local old = modules.pattern.fromRenoiseHex(cell[property.column])
-                local effective = old == nil and property.empty or (old and math.min(old, property.maximum))
-                if (old or 255) == (original.raw or 255)
-                    and (old == nil or (old >= 0 and old <= 128)) and value ~= effective then
-                    changes[#changes + 1] = {cell = cell, value = value, key = key}
+                local old, sourceKey, columnName = readCell(property, target.columns, cell)
+                local newRaw
+                if property.base then
+                    if old and old == original.raw and sourceKey == original.sourceKey then
+                        newRaw = property.base + value
+                    end
+                elseif (old or 255) == (original.raw or 255) and (old == nil or (old >= 0 and old <= 128)) then
+                    local effective = old and math.min(old, property.maximum) or property.empty
+                    if value ~= effective then newRaw = value end
+                end
+                if newRaw and newRaw ~= old then
+                    changes[#changes + 1] = {
+                        cell = cell, value = value, key = key, raw = newRaw, sourceKey = sourceKey, column = columnName,
+                    }
                 end
             end
         end
         if #changes == 0 then return end
         local selected = selectedCells()
-        modules.editor.setUndoDescription(mode == 1 and "Edit note velocity" or "Edit note pan")
+        modules.editor.setUndoDescription(property.base and ("Edit " .. property.label) or ("Edit note " .. property.label:lower()))
         for _, change in ipairs(changes) do
-            change.cell[property.column] = string.format("%02X", change.value)
+            local label = modules.pattern.toRenoiseHex(change.raw)
+            change.cell[change.column] = label
             local entry = byCell[change.key]
             local index = selected[change.key]
             local selectedNote = index and selection.noteSelection[index]
-            if selectedNote then selectedNote[property.key] = change.value end
+            if selectedNote then selectedNote[change.sourceKey] = change.raw end
             if entry then
-                entry.value = change.value
+                entry.value, entry.raw = change.value, change.raw
+                if property.base then entry.handle.tooltip = label end
             end
             local source = entry and entry.note or selectedNote
             local note = source and currentNote(source)
             if note then
-                note[property.key] = change.value
+                note[change.sourceKey] = change.raw
                 colors.setNoteColor(note, nil, index ~= nil)
             end
         end
-        if mode == 2 or target.isPhrase then target.columns[property.visible] = true end
         modules.session.refreshStates.refreshPianoRollNeeded = true
     end
 
@@ -414,7 +472,7 @@ return function(modules)
         gesture = nil
         overlay.visible = false
         local target = host.canEditNotes() and host.noteTarget() or nil
-        if sameTarget(target) then
+        if sameTarget(target) and modeHasColumn(properties[mode], target.columns) then
             if edit.kind == "select" then
                 local first, last = edit.first, edit.last
                 local left, right = math.min(first.x, last.x), math.max(first.x, last.x)
@@ -439,6 +497,8 @@ return function(modules)
                     }
                 end
             end
+        else
+            anchor = nil
         end
         for key in pairs(edit.values or {}) do
             if byCell[key] then layoutEntry(byCell[key]) end
@@ -471,10 +531,15 @@ return function(modules)
             local row = lines[note.line]
             local cell = row and row:note_column(note.column)
             if cell and cell.note_value == note.note then
-                local raw = modules.pattern.fromRenoiseHex(cell[property.column])
-                if raw == nil or (raw >= 0 and raw <= 128 and (mode ~= 1 or raw > 0)) then
-                    original[cellKey(note)] = {pitch = note.note, raw = raw,
-                        value = raw and math.min(raw, property.maximum) or property.empty}
+                local raw, sourceKey = readCell(property, target.columns, cell)
+                local value
+                if property.base then
+                    if raw then value = raw - property.base end
+                elseif raw == nil or (raw >= 0 and raw <= 128 and (mode ~= 1 or raw > 0)) then
+                    value = raw and math.min(raw, property.maximum) or property.empty
+                end
+                if value then
+                    original[cellKey(note)] = {pitch = note.note, raw = raw, sourceKey = sourceKey, value = value}
                 end
             end
         end
@@ -484,7 +549,7 @@ return function(modules)
     local function updateRelativeGesture(y)
         local maximum = properties[mode].maximum
         local minimum = mode == 1 and 1 or 0
-        local distance = mode == 1 and gesture.firstY - y or y - gesture.firstY
+        local distance = mode == 2 and y - gesture.firstY or gesture.firstY - y
         local delta = round(distance * maximum / (height - 2 * margin))
         if delta == gesture.delta then return end
         gesture.delta = delta
@@ -495,9 +560,12 @@ return function(modules)
     end
 
     local function handleMouse(event)
-        if not preference.value or not host.canEditNotes() then return event end
-        local target = host.noteTarget()
-        if not sameTarget(target) then return event end
+        if not background then return event end
+        local target = host.canEditNotes() and host.noteTarget() or nil
+        if not sameTarget(target) or not modeHasColumn(properties[mode], target.columns) then
+            finishGesture()
+            return event
+        end
         local pos = {x = event.position.x, y = event.position.y}
         local flags = event.modifier_flags or {}
         modules.input.updatePointerModifiers(flags)
@@ -616,30 +684,85 @@ return function(modules)
         graph:add_child(overlay)
     end
 
+    syncAvailability = function(target)
+        local visible = preference.value
+        local toggle = dialog.vbw.note_lane_toggle
+        if toggle and toggle.active ~= true then toggle.active = true end
+        local columns = target and target.columns
+        local available = {}
+        if visible and columns then
+            available[1], available[2] = columns.volume_column_visible, columns.panning_column_visible
+            if available[1] or available[2] then
+                for _, note in pairs(grid.noteData) do
+                    local volumeFX = available[1] and fxModes[math.floor((note.vel or 0) / 16)]
+                    local panFX = available[2] and fxModes[math.floor((note.pan or 0) / 16)]
+                    if volumeFX then available[volumeFX] = true end
+                    if panFX then available[panFX] = true end
+                end
+            end
+        end
+        if visible then
+            local indices, selectedIndex = {}, nil
+            local keepFX = properties[mode].base ~= nil
+            for index in ipairs(properties) do
+                if available[index] or (keepFX and index == mode) then
+                    indices[#indices + 1] = index
+                    if index == mode then selectedIndex = #indices end
+                end
+            end
+            local value = #indices > 0 and ((#modeIndices > 0 and selectedIndex) or 1) or nil
+            if value and mode ~= indices[value] then
+                module.reset()
+                mode = indices[value]
+            end
+            local itemsChanged = #indices ~= #modeIndices
+            if not itemsChanged then
+                for index, option in ipairs(indices) do
+                    if option ~= modeIndices[index] then itemsChanged = true break end
+                end
+            end
+            local active = #indices > 1
+            if itemsChanged or (value and modePopup.value ~= value) or modePopup.active ~= active then
+                syncingMode = true
+                if itemsChanged then
+                    local labels = {}
+                    for index, option in ipairs(indices) do labels[index] = properties[option].label end
+                    modePopup.items, modeIndices = labels, indices
+                end
+                if value and modePopup.value ~= value then modePopup.value = value end
+                modePopup.active = active
+                syncingMode = false
+            end
+        end
+        if panelVisible ~= visible then
+            panelVisible = visible
+            if toggle then toggle.color = visible and colors.colorStepOn or {0, 0, 0} end
+            modePanel.visible, graph.visible = visible, visible
+            dialog.vbw.note_lane_left_divider.visible = visible
+            dialog.vbw.note_lane_grid_divider.visible = visible
+        end
+        local render = visible and available[mode] == true
+        if render == (background ~= nil) then return end
+        module.reset()
+        module.visible = render
+        if render then
+            mountContent()
+            return
+        end
+        graph:remove_child(overlay)
+        graph:remove_child(markers)
+        graph:remove_child(background)
+        background, overlay, markers = nil, nil, nil
+        pool = {}
+    end
+
     function module.setVisible(visible)
-        if preference.value == visible and (not graph or visible == (background ~= nil)) then return end
+        if preference.value == visible then return end
         finishGesture()
         preference.value = visible
-        module.reset()
-        if not graph then return end
-        local toggle = dialog.vbw.note_lane_toggle
-        if toggle then toggle.color = visible and colors.colorStepOn or {0, 0, 0} end
-        modePanel.visible, graph.visible = visible, visible
-        dialog.vbw.note_lane_left_divider.visible = visible
-        dialog.vbw.note_lane_grid_divider.visible = visible
-        if visible then
-            mountContent()
-            if host.canEditNotes() then
-                modules.session.refreshStates.refreshPianoRollNeeded = true
-            else
-                module.refresh()
-            end
-        elseif background then
-            graph:remove_child(overlay)
-            graph:remove_child(markers)
-            graph:remove_child(background)
-            background, overlay, markers = nil, nil, nil
-            pool = {}
+        if graph then
+            syncAvailability(host.canEditNotes() and host.noteTarget() or nil)
+            if background then modules.session.refreshStates.refreshPianoRollNeeded = true end
         end
         local views = modules.auxiliaryUi.vbwp
         if views and views.show_note_lane then views.show_note_lane.value = visible end
@@ -647,22 +770,26 @@ return function(modules)
 
     function module.createDivider(id, dividerWidth)
         return dialog.vb:row {
-            id = id, width = dividerWidth, height = 6, style = "panel", visible = preference.value,
+            id = id, width = dividerWidth, height = 6, style = "panel", visible = false,
         }
     end
 
     function module.createModePanel(panelWidth, panelHeight)
         local popupHeight = 18
+        modeIndices = {}
+        modePopup = dialog.vb:popup {
+            width = panelWidth, height = popupHeight, items = {}, active = false,
+            notifier = function(value)
+                local chosenMode = modeIndices[value]
+                if syncingMode or not panelVisible or not modePopup.active or not chosenMode or chosenMode == mode then return end
+                finishGesture()
+                mode, anchor = chosenMode, nil
+                module.refresh()
+            end,
+        }
         modePanel = dialog.vb:column {
-            width = panelWidth, spacing = 0, style = "panel", visible = preference.value,
-            dialog.vb:popup {
-                width = panelWidth, height = popupHeight, items = {"Note Velocity", "Note Pan"}, value = mode,
-                notifier = function(value)
-                    finishGesture()
-                    mode, anchor = value, nil
-                    module.refresh()
-                end,
-            },
+            width = panelWidth, spacing = 0, style = "panel", visible = false,
+            modePopup,
             dialog.vb:space {height = panelHeight - popupHeight},
         }
         return modePanel
@@ -670,14 +797,15 @@ return function(modules)
 
     function module.createView(paneWidth, paneHeight)
         module.reset()
+        module.visible = false
+        panelVisible = false
         background, markers, overlay, pool = nil, nil, nil, {}
         width, height = paneWidth, paneHeight
         graph = dialog.vb:stack {
-            width = width, height = height, autosize = false, visible = preference.value,
+            width = width, height = height, autosize = false, visible = false,
             mouse_events = {"enter", "exit", "move", "drag", "down", "up", "wheel"},
             mouse_handler = profile("lua.input.note_lane", handleMouse),
         }
-        if preference.value then mountContent() end
         return graph
     end
 end

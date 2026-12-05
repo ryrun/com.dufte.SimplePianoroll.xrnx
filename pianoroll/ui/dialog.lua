@@ -1103,7 +1103,7 @@ return function(modules)
                                                             id = "note_lane_toggle",
                                                             bitmap = "Icons/Automation_Envelope.bmp",
                                                             width = 24,
-                                                            color = preferences.showNoteLane.value and colors.colorStepOn or {0, 0, 0},
+                                                            color = {0, 0, 0},
                                                             tooltip = "Show/Hide note velocity and pan",
                                                             notifier = function()
                                                                 noteLane.setVisible(not preferences.showNoteLane.value)

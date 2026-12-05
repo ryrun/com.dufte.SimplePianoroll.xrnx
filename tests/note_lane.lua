@@ -456,3 +456,170 @@ alt("up", 34, 4)
 assert(groupVisible.panning_string == "00" and groupOffscreen.panning_string == "00")
 assert(groupMuted.panning_string == "20" and groupEffect.panning_string == "Q6" and untouched.panning_string == "50")
 assert(undoCount == previousUndo + 2)
+
+grid.noteData["6_1"] = nil -- The availability checks below use a track with no FX.
+local popup = modes.children[1]
+local toggle = modules.dialog.vbw.note_lane_toggle
+local savedVisibility = modules.settings.preferences.showNoteLane
+for _, isPhrase in ipairs({false, true}) do
+    target.isPhrase = isPhrase
+    lane.refresh()
+    assert(toggle.active and graph.visible and popup.active and popup.items[1] == "Velocity" and popup.items[2] == "Pan")
+
+    columns.panning_column_visible = false
+    lane.refresh()
+    assert(graph.visible and not popup.active and popup.value == 1 and table.concat(popup.items) == "Velocity")
+    columns.panning_column_visible, columns.volume_column_visible = true, false
+    lane.refresh()
+    assert(graph.visible and not popup.active and popup.value == 1 and table.concat(popup.items) == "Pan")
+
+    columns.panning_column_visible = false
+    lane.refresh()
+    local previousCanvasUpdates, previousDelayReads = canvasUpdates, delayReads
+    lane.refresh()
+    assert(toggle.active and graph.visible and #graph.children == 0 and not lane.visible)
+    assert(not popup.active and #popup.items == 0)
+    assert(leftDivider.visible and gridDivider.visible and savedVisibility.value)
+    assert(canvasUpdates == previousCanvasUpdates and delayReads == previousDelayReads)
+
+    columns.panning_column_visible = true
+    lane.refresh()
+    assert(lane.visible and not popup.active and table.concat(popup.items) == "Pan")
+    columns.volume_column_visible = true
+    lane.refresh()
+    assert(toggle.active and graph.visible and popup.active and popup.value == 2)
+end
+
+-- Losing the current column during a gesture discards the preview even before the next refresh.
+selection.noteSelection = {}
+pen = true
+local beforeHiddenPan, beforeHiddenVolume, beforeHiddenUndo = groupVisible.panning_string, groupVisible.volume_string, undoCount
+local beforeHiddenY = handle(1).origin.y
+event("down", 34, 60)
+event("drag", 34, 70)
+assert(handle(1).origin.y ~= beforeHiddenY)
+columns.panning_column_visible = false
+event("up", 34, 70)
+lane.refresh()
+assert(groupVisible.panning_string == beforeHiddenPan and groupVisible.volume_string == beforeHiddenVolume)
+assert(undoCount == beforeHiddenUndo and not columns.panning_column_visible)
+assert(graph.visible and table.concat(popup.items) == "Velocity" and not graph.children[3].visible)
+
+-- An unavailable track preserves the user's choice across target changes.
+local songTrack = target
+target = {sequence = {lines = {}}, columns = {visible_note_columns = 1}, tpl = 12, numberOfLines = 64}
+lane.refresh()
+assert(toggle.active and graph.visible and not lane.visible and savedVisibility.value)
+lane.setVisible(false)
+assert(toggle.active and not graph.visible and not savedVisibility.value)
+lane.setVisible(true)
+assert(graph.visible and #graph.children == 0 and not popup.active and #popup.items == 0)
+target = songTrack
+lane.refresh()
+assert(toggle.active and graph.visible)
+lane.setVisible(false)
+columns.volume_column_visible = false
+lane.refresh()
+assert(toggle.active and not graph.visible and not savedVisibility.value)
+columns.volume_column_visible = true
+lane.refresh()
+assert(toggle.active and not graph.visible and #graph.children == 0)
+
+lane.setVisible(true)
+modules.host.canEditNotes = function() return false end
+lane.refresh()
+assert(toggle.active and graph.visible and not lane.visible and #graph.children == 0 and savedVisibility.value)
+
+-- FX modes are discovered from the entire active target, including offscreen notes.
+modules.host.canEditNotes = function() return true end
+columns.volume_column_visible, columns.panning_column_visible = true, true
+sequence = {lines = {}}
+target = {sequence = sequence, columns = columns, tpl = 12, numberOfLines = 64}
+grid.noteData = {}
+local duplicateCut = addNote(1, 1, "C6", "CB", 1)
+local middleCut = addNote(2, 1, "60", "C2", 1)
+local panCut = addNote(3, 1, "40", "CC", 2)
+local delayChance = addNote(5, 1, "Q3", "Y8", 1)
+local retrigger = addNote(7, 1, "R3", "40", 1)
+local plain = addNote(9, 1, "50", "40", 2)
+local offscreenCut = addNote(32, 1, "50", "C2", 1)
+geometry.stepOffset, geometry.horizontalPhase = 0, 0
+lane.refresh()
+assert(table.concat(popup.items, ",") == "Velocity,Pan,FX Cut,FX Delay,FX Retrigger,FX Chance")
+popup.notifier(3)
+assert(handle(1).tooltip == "C6" and handle(2).tooltip == "C2" and handle(3).tooltip == "CC")
+assert(not handle(4).visible)
+click(3, 4)
+assert(duplicateCut.volume_string == "CF" and duplicateCut.panning_string == "CB")
+click(35, 76)
+assert(panCut.volume_string == "40" and panCut.panning_string == "C0")
+click(131, 30)
+assert(plain.volume_string == "50" and plain.panning_string == "40")
+
+click(0, 76)
+event("down", 32, 4, true)
+event("up", 32, 4, true)
+assert(duplicateCut.volume_string == "C0" and duplicateCut.panning_string == "CB")
+assert(middleCut.volume_string == "60" and middleCut.panning_string == "C8" and panCut.panning_string == "CF")
+
+selection.noteSelection = {grid.noteData["1_1"], grid.noteData["32_1"], grid.noteData["9_1"]}
+alt("down", 3, 76)
+alt("drag", 3, 66)
+alt("up", 3, 66)
+assert(duplicateCut.volume_string == "C2" and offscreenCut.panning_string == "C4")
+assert(plain.volume_string == "50" and plain.panning_string == "40")
+selection.noteSelection = {}
+
+event("down", 3, 4)
+columns.volume_column_visible = false
+event("up", 3, 4)
+lane.refresh()
+assert(duplicateCut.volume_string == "C2" and duplicateCut.panning_string == "CB")
+assert(handle(1).tooltip == "CB")
+assert(table.concat(popup.items, ",") == "Pan,FX Cut,FX Chance")
+columns.volume_column_visible = true
+lane.refresh()
+assert(popup.items[popup.value] == "FX Cut" and handle(1).tooltip == "C2")
+
+local fxTarget, fxNotes = target, grid.noteData
+event("down", 3, 4)
+target = {sequence = {lines = {}}, columns = columns, tpl = 12, numberOfLines = 64}
+grid.noteData = {}
+modules.host.song.selected_sequence_index = 2
+local beforeEmptyFX = canvasUpdates
+lane.refresh()
+event("up", 3, 4)
+assert(popup.items[popup.value] == "FX Cut" and #graph.children == 0 and canvasUpdates == beforeEmptyFX)
+assert(duplicateCut.volume_string == "C2")
+local emptyTarget = target
+target, grid.noteData = fxTarget, fxNotes
+modules.host.song.selected_sequence_index = 1
+lane.refresh()
+assert(popup.items[popup.value] == "FX Cut" and handle(1).tooltip == "C2" and lane.visible)
+pen = false
+event("down", 3, 66)
+event("drag", 3, 4)
+event("up", 3, 4)
+assert(duplicateCut.volume_string == "CF" and duplicateCut.panning_string == "CB")
+pen = true
+target, grid.noteData = emptyTarget, {}
+modules.host.song.selected_sequence_index = 2
+lane.refresh()
+popup.notifier(1)
+assert(popup.items[popup.value] == "Velocity" and #graph.children == 3)
+
+target, grid.noteData = fxTarget, fxNotes
+target.isPhrase = true
+lane.refresh()
+popup.notifier(4)
+assert(handle(1).tooltip == "Q3" and handle(1).origin.x > 64)
+click(handle(1).origin.x + 3, 4)
+assert(delayChance.volume_string == "QF" and delayChance.panning_string == "Y8")
+lane.refresh()
+assert(handle(1).origin.x == 64)
+popup.notifier(5)
+click(handle(1).origin.x + 3, 76)
+assert(retrigger.volume_string == "R0" and retrigger.panning_string == "40")
+popup.notifier(6)
+click(handle(1).origin.x + 3, 4)
+assert(delayChance.panning_string == "YF" and delayChance.volume_string == "QF")

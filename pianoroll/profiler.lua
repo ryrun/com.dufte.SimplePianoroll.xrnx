@@ -46,7 +46,6 @@ return function(modules, clock)
 
     local function describeViewport()
         local geometry, dialog = modules.geometry, modules.dialog
-        local preferences = modules.settings.preferences
         local target = host.canEditNotes() and host.noteTarget() or nil
         local views = dialog.vbw
         local viewport = views and views.pianorollColumns
@@ -59,7 +58,7 @@ return function(modules, clock)
             canvas and canvas.width or "-", canvas and canvas.height or "-",
             target and target.numberOfLines or "-",
             viewport and string.format("%.2f", geometry.horizontalSpan()) or "-",
-            preferences.showNoteLane.value and "on" or "off",
+            modules.noteLane and modules.noteLane.visible and "on" or "off",
             ghostCanvas and ghostCanvas.visible and "on" or "off")
     end
 
