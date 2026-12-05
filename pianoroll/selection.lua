@@ -609,6 +609,10 @@ return function(modules)
         local ymin, ymax = math.min(y, y2), math.max(y, y2)
         if geometry.foldedRows() then
             ymin, ymax = math.max(1, ymin), math.min(geometry.visibleNoteRows(), ymax)
+            if ymin > ymax then
+                if not addToSelection and #module.noteSelection > 0 then module.updateNoteSelection({}, true) end
+                return
+            end
         end
         local note_data
         local newNoteSelection = {}

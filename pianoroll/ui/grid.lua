@@ -943,6 +943,7 @@ return function(modules)
         module.noteData = {}
 
         local usedNoteIndices = {}
+        local noteContentRevision = session.noteContentRevision
         local newNotes, newNotes_length, usedInstruments, firstInstrument =
             pattern.readPatternNotes(l_song, geometry.stepOffset, usedNoteIndices, controls.currentInstrument)
         if not target.isPhrase and controls.currentInstrument ~= firstInstrument then
@@ -988,7 +989,7 @@ return function(modules)
         if newNotes_length > 0 then
             module.drawNotesToGrid(newNotes)
         end
-        if noteLane then noteLane.refresh(next(changedLines) == nil, target) end
+        if noteLane then noteLane.refresh(next(changedLines) == nil, target, noteContentRevision) end
 
         if not target.isPhrase then session.markPatternNotesCurrent() end
 

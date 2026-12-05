@@ -1003,3 +1003,11 @@ for _, context in ipairs({"pattern", "song", "phrase"}) do
     end
 end
 assert(scrolled == 3)
+
+-- A rectangle entirely below the fold must never read any note or clear an additive selection.
+modules.grid.noteData = {setmetatable({}, {__index = function() error("Empty Fold rectangle inspected a note") end})}
+modules.selection.noteSelection = {note}
+modules.selection.selectRectangle(1, -3, 10, 0, true)
+assert(modules.selection.noteSelection[1] == note)
+modules.selection.selectRectangle(1, -3, 10, 0, false)
+assert(#modules.selection.noteSelection == 0)

@@ -7,6 +7,7 @@ return function(modules)
     local grid = modules.grid
     local colors = modules.colors
     local selection = modules.selection
+    local session = modules.session
     local preferences = modules.settings.preferences
     local preference = preferences.showNoteLane
     module.visible = false
@@ -22,7 +23,7 @@ return function(modules)
     local fxModes = {}
     for index = 3, #properties do fxModes[properties[index].base / 16] = index end
     local mode, width, height = 1
-    local modePopup, modeIndices, syncingMode, syncAvailability
+    local modePopup, modeIndices, syncingMode, syncAvailability, availabilityCache
     local panelVisible = false
     local graph, modePanel, background, overlay, markers
     local entries, byCell, pool = {}, {}, {}
@@ -249,10 +250,10 @@ return function(modules)
         return {bar = bar, handle = handle}
     end
 
-    function module.refresh(allowVerticalReuse, target)
+    function module.refresh(allowVerticalReuse, target, noteContentRevision)
         if not graph then return end
         target = target or (host.canEditNotes() and host.noteTarget() or nil)
-        syncAvailability(target)
+        syncAvailability(target, noteContentRevision)
         if not background then return end
         local same = sameTarget(target)
         if not same then
@@ -684,24 +685,50 @@ return function(modules)
         graph:add_child(overlay)
     end
 
-    syncAvailability = function(target)
-        local visible = preference.value
-        local toggle = dialog.vbw.note_lane_toggle
-        if toggle and toggle.active ~= true then toggle.active = true end
+    local function getAvailability(target, noteContentRevision)
         local columns = target and target.columns
-        local available = {}
-        if visible and columns then
-            available[1], available[2] = columns.volume_column_visible, columns.panning_column_visible
-            if available[1] or available[2] then
-                for _, note in pairs(grid.noteData) do
-                    local volumeFX = available[1] and fxModes[math.floor((note.vel or 0) / 16)]
-                    local panFX = available[2] and fxModes[math.floor((note.pan or 0) / 16)]
-                    if volumeFX then available[volumeFX] = true end
-                    if panFX then available[panFX] = true end
-                end
+        if not columns then return {} end
+        local volume, pan = columns.volume_column_visible, columns.panning_column_visible
+        local revision = noteContentRevision or session.noteContentRevision
+        local cached = availabilityCache
+        if cached and cached.revision == revision and rawequal(cached.sequence, target.sequence)
+            and cached.volume == volume and cached.pan == pan then
+            return cached.modes
+        end
+        local modes = {volume, pan}
+        if volume or pan then
+            for _, note in pairs(grid.noteData) do
+                local volumeFX = volume and fxModes[math.floor((note.vel or 0) / 16)]
+                local panFX = pan and fxModes[math.floor((note.pan or 0) / 16)]
+                if volumeFX then modes[volumeFX] = true end
+                if panFX then modes[panFX] = true end
             end
         end
+        -- Only a full grid refresh publishes a snapshot for the active target.
+        if noteContentRevision then
+            availabilityCache = {revision = noteContentRevision, sequence = target.sequence,
+                volume = volume, pan = pan, modes = modes}
+        end
+        return modes
+    end
+
+    local function syncPanelVisibility(visible)
+        local toggle = dialog.vbw.note_lane_toggle
+        if toggle and toggle.active ~= true then toggle.active = true end
+        if panelVisible ~= visible then
+            panelVisible = visible
+            if toggle then toggle.color = visible and colors.colorStepOn or {0, 0, 0} end
+            modePanel.visible, graph.visible = visible, visible
+            dialog.vbw.note_lane_left_divider.visible = visible
+            dialog.vbw.note_lane_grid_divider.visible = visible
+        end
+    end
+
+    syncAvailability = function(target, noteContentRevision)
+        local visible = preference.value
+        local render = false
         if visible then
+            local available = getAvailability(target, noteContentRevision)
             local indices, selectedIndex = {}, nil
             local keepFX = properties[mode].base ~= nil
             for index in ipairs(properties) do
@@ -733,15 +760,9 @@ return function(modules)
                 modePopup.active = active
                 syncingMode = false
             end
+            render = available[mode] == true
         end
-        if panelVisible ~= visible then
-            panelVisible = visible
-            if toggle then toggle.color = visible and colors.colorStepOn or {0, 0, 0} end
-            modePanel.visible, graph.visible = visible, visible
-            dialog.vbw.note_lane_left_divider.visible = visible
-            dialog.vbw.note_lane_grid_divider.visible = visible
-        end
-        local render = visible and available[mode] == true
+        syncPanelVisibility(visible)
         if render == (background ~= nil) then return end
         module.reset()
         module.visible = render
@@ -761,8 +782,12 @@ return function(modules)
         finishGesture()
         preference.value = visible
         if graph then
-            syncAvailability(host.canEditNotes() and host.noteTarget() or nil)
-            if background then modules.session.refreshStates.refreshPianoRollNeeded = true end
+            if visible then
+                syncPanelVisibility(true)
+                session.refreshStates.refreshPianoRollNeeded = true
+            else
+                syncAvailability()
+            end
         end
         local views = modules.auxiliaryUi.vbwp
         if views and views.show_note_lane then views.show_note_lane.value = visible end
@@ -797,6 +822,7 @@ return function(modules)
 
     function module.createView(paneWidth, paneHeight)
         module.reset()
+        availabilityCache = nil
         module.visible = false
         panelVisible = false
         background, markers, overlay, pool = nil, nil, nil, {}

@@ -623,3 +623,51 @@ assert(retrigger.volume_string == "R0" and retrigger.panning_string == "40")
 popup.notifier(6)
 click(handle(1).origin.x + 3, 4)
 assert(delayChance.panning_string == "YF" and delayChance.volume_string == "QF")
+
+-- A pinned FX with no matches keeps the lane empty, so these reads only come from the dropdown scan.
+local fxReads = 0
+local function cachedNote(volume)
+    return setmetatable({pan = 255, dly = 0, step = 32, line = 32, column = 1}, {
+        __index = function(_, key)
+            if key == "vel" then
+                fxReads = fxReads + 1
+                return volume
+            end
+        end,
+    })
+end
+target = {sequence = {lines = {}}, columns = columns, tpl = 12, numberOfLines = 64}
+grid.noteData = {cachedNote(0xC4)}
+modules.session.noteContentRevision = 1
+lane.refresh(false, target, 1)
+assert(fxReads == 1 and not lane.visible and popup.items[popup.value] == "FX Chance")
+assert(table.concat(popup.items, ",") == "Velocity,Pan,FX Cut,FX Chance")
+
+-- A viewport refresh can recreate every note table, without changing its FX.
+grid.noteData = {cachedNote(0xC4)}
+geometry.stepOffset = 1
+lane.refresh(false, target, 1)
+modules.settings.preferences.gridXZoom.value = 1.5
+lane.refresh(false, target, 1)
+assert(fxReads == 1)
+
+-- An intervening UI refresh with the old model must not publish the new revision.
+modules.session.noteContentRevision = 2
+lane.refresh()
+assert(fxReads == 2)
+grid.noteData = {cachedNote(0x1A5)}
+lane.refresh(false, target, 2)
+assert(fxReads == 3 and table.concat(popup.items, ",") == "Velocity,Pan,FX Delay,FX Chance")
+
+columns.volume_column_visible = false
+lane.refresh(false, target, 2)
+assert(table.concat(popup.items, ",") == "Pan,FX Chance" and fxReads == 3)
+columns.volume_column_visible = true
+target = {sequence = {lines = {}}, columns = columns, tpl = 12, numberOfLines = 64, isPhrase = true}
+grid.noteData = {cachedNote(0x1B3)}
+lane.refresh(false, target, 2)
+assert(fxReads == 4 and table.concat(popup.items, ",") == "Velocity,Pan,FX Retrigger,FX Chance")
+lane.setVisible(false)
+modules.session.noteContentRevision = 3
+lane.refresh(false, target, 3)
+assert(fxReads == 4)

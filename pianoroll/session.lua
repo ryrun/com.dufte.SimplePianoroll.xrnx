@@ -94,6 +94,11 @@ return function(modules)
     local dirtyPatternLines = {}
     local patternNotesCurrent = false
     local observedPattern
+    module.noteContentRevision = 0
+
+    local function invalidateNoteContent()
+        module.noteContentRevision = module.noteContentRevision + 1
+    end
 
     function module.markPatternNotesCurrent()
         patternNotesCurrent = true
@@ -107,6 +112,7 @@ return function(modules)
 
     --refresh notifier for observers
     local function obsPianoRefresh()
+        invalidateNoteContent()
         --clear note selection
         selection.noteSelection = {}
         selection.resetPatternSnapshot()
@@ -118,6 +124,7 @@ return function(modules)
 
     --will be called when the visibility of columns will be changed
     local function obsColumnRefresh()
+        invalidateNoteContent()
         module.refreshStates.refreshControls = true
         module.refreshStates.refreshPianoRollNeeded = true
         module.refreshStates.refreshChordDetection = true
@@ -161,6 +168,7 @@ return function(modules)
         if pos.pattern == host.song.selected_pattern_index then
             if pos.track == host.song.selected_track_index then
                 dirtyPatternLines[pos.line] = true
+                invalidateNoteContent()
             elseif pos.track == grid.currentGhostTrack then
                 module.refreshStates.updateGhostTrackCanvas = true
             end
@@ -271,6 +279,7 @@ return function(modules)
         end
         local function refreshPhrase()
             if host.phraseContext ~= context or not context.valid then return end
+            invalidateNoteContent()
             module.refreshStates.refreshPianoRollNeeded = true
             module.refreshStates.refreshTimeline = true
             module.refreshStates.updateGridCanvas = true
@@ -298,6 +307,7 @@ return function(modules)
         local function phraseLineChanged(pos)
             if host.phraseContext ~= context or not context.valid then return end
             dirtyPatternLines[pos.line] = true
+            invalidateNoteContent()
             if not module.refreshStates.blockLineModifier then
                 module.refreshStates.refreshPianoRollNeeded = true
             end

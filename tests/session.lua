@@ -725,8 +725,9 @@ modules.mouse.xypadpos.selection_key = 1
 for _, column in ipairs({2, 1, 2}) do -- Native move, Undo, then Redo.
     states.refreshPianoRollNeeded = false
     placeNote(column)
+    local previousRevision = modules.session.noteContentRevision
     currentLines:notify({pattern = song.selected_pattern_index, track = 1, line = 2})
-    assert(states.refreshPianoRollNeeded)
+    assert(states.refreshPianoRollNeeded and modules.session.noteContentRevision > previousRevision)
     modules.grid.fillPianoRoll()
     local note = assert(modules.grid.findNoteAt(2, row, column))
     assert(not modules.grid.findNoteAt(2, row, 3 - column))
