@@ -17,7 +17,8 @@ return function(modules)
     local dialog = modules.dialog
     local grid = modules.grid
     local renoiseVersion = renoise and renoise.RENOISE_VERSION or ""
-    local filterSpuriousModifierMouseEvents = renoiseVersion:match("^%d+%.%d+%.%d+") == "3.5.4"
+    local revision = tonumber(renoiseVersion:match("^3%.5%.(%d+)"))
+    local filterSpuriousModifierMouseEvents = revision ~= nil and revision <= 4
 
     --mouse handling vars
     local function newMouseState()
@@ -1534,7 +1535,7 @@ return function(modules)
             end
         end
 
-        --filter out bad move events from modifier keys, bug 3.5.4
+        -- Filter spurious modifier mouse events in Renoise 3.5.0 through 3.5.4.
         if filterSpuriousModifierMouseEvents and module.xypadpos.last_x
             and (event.type == "move" or event.type == "drag")
             and not flags.control
