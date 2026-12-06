@@ -3,17 +3,65 @@ name: Test Simple Pianoroll
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install LuaJIT
+      - name: Install test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y luajit
+          sudo apt-get install -y luajit zip unzip
       - run: make test
+
+  build-beta:
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Create site folder
+        run: mkdir -p site
+
+      - name: Inject build info into manifest.xml
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          BUILD_DATE_UTC="$(date -u +"%Y-%m-%d %H:%M UTC")"
+          BUILD_INFO="Beta · Build date: ${BUILD_DATE_UTC}, Commit: ${SHORT_SHA}"
+          sed -i "s|<BuildInfo>Dev</BuildInfo>|<BuildInfo>${BUILD_INFO}</BuildInfo>|" manifest.xml
+
+      - name: Build .xrnx
+        run: |
+          zip -r "site/com.duftetools.SimplePianoroll.xrnx" \
+            manifest.xml main.lua pianoroll thumbnail.png cover.png LICENSE -x '*/.DS_Store'
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build-beta
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

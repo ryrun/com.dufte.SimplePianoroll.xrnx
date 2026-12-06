@@ -73,7 +73,9 @@ for name, intervals in pairs(expected) do
     selectedScale.value = assert(music.instrumentScales[name])
     for _, root in ipairs({1, 7}) do
         selectedRoot.value = root
-        assert(scale.setScaleHighlighting(false))
+        scale.setScaleHighlighting(false)
+        assert(scale.currentMethod == method.value and scale.currentScale == selectedScale.value
+            and scale.currentScaleOffset == root, name)
         assert(scaleButton.width == 64)
         local pitches = {}
         for interval = 0, 11 do
