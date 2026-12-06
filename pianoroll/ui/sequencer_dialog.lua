@@ -238,7 +238,8 @@ return function(modules)
         refreshScaleSelector()
         scope.text = host.isPhraseMode() and "Replaces notes in visible, unmuted columns of the current phrase."
             or "Replaces notes in visible, unmuted columns across all tracks of the current pattern."
-        dialogs.sequencerObj = host.app:show_custom_dialog("Sequencer - Simple Pianoroll", content, function(dialog, keyEvent)
+        local title = "Sequencer - Simple Pianoroll v" .. host.manifest:property("Version").value
+        dialogs.sequencerObj = host.app:show_custom_dialog(title, content, function(dialog, keyEvent)
             if keyEvent.name == "esc" then
                 dialog:close()
                 modules.dialog.restoreFocus()

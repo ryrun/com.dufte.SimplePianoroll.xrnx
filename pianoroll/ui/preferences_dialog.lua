@@ -1270,7 +1270,7 @@ return function(modules)
                             width = 100,
                             notifier = function()
                                 if host.app:show_prompt(
-                                        "Reset to default",
+                                        "Reset to default - Simple Pianoroll v" .. host.manifest:property("Version").value,
                                         "Are you sure you want to reset all settings to their default values?",
                                         { "Yes", "No" }
                                     ) == "Yes" then

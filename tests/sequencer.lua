@@ -250,13 +250,18 @@ local vb = setmetatable({}, {__index = function(_, kind)
     end
 end})
 local window, menu
+modules.host.manifest = {property = function(_, name)
+    assert(name == "Version")
+    return {value = "test"}
+end}
 modules.host.app = {
     show_menu = function(_, owner, entries)
         assert(owner == window)
         menu = entries
     end,
     show_status = function(_, message) status = message end,
-    show_custom_dialog = function(_, _, view, handler)
+    show_custom_dialog = function(_, title, view, handler)
+        assert(title == "Sequencer - Simple Pianoroll vtest")
         window = {visible = true, view = view, handler = handler, close = function(self) self.visible = false end}
         return window
     end,
