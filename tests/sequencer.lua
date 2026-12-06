@@ -18,7 +18,7 @@ end
 local function sequence()
     local data = {number_of_lines = 10, lines = {}, alias_pattern_index = 0, automation = {{value = 0.75}}}
     for index = 1, data.number_of_lines do
-        local columns = {newCell(), newCell(), newCell()}
+        local columns = {newCell(), newCell(), newCell(), newCell()}
         data.lines[index] = {
             is_empty = false,
             effect_columns = {{number_string = "0N", amount_string = "80"}},
@@ -37,8 +37,8 @@ end
 
 local function columns()
     return {
-        max_note_columns = 3,
-        visible_note_columns = 2,
+        max_note_columns = 4,
+        visible_note_columns = 3,
         column_is_muted = function(_, index) return index == 2 end,
     }
 end
@@ -58,13 +58,14 @@ end
 local function seed()
     for _, data in ipairs({first, second}) do
         for line = 1, data.number_of_lines do
-            for column = 1, 3 do cell(data, line, column):clear() end
+            for column = 1, 4 do cell(data, line, column):clear() end
         end
         cell(data, 7).note_value = 61
         cell(data, 7).volume_string = "30"
         cell(data, 8).note_value = 120
         cell(data, 7, 2).note_value = 62
         cell(data, 7, 3).note_value = 63
+        cell(data, 7, 4).note_value = 65
     end
     cell(other, 7).note_value = 64
 end
@@ -127,17 +128,21 @@ assert(notes[1].note == 0 and notes[2].note == 96)
 
 settings.octaveRange, settings.rootOctave, settings.loop = 1, 4, false
 seed()
+second.alias_pattern_index = 2
 local success, count = sequencer.generate(settings)
+second.alias_pattern_index = 0
 assert(success and count == 2 and undoCount == 1 and selectionClears == 1)
 assert(song.selected_track_index == 1)
 assert(cell(first, 1).note_value == 48 and cell(first, 4).note_value == 60 and cell(first, 7).note_value == 120)
 assert(cell(first, 1).instrument_value == 1 and cell(first, 8).note_value == 121)
-assert(cell(second, 7).note_value == 121 and cell(second, 8).note_value == 121)
+assert(cell(first, 7, 3).note_value == 121)
+assert(cell(second, 7).note_value == 61 and cell(second, 8).note_value == 120)
+assert(cell(second, 7).volume_string == "30" and cell(second, 7, 3).note_value == 63)
 assert(first:line(7).effect_columns[1].number_string == "0N" and first.automation[1].value == 0.75)
 for _, data in ipairs({first, second}) do
-    assert(cell(data, 7, 2).note_value == 62 and cell(data, 7, 3).note_value == 63)
+    assert(cell(data, 7, 2).note_value == 62 and cell(data, 7, 4).note_value == 65)
 end
-assert(song.selected_track.visible_note_columns == 2 and cell(other, 7).note_value == 64)
+assert(song.selected_track.visible_note_columns == 3 and cell(other, 7).note_value == 64)
 
 seed()
 settings.loop = true
@@ -153,7 +158,7 @@ local function snapshot()
     local values = {}
     for _, data in ipairs({first, second, other}) do
         for line = 1, data.number_of_lines do
-            for column = 1, 3 do
+            for column = 1, 4 do
                 values[#values + 1] = table.concat(sharedPattern.readNoteColumn(cell(data, line, column)), "/")
             end
         end
@@ -167,9 +172,9 @@ settings.stepLength = 3
 other.alias_pattern_index = 1
 assert(not sequencer.generate(settings) and snapshot() == previous and undoCount == 2)
 other.alias_pattern_index = 0
-second.alias_pattern_index = 2
+first.alias_pattern_index = 2
 assert(not sequencer.generate(settings) and snapshot() == previous and undoCount == 2)
-second.alias_pattern_index = 0
+first.alias_pattern_index = 0
 
 local isMuted = song.selected_track.column_is_muted
 song.selected_track.column_is_muted = function() return true end
@@ -389,7 +394,7 @@ window.handler(window, {name = "esc"})
 assert(not window.visible)
 modules.host.phraseContext = nil
 modules.sequencerDialog.show()
-assert(scope.text:find("all tracks", 1, true))
+assert(scope.text:find("selected track in the current pattern", 1, true))
 assert(scaleButton.text == modules.music.manualScaleNames[2] .. " ▾" and keyField.active)
 assert(not live.value and generate.active and generationCount == 11)
 sequencer.generate = generateNotes

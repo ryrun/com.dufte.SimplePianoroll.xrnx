@@ -1,13 +1,11 @@
 local targets = {}
 
-function targets.forSong(song, trackIndex)
-    local pattern = song.selected_pattern
-    local columns = trackIndex and song.tracks[trackIndex] or song.selected_track
+function targets.forSong(song)
     return {
-        sequence = trackIndex and pattern:track(trackIndex) or song.selected_pattern_track,
-        columns = columns,
-        numberOfLines = pattern and pattern.number_of_lines,
-        maxNoteColumns = columns.max_note_columns,
+        sequence = song.selected_pattern_track,
+        columns = song.selected_track,
+        numberOfLines = song.selected_pattern and song.selected_pattern.number_of_lines,
+        maxNoteColumns = song.selected_track.max_note_columns,
         lpb = song.transport.lpb,
         tpl = song.transport.tpl,
     }

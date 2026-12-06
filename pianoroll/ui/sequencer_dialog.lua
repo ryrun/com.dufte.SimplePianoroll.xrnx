@@ -236,8 +236,8 @@ return function(modules)
         settings.scaleIndex, settings.key = index, key or 1
         keySelector.value = settings.key
         refreshScaleSelector()
-        scope.text = host.isPhraseMode() and "Replaces notes in visible, unmuted columns of the current phrase."
-            or "Replaces notes in visible, unmuted columns across all tracks of the current pattern."
+        scope.text = host.isPhraseMode() and "Replaces notes in visible, unmuted note columns of the current phrase."
+            or "Replaces notes in visible, unmuted note columns of the selected track in the current pattern."
         local title = "Sequencer - Simple Pianoroll v" .. host.manifest:property("Version").value
         dialogs.sequencerObj = host.app:show_custom_dialog(title, content, function(dialog, keyEvent)
             if keyEvent.name == "esc" then
