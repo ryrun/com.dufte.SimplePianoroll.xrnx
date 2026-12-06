@@ -78,6 +78,7 @@ local modules = {
     preview = {}, timeline = {}, selection = {resetPatternSnapshot = function() end}, geometry = {},
     actions = {}, input = {clearHeldNotes = function() end},
     mouse = {cancelPianoKeys = function() end, cancelTimelineDrag = function() end, cancelSongScrub = function() end,
+        cancelGridPreview = function() end,
         cancelNoteDragScroll = function() end},
     histogram = {}, toolbar = {}, toolPanel = {}, pattern = {},
     auxiliaryUi = {dialogVars = {}}, colors = {colorDefault = {}, colorStepOn = {}},

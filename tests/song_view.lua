@@ -129,10 +129,8 @@ assert(first.linesChanged:count() == 1)
 assert(view.previewNotes(view.slots[1]) == view.previewNotes(view.slots[3]))
 penMode = true
 local stopped = 0
-modules.preview.triggerNoteOfCurrentInstrument = function(currentSong, target, pressed)
-    assert(currentSong == song and target == "sel" and pressed == false)
+local function stopEditPreview()
     assert(#modules.selection.noteSelection == 1, "Release the preview before clearing its selection")
-    modules.mouse.xypadpos.mousepreview = false
     stopped = stopped + 1
 end
 modules.selection.updateNoteSelection = function(note, clear)
@@ -141,7 +139,7 @@ modules.selection.updateNoteSelection = function(note, clear)
 end
 for _, x in ipairs({20, 100}) do
     modules.selection.noteSelection = {{note = 48}}
-    modules.mouse.xypadpos.mousepreview = true
+    modules.mouse.xypadpos.editPreview["voice"] = stopEditPreview
     click("down", x, "right")
     assert(#modules.selection.noteSelection == 0)
     click("drag", 55, "right")
@@ -405,6 +403,8 @@ assert(first.number_of_lines_observable:count() == 0 and first.linesChanged:coun
 require("pianoroll.pattern")(modules)
 require("pianoroll.selection")(modules)
 require("pianoroll.preview")(modules)
+modules.settings.preferences.notePreview = {value = true}
+modules.settings.preferences.phraseNotePreview = {value = true}
 local notesByTrack = {
     [second:track(1)] = {
         {note = 48, column = 1, line = 1, len = 1, dly = 128, end_dly = 128, ins = 0},
@@ -533,6 +533,35 @@ mouse.handleMouse({type = "up", position = {x = 81, y = 110}, button = "middle",
 assert(not mouse.songScrubActive() and not scrubCursor.visible and audio[#audio] == "-2:60")
 assert(modules.dialog.vbw.pianorollColumns.cursor == "default")
 geometry.setFoldPitches(nil)
+
+-- A single instrument voice survives overlapping source notes in one slot.
+do
+    local original = notesByTrack[first:track(1)]
+    notesByTrack[first:track(1)] = {
+        {note = 60, column = 1, line = 1, len = 2, ins = 255},
+        {note = 60, column = 2, line = 2, len = 2, ins = 1},
+        {note = 60, column = 1, line = 4, len = 1, ins = 1},
+    }
+    view.invalidatePreviews()
+    view.setStart(0)
+    local before = #audio
+    middleClick("down", 81)
+    middleClick("drag", 91)
+    middleClick("drag", 101)
+    middleClick("drag", 101)
+    assert(#audio == before + 1 and audio[#audio] == "+2:60")
+    middleClick("drag", 111)
+    assert(#audio == before + 3 and audio[#audio - 1] == "-2:60" and audio[#audio] == "+2:60")
+    middleClick("up", 111)
+    assert(#audio == before + 4 and audio[#audio] == "-2:60")
+    before = #audio
+    middleClick("down", 81)
+    middleClick("drag", 101)
+    middleClick("up", 101)
+    assert(#audio == before + 2 and audio[before + 1] == "+2:60" and audio[#audio] == "-2:60")
+    notesByTrack[first:track(1)] = original
+    view.invalidatePreviews()
+end
 
 -- A line change in the source invalidates the alias used by the canvas and the scrub gesture.
 view.reset()
@@ -939,6 +968,11 @@ local function foldMouse(kind, x, y, control, direction, button)
 end
 local scrolled = 0
 mouse.handleScrollWheel = function() scrolled = scrolled + 1 end
+local nativeConstants = renoise
+renoise = {Track = {TRACK_TYPE_SEQUENCER = 1}, Instrument = {PHRASES_OFF = 1}}
+song.selected_track.type = renoise.Track.TRACK_TYPE_SEQUENCER
+phraseContext.song, phraseContext.sample, phraseContext.instrumentIndex = song, 0, 1
+phraseContext.instrument = {phrase_playback_mode = renoise.Instrument.PHRASES_OFF, phrase_program = 0}
 for _, context in ipairs({"pattern", "song", "phrase"}) do
     local phrase = context == "phrase"
     modules.host.phraseContext = phrase and phraseContext or nil
@@ -989,19 +1023,25 @@ for _, context in ipairs({"pattern", "song", "phrase"}) do
     foldMouse("up", 29, 110, false)
 
     if context ~= "song" then
-        local notesPlayed = {}
-        modules.preview.triggerNoteOfCurrentInstrument = function(_, pitch, pressed)
-            if pitch == note.note then notesPlayed[#notesPlayed + 1] = pressed and "on" or "off" end
-        end
+        modules.grid.noteData = {note,
+            {line = 3, len = 2, note = 60, ins = 255, column = 2},
+            {line = 5, len = 1, note = 60, ins = 0, column = 1}}
         for _, button in ipairs({"left", "middle"}) do
             previewMode, penMode = button == "left", button == "middle"
+            local before = #audio
             foldMouse("down", 15, 115, false, nil, button)
-            assert(scrubCursor.visible and views.pianorollColumns.cursor == "play" and notesPlayed[#notesPlayed] == "on")
-            foldMouse("up", 15, 115, false, nil, button)
-            assert(not scrubCursor.visible and notesPlayed[#notesPlayed] == "off")
+            for _, x in ipairs({25, 35, 35}) do foldMouse("drag", x, 115, false, nil, button) end
+            assert(scrubCursor.visible and views.pianorollColumns.cursor == "play")
+            assert(#audio == before + 1 and audio[#audio] == "+1:60", context)
+            foldMouse("drag", 45, 115, false, nil, button)
+            assert(#audio == before + 3 and audio[#audio - 1] == "-1:60" and audio[#audio] == "+1:60")
+            if button == "left" then foldMouse("up", 45, 115, false, nil, button)
+            else mouse.cancelNoteInteraction() end
+            assert(not scrubCursor.visible and #audio == before + 4 and audio[#audio] == "-1:60")
         end
     end
 end
+renoise = nativeConstants
 assert(scrolled == 3)
 
 -- A rectangle entirely below the fold must never read any note or clear an additive selection.
@@ -1046,7 +1086,6 @@ do
     modules.grid.startDragMeasurement = function() end
     modules.selection.noteSelection = {left, right}
     modules.selection.updateNoteSelection = function() end
-    modules.preview.triggerNoteOfCurrentInstrument = function() end
     modules.session.editDraggedNotes = function(edit, ...) return edit(...) end
     modules.editor.resizeAdjacentNotes = function(ends, starts, boundary)
         assert(#ends == 1 and ends[1] == left and #starts == 1 and starts[1] == right)
@@ -1060,14 +1099,40 @@ do
     views.linked = {origin = {x = edge - 4 * w}, width = 4 * w}
     local function dragEvent(kind, x, shift)
         mouse.handleMouse({type = kind, position = {x = x, y = 115}, button = "left",
-            button_flags = {left = kind ~= "up"}, modifier_flags = {shift = shift}, hover_views = {{id = "linked"}}})
+            button_flags = {left = kind == "down" or kind == "drag"}, modifier_flags = {shift = shift},
+            hover_views = {{id = "linked"}}})
     end
     local redrawn = false
     modules.grid.redrawNotes = function(notes) redrawn = #notes == 2 end
+    local before = #audio
     dragEvent("down", edge - 1, false)
+    assert(#audio == before + 1 and audio[#audio] == "+1:60")
     dragEvent("drag", edge + w - 1, true)
     assert(redrawn and scrubCursor.visible and math.abs(scrubCursor.origin.x - (edge + w)) < 1e-8)
     assert(song.selected_sequence_index == 1 and #modules.selection.noteSelection == 2)
     dragEvent("up", edge + w - 1, true)
     assert(not mouse.xypadpos.adjacentResize and not scrubCursor.visible)
+    assert(#audio == before + 2 and audio[#audio] == "-1:60")
+
+    -- Ctrl-click may remove the auditioned note from the selection before mouse-up.
+    modules.settings.preferences.songSequenceView.value = false
+    modules.input.modifier.keyControl = true
+    modules.selection.updateNoteSelection = function(note, clear)
+        assert(note == left and clear == left)
+        modules.selection.noteSelection = {right}
+    end
+    local center = edge - 2 * w
+    before = #audio
+    dragEvent("down", center, false)
+    assert(modules.selection.noteSelection[1] == right and #audio == before + 1 and audio[#audio] == "+1:60")
+    dragEvent("up", center, false)
+    assert(#audio == before + 2 and audio[#audio] == "-1:60")
+
+    -- The next mouse move without a held button finishes a missed mouse-up.
+    modules.input.modifier.keyControl = false
+    modules.selection.updateNoteSelection = function(note) modules.selection.noteSelection = {note} end
+    before = #audio
+    dragEvent("down", center, false)
+    dragEvent("move", center, false)
+    assert(not mouse.noteGestureActive() and #audio == before + 2 and audio[#audio] == "-1:60")
 end

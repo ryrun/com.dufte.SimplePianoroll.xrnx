@@ -42,7 +42,7 @@ return function(modules)
             scaling = false,       --are we scaling currently?
             duplicate = false,     --for duplicate shortcut state var
             distanceblock = false, --some distance needed before process anything
-            mousepreview = false,  --state if note preview for new or changed notes via mouse is active
+            editPreview = {},
             lastmousepreviewtime = 0,
             resetscale = false,
             pickuptiming = 0.025, --time before trackpad reacts
@@ -61,8 +61,6 @@ return function(modules)
     end
     module.xypadpos = newMouseState()
 
-    --step preview
-    local stepPreview = false
     local pianoKeyGesture
     local timelineDrag
     local songScrub
@@ -138,9 +136,9 @@ return function(modules)
         refreshPianoKeyColor(voice.note.note)
     end
 
-    local function silenceSongScrub()
-        for key, voice in pairs(songScrub.voices) do
-            songScrub.voices[key] = nil
+    local function silenceScrub(voices)
+        for key, voice in pairs(voices) do
+            voices[key] = nil
             releaseScrubVoice(voice)
         end
         dialog.vbw.canvas_selection.visible = false
@@ -148,8 +146,26 @@ return function(modules)
 
     function module.cancelSongScrub()
         if not songScrub or songScrub.switchingPattern then return end
-        silenceSongScrub()
+        silenceScrub(songScrub.voices)
         songScrub = nil
+    end
+
+    local function stopEditPreview()
+        local voices = module.xypadpos.editPreview
+        for key, release in pairs(voices) do
+            voices[key] = nil
+            release()
+        end
+    end
+
+    function module.cancelGridPreview()
+        stopEditPreview()
+        local state = module.xypadpos
+        if state.scrubButton then
+            silenceScrub(state.preview)
+            state.scrubButton, state.previewmode = nil, false
+            session.refreshStates.refreshChordDetection = true
+        end
     end
 
     function module.cancelNoteInteraction()
@@ -157,9 +173,9 @@ return function(modules)
         module.cancelPianoKeys()
         module.cancelTimelineDrag()
         module.cancelSongScrub()
+        module.cancelGridPreview()
         hideAdjacentResize()
         module.xypadpos = newMouseState()
-        stepPreview = false
     end
 
     function module.noteGestureActive()
@@ -388,59 +404,66 @@ return function(modules)
         refreshAdjacentResizeLine()
     end
 
-    --will be called, when a note was clicked
-    local function noteClick(note_data, released, forceScaling)
-
-        --mouse drag support, very very hacky
-        if not released and not controls.checkMode("preview") then
-            module.xypadpos.disabled = {}
-            module.xypadpos.leftClick = true
-            module.xypadpos.selection_key = selection.noteInSelection(note_data)
-            module.xypadpos.idx = note_data.idx
-            module.xypadpos.lastx = -1
-            module.xypadpos.nx = note_data.step
-            module.xypadpos.ny = geometry.noteValue2GridRowOffset(note_data.note, true)
-            module.xypadpos.nvel = note_data.vel
-            module.xypadpos.nc = note_data.column
-            module.xypadpos.nlen = note_data.len
-            module.xypadpos.previewmode = false
-            module.xypadpos.scaling = false
-            module.xypadpos.dragging = false
-            if forceScaling then
-                module.xypadpos.scalemode = true
-            else
-                module.xypadpos.scalemode = false
-            end
-            module.xypadpos.resetscale = false
-            module.xypadpos.notemode = true
-            module.xypadpos.lastval = nil
-            module.xypadpos.duplicate = (input.modifier.keyShift or input.modifier.keyControl) and not input.modifier.keyAlt
-            module.xypadpos.time = os.clock()
-
-            if not controls.checkMode("pen") then
-                previewModule.triggerNoteOfCurrentInstrument(host.song, note_data.note, true, note_data.vel, true, note_data.ins, "mousepreview")
-                module.xypadpos.mousepreview = true
-            end
-            return
-        end
-
-        if released then
-            if note_data ~= nil then
-                previewModule.triggerNoteOfCurrentInstrument(host.song, note_data.note, true, note_data.vel, true, note_data.ins, "mousepreview")
-                module.xypadpos.mousepreview = true
-                if not controls.checkMode("preview") then
-                    --clear selection, when ctrl is not holded
-                    if #selection.noteSelection > 0 and input.modifier.keyControl and not forceScaling then
-                        selection.updateNoteSelection(note_data, note_data)
-                    elseif host.isPhraseMode() and input.modifier.keyShift and not forceScaling then
-                        selection.updateNoteSelection(note_data, false)
-                    else
-                        selection.updateNoteSelection(note_data, "note")
-                    end
-                    module.xypadpos.selection_key = selection.noteInSelection(note_data)
+    local function previewEditedNotes(notes, restart)
+        local state = module.xypadpos
+        if restart then stopEditPreview() end
+        local wanted, newVoices = {}, {}
+        for _, note in ipairs(notes) do
+            local voice = previewModule.resolveVoice(host.song, note.note, note.ins)
+            if voice and not wanted[voice.key] then
+                wanted[voice.key] = true
+                if not state.editPreview[voice.key] then
+                    newVoices[#newVoices + 1] = {voice = voice, velocity = note.vel}
                 end
             end
         end
+        for key, release in pairs(state.editPreview) do
+            if not wanted[key] then
+                state.editPreview[key] = nil
+                release()
+            end
+        end
+        for _, entry in ipairs(newVoices) do
+            local release = previewModule.holdVoice(entry.voice, entry.velocity, true)
+            if release then
+                state.editPreview[entry.voice.key] = release
+                state.lastmousepreviewtime = os.clock()
+            end
+        end
+    end
+
+    local function noteClick(note, edge)
+        local state = module.xypadpos
+        state.disabled = {}
+        state.leftClick = true
+        state.selection_key = selection.noteInSelection(note)
+        state.idx = note.idx
+        state.lastx = -1
+        state.nx = note.step
+        state.ny = geometry.noteValue2GridRowOffset(note.note, true)
+        state.nvel = note.vel
+        state.nc = note.column
+        state.nlen = note.len
+        state.previewmode = false
+        state.scaling = false
+        state.dragging = false
+        state.scalemode = edge ~= nil
+        state.resetscale = false
+        state.wasnewnote = false
+        state.notemode = true
+        state.lastval = nil
+        state.duplicate = (input.modifier.keyShift or input.modifier.keyControl) and not input.modifier.keyAlt
+        state.time = os.clock()
+
+        previewEditedNotes({note})
+        if #selection.noteSelection > 0 and input.modifier.keyControl and not edge then
+            selection.updateNoteSelection(note, note)
+        elseif host.isPhraseMode() and input.modifier.keyShift and not edge then
+            selection.updateNoteSelection(note, false)
+        else
+            selection.updateNoteSelection(note, "note")
+        end
+        state.selection_key = selection.noteInSelection(note)
     end
 
     --will be called, when an empty grid button was clicked
@@ -499,21 +522,6 @@ return function(modules)
             return
         end
 
-        if controls.checkMode("preview") or (stepPreview and released) then
-            local line = x + geometry.stepOffset
-            stepPreview = not released
-            for key in pairs(grid.noteData) do
-                local note_data = grid.noteData[key]
-                if line >= note_data.line and line < note_data.line + note_data.len then
-                    previewModule.triggerNoteOfCurrentInstrument(host.song, note_data.note, not released, note_data.vel, false, note_data.ins)
-                    local row = geometry.noteValue2GridRowOffset(note_data.note)
-                    if row ~= nil then
-                        colors.setKeyboardKeyColor(row, not released, false)
-                    end
-                end
-            end
-            return
-        end
         if released then
             --set paste cursor
             editor.pasteCursor = { x + geometry.stepOffset, pitch }
@@ -662,8 +670,7 @@ return function(modules)
                     end
                 end
                 --trigger new notes
-                previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", true)
-                --
+                previewEditedNotes(selection.noteSelection)
                 session.refreshStates.refreshPianoRollNeeded = true
                 session.refreshStates.refreshChordDetection = true
             else
@@ -1051,7 +1058,7 @@ return function(modules)
         selection.noteSelection = originalSelection
         state.selection_key, state.idx = originalKey, originalIdx
         state.duplicateFailed = true
-        previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
+        stopEditPreview()
         return false
     end
 
@@ -1098,34 +1105,23 @@ return function(modules)
                 state.lastx = math.floor(val_x)
             end
         end
-        if math.floor(state.y) - math.floor(val_y + 0.1) > 0 then
+        local rowDelta = math.floor(val_y + 0.1) - math.floor(state.y)
+        if rowDelta >= 0 then rowDelta = math.max(0, math.floor(val_y - 0.1) - math.floor(state.y)) end
+        if rowDelta ~= 0 then
             if state.duplicate then
                 if not duplicateForDrag() then return end
                 forceFullRefresh = true
             end
-            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
-            for d = math.abs(math.floor(state.y) - math.floor(val_y + 0.1)), 1, -1 do
-                quickRefresh = true
-                if transposeDraggedNotes(-d) then
-                    state.y = math.floor(state.y) - d
+            local direction = rowDelta < 0 and -1 or 1
+            for d = math.abs(rowDelta), 1, -1 do
+                local delta = d * direction
+                if transposeDraggedNotes(delta) then
+                    state.y = math.floor(state.y) + delta
+                    quickRefresh = true
+                    previewEditedNotes(selection.noteSelection)
                     break
                 end
             end
-            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", true)
-        elseif math.floor(state.y) - math.floor(val_y - 0.1) < 0 then
-            if state.duplicate then
-                if not duplicateForDrag() then return end
-                forceFullRefresh = true
-            end
-            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
-            for d = math.abs(math.floor(state.y) - math.floor(val_y - 0.1)), 1, -1 do
-                quickRefresh = true
-                if transposeDraggedNotes(d) then
-                    state.y = math.floor(state.y) + d
-                    break
-                end
-            end
-            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", true)
         end
         return quickRefresh, forceFullRefresh
     end
@@ -1271,17 +1267,66 @@ return function(modules)
         return false
     end
 
+    local function syncScrubVoices(voices, notes, line, target, instrument)
+        local wanted = {}
+        local sortNotes = selection.sortFunc.sortLeftOneFirst
+        for _, note in pairs(notes) do
+            local audible, first, last = selection.posInNoteRange(line, note, target)
+            if audible then
+                local ins = note.ins
+                if ins == 255 and target then ins = instrument or host.song.selected_instrument_index - 1 end
+                local targetVoice = previewModule.resolveVoice(host.song, note.note, ins)
+                if targetVoice then
+                    local key = targetVoice.key
+                    local entry = wanted[key]
+                    if not entry then
+                        wanted[key] = {voice = targetVoice, note = note, first = first, last = last}
+                    else
+                        if sortNotes(note, entry.note) then entry.note = note end
+                        entry.first = math.min(entry.first, first)
+                        entry.last = math.max(entry.last, last)
+                    end
+                end
+            end
+        end
+        for key, active in pairs(voices) do
+            local entry = wanted[key]
+            -- All ranges grouped at a cursor position overlap there. Keep a voice through
+            -- their overlap even if the pointer skips past the overlapping lines.
+            if entry and entry.first < active.last and active.first < entry.last then
+                entry.release = active.release
+                voices[key] = entry
+            else
+                voices[key] = nil
+                releaseScrubVoice(active)
+            end
+        end
+        local newVoices = {}
+        for _, entry in pairs(wanted) do
+            if not entry.release then newVoices[#newVoices + 1] = entry end
+        end
+        table.sort(newVoices, function(a, b) return sortNotes(a.note, b.note) end)
+        for _, entry in ipairs(newVoices) do
+            local note = entry.note
+            entry.release = previewModule.holdVoice(entry.voice, note.vel or 255)
+            if entry.release then
+                voices[entry.voice.key] = entry
+                refreshPianoKeyColor(note.note)
+            end
+        end
+    end
+
     local function scrubSongAt(songView, position)
         local gridView = dialog.vbw.pianorollColumns
         local songPosition = songView.positionAtX(position.x, gridView.width, true)
         local slot = songPosition and songView.slotAt(songPosition)
         if not slot or position.y < 0 or position.y >= gridView.height then
-            silenceSongScrub()
+            silenceScrub(songScrub.voices)
             return
         end
 
         if slot.index ~= host.song.selected_sequence_index then
-            silenceSongScrub()
+            silenceScrub(songScrub.voices)
             -- Pattern selection synchronously cancels ordinary editing gestures.
             songScrub.switchingPattern = true
             local ok, err = pcall(songView.activateAt, math.floor(songPosition))
@@ -1293,43 +1338,8 @@ return function(modules)
         end
 
         local notes, instrument = songView.scrubNotes(slot)
-        local target = host.noteTarget()
         local line = songPosition - slot.start + 1
-        local voices = songScrub.voices
-        local wanted = {}
-        for _, note in ipairs(notes) do
-            if selection.posInNoteRange(line, note, target) then
-                local ins = note.ins
-                if ins == 255 then ins = instrument or host.song.selected_instrument_index - 1 end
-                local key = ins .. ":" .. note.note
-                local playing = voices[key]
-                local previous = wanted[key]
-                local continuing = playing and playing.note.column == note.column and playing.note.line == note.line
-                if continuing or not previous then wanted[key] = continuing and playing or {note = note, ins = ins} end
-            end
-        end
-        for key, voice in pairs(voices) do
-            if wanted[key] ~= voice then
-                voices[key] = nil
-                releaseScrubVoice(voice)
-            end
-        end
-        local newVoices = {}
-        for key, voice in pairs(wanted) do
-            if not voice.release then
-                voice.key = key
-                newVoices[#newVoices + 1] = voice
-            end
-        end
-        table.sort(newVoices, function(a, b) return selection.sortFunc.sortLeftOneFirst(a.note, b.note) end)
-        for _, voice in ipairs(newVoices) do
-            local note = voice.note
-            voice.release = previewModule.holdScrubNote(host.song, note.note, note.vel or 255, voice.ins)
-            if voice.release then
-                voices[voice.key] = voice
-                refreshPianoKeyColor(note.note)
-            end
-        end
+        syncScrubVoices(songScrub.voices, notes, line, host.noteTarget(), instrument)
         showVerticalLine(position.x)
     end
 
@@ -1353,7 +1363,7 @@ return function(modules)
             or ((event.type == "move" or event.type == "enter") and flags and not flags[songScrub.button]) then
             module.cancelSongScrub()
         elseif event.type == "exit" then
-            silenceSongScrub()
+            silenceScrub(songScrub.voices)
         elseif event.type == "down" or event.type == "drag" or event.type == "move" or event.type == "enter" then
             if button == songScrub.button or (flags and flags[songScrub.button]) then
                 songView.sync()
@@ -1363,9 +1373,7 @@ return function(modules)
     end
 
     local function clearSelectionForEraser()
-        if module.xypadpos.mousepreview then
-            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
-        end
+        stopEditPreview()
         selection.updateNoteSelection(nil, true)
     end
 
@@ -1384,6 +1392,7 @@ return function(modules)
             hideAdjacentResize()
             module.cancelNoteDragScroll()
             module.cancelSongScrub()
+            module.cancelGridPreview()
             return event
         end
         local state = module.xypadpos
@@ -1431,7 +1440,7 @@ return function(modules)
             local penScrub = event.type == "down" and button == "middle" and controls.checkMode("pen")
             if songScrub or penScrub or controls.checkMode("preview") then
                 if event.type == "wheel" then
-                    if songScrub then silenceSongScrub() end
+                    if songScrub then silenceScrub(songScrub.voices) end
                     return module.handleScrollWheel(event)
                 end
                 handleSongScrub(event, songView, button)
@@ -1469,6 +1478,7 @@ return function(modules)
             return event
         end
         if event.type == "down" then
+            module.cancelGridPreview()
             hideAdjacentResize()
             module.xypadpos.gestureActive = true
             module.xypadpos.duplicateFailed = false
@@ -1478,6 +1488,8 @@ return function(modules)
             module.xypadpos.adjacentBoundaryChecked = nil
         elseif event.type == "drag" and module.xypadpos.duplicateFailed then
             return
+        elseif event.type == "up" and state.scrubButton and button and state.scrubButton ~= button then
+            return
         elseif event.type == "up" or (module.noteGestureActive() and (event.type == "enter" or event.type == "move")
             and event.button_flags and not (event.button_flags.left or event.button_flags.right or event.button_flags.middle)) then
             if event.type ~= "up" and state.adjacentResize then
@@ -1485,6 +1497,7 @@ return function(modules)
                 grid.finishDragMeasurement()
                 session.finishNoteDrag()
             end
+            module.cancelGridPreview()
             module.xypadpos.gestureActive = false
             module.xypadpos.leftResize = nil
             module.xypadpos.edgeResize = nil
@@ -1554,16 +1567,10 @@ return function(modules)
         local buttonReleased = event.type == "up" and (event.button == "left" or event.button == "right" or event.button == "middle")
         if buttonReleased then
             if host.isPhraseMode() then
-                previewModule.stopPhraseNotePreviews()
                 module.xypadpos.leftClick = false
             end
             grid.finishDragMeasurement()
             session.finishNoteDrag()
-        end
-
-        --stop preview notes when mouse button is released in notemode
-        if module.xypadpos.notemode and buttonReleased then
-            previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
         end
 
         --when in dragmode reset
@@ -1576,19 +1583,7 @@ return function(modules)
             module.xypadpos.scalemode = false
             session.refreshStates.refreshControls = true
             session.refreshStates.refreshChordDetection = true
-            --stop old notes
-            if module.xypadpos.previewmode then
-                for key in pairs(module.xypadpos.preview) do
-                    local note_data = module.xypadpos.preview[key]
-                    module.xypadpos.preview[note_data.note .. "_" .. note_data.column .. "_" .. note_data.ins] = nil
-                    previewModule.triggerNoteOfCurrentInstrument(host.song, note_data.note, false, false, note_data.vel, note_data.ins)
-                    local row = geometry.noteValue2GridRowOffset(note_data.note)
-                    if row ~= nil then
-                        colors.setKeyboardKeyColor(row, false, false)
-                    end
-                end
-                module.xypadpos.previewmode = false
-            end
+            module.xypadpos.previewmode = false
             --refresh cursor via just recall itself in a different type
             event.type = "move"
             return module.handleMouse(event)
@@ -1662,43 +1657,10 @@ return function(modules)
                     module.xypadpos.dragging = true
                     module.xypadpos.mouseCursor = "erase"
                 elseif module.xypadpos.previewmode then
-                    if phraseMode and not module.xypadpos.dragging then
-                        session.refreshStates.refreshChordDetection = true
-                    end
-                    local playNotes = {}
-                    if module.xypadpos.mousepreview then
-                        previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
-                    end
-                    --stop old notes
-                    for key in pairs(module.xypadpos.preview) do
-                        local note_data = module.xypadpos.preview[key]
-                        if not selection.posInNoteRange(val_x + geometry.stepOffset, note_data) then
-                            module.xypadpos.preview[note_data.note .. "_" .. note_data.column .. "_" .. note_data.ins] = nil
-                            previewModule.triggerNoteOfCurrentInstrument(host.song, note_data.note, false, note_data.vel, false, note_data.ins)
-                            local row = geometry.noteValue2GridRowOffset(note_data.note)
-                            if row ~= nil then
-                                colors.setKeyboardKeyColor(row, false, false)
-                            end
-                        end
-                    end
-                    --play new notes
-                    for key in pairs(grid.noteData) do
-                        local note_data = grid.noteData[key]
-                        if selection.posInNoteRange(val_x + geometry.stepOffset, note_data) and module.xypadpos.preview[note_data.note .. "_" .. note_data.column .. "_" .. note_data.ins] == nil then
-                            module.xypadpos.preview[note_data.note .. "_" .. note_data.column .. "_" .. note_data.ins] = note_data
-                            table.insert(playNotes, note_data)
-                        end
-                    end
-                    --resort notes
-                    table.sort(playNotes, selection.sortFunc.sortLeftOneFirst)
-                    --play notes, but first column first
-                    for i = 1, #playNotes do
-                        previewModule.triggerNoteOfCurrentInstrument(host.song, playNotes[i].note, true, playNotes[i].vel, false, playNotes[i].ins)
-                        local row = geometry.noteValue2GridRowOffset(playNotes[i].note)
-                        if row ~= nil then
-                            colors.setKeyboardKeyColor(row, true, false)
-                        end
-                    end
+                    if phraseMode and not state.dragging then session.refreshStates.refreshChordDetection = true end
+                    state.scrubButton = state.scrubButton or button
+                    stopEditPreview()
+                    syncScrubVoices(state.preview, grid.noteData, val_x + geometry.stepOffset)
                     showVerticalLine(event.position.x)
                     module.xypadpos.dragging = true
                     module.xypadpos.mouseCursor = "play"
@@ -1815,12 +1777,9 @@ return function(modules)
                                 end
                                 if note_data.vel ~= newvel then
                                     --for velocity change, reduce trigger note calls
-                                    if os.clock() - module.xypadpos.lastmousepreviewtime < (preferences.triggerTime.value / 1000) then
-                                        editor.changePropertiesOfSelectedNotes(newvel)
-                                    else
-                                        previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", false)
-                                        editor.changePropertiesOfSelectedNotes(newvel)
-                                        previewModule.triggerNoteOfCurrentInstrument(host.song, "sel", true)
+                                    editor.changePropertiesOfSelectedNotes(newvel)
+                                    if os.clock() - state.lastmousepreviewtime >= preferences.triggerTime.value / 1000 then
+                                        previewEditedNotes(selection.noteSelection, true)
                                     end
                                 end
                             end
@@ -1887,8 +1846,7 @@ return function(modules)
                     return module.handleMouse(event)
                 else
                     if clickedNote and event.type == "down" and event.button == "left" then
-                        noteClick(clickedNote, false, forceScaling)
-                        noteClick(clickedNote, true, forceScaling)
+                        noteClick(clickedNote, forceScaling)
                         if forceScaling then
                             state.edgeResize = forceScaling
                             state.edgePointer = val_x + geometry.stepOffset

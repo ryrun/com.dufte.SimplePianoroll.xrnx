@@ -1,6 +1,5 @@
 return function(modules)
     local host = modules.host
-    local mouse = modules.mouse
     local preferences = modules.settings.preferences
     local module = modules.preview
     local selection = modules.selection
@@ -40,32 +39,53 @@ return function(modules)
         host.tool.tool_will_unload_observable:add_notifier(finishPhraseBypass)
     end
 
-    local function stopPhraseNote(note)
+    local function stopVoice(voice)
         session.refreshStates.refreshChordDetection = true
-        local context = note.context
-        if note.sample then
-            if note.sample <= #context.instrument.samples then
-                context.song:trigger_sample_note_off(context.instrumentIndex, note.sample, note.track, note.pitch)
+        if voice.sample then
+            if voice.sample <= #voice.context.instrument.samples then
+                voice.song:trigger_sample_note_off(voice.instrument, voice.sample, voice.track, voice.pitch)
             end
         else
-            context.song:trigger_instrument_note_off(context.instrumentIndex, note.track, note.pitch)
+            voice.song:trigger_instrument_note_off(voice.instrument, voice.track, voice.pitch)
         end
     end
 
     --note trigger vars
     local lastTriggerNote = {}
     local heldNotes = {}
+    local visiblePitches = {}
 
-    local function retainNote(notes, key, note, stop)
-        note.holders = (note.holders or 0) + 1
+    local function clearVisiblePitch(pitch)
+        visiblePitches[pitch] = nil
+        timeline.notesPlaying[pitch] = nil
+        timeline.notesPlayingLine[pitch] = nil
+        session.refreshStates.refreshChordDetection = true
+    end
+
+    local function retainNote(notes, key, note, visible)
+        local voice = note.voice
+        note.holders = note.holders + 1
+        if visible then
+            visiblePitches[voice.pitch] = (visiblePitches[voice.pitch] or 0) + 1
+            timeline.notesPlaying[voice.pitch] = 1
+            timeline.notesPlayingLine[voice.pitch] = nil
+        end
         local released = false
         return function()
             if released or notes[key] ~= note then return end
             released = true
             note.holders = note.holders - 1
+            if visible then
+                local remaining = visiblePitches[voice.pitch] - 1
+                if remaining == 0 then
+                    clearVisiblePitch(voice.pitch)
+                else
+                    visiblePitches[voice.pitch] = remaining
+                end
+            end
             if note.holders == 0 then
                 notes[key] = nil
-                stop(note)
+                stopVoice(voice)
             end
         end
     end
@@ -73,34 +93,30 @@ return function(modules)
     local function clearNotes(notes, stop)
         for key, note in pairs(notes) do
             notes[key] = nil
-            if stop then stop(note) end
+            if stop then stopVoice(note.voice) end
         end
     end
 
     function module.stopPhraseNotePreviews()
-        clearNotes(phraseNotes, stopPhraseNote)
+        clearNotes(phraseNotes, true)
     end
 
     function module.appendPhrasePreviewPitches(pitches)
         local seen = {}
         for _, note in pairs(phraseNotes) do
-            if not seen[note.pitch] then
-                pitches[#pitches + 1] = note.pitch
-                seen[note.pitch] = true
+            local pitch = note.voice.pitch
+            if not seen[pitch] then
+                pitches[#pitches + 1] = pitch
+                seen[pitch] = true
             end
         end
     end
 
-    function module.stopPreviewNotes(song)
-        clearNotes(heldNotes, function(note)
-            song:trigger_instrument_note_off(note.instrument, note.track, note.pitch)
-            if note.holders then
-                timeline.notesPlaying[note.pitch] = nil
-                timeline.notesPlayingLine[note.pitch] = nil
-            end
-        end)
+    function module.stopPreviewNotes()
+        clearNotes(heldNotes, true)
+        for pitch in pairs(visiblePitches) do clearVisiblePitch(pitch) end
         for _, note in ipairs(lastTriggerNote) do
-            song:trigger_instrument_note_off(note.instrument_index, note.track_index, note.note)
+            stopVoice(note.voice)
         end
         module.stopPhraseNotePreviews()
         restorePhraseBypass(false)
@@ -162,35 +178,48 @@ return function(modules)
         phrasePlayback = {context = context, trackIndex = trackIndex, pitch = pitch}
     end
 
-    local function triggerPhraseNote(pitch, pressed, velocity, sample, pianoKey)
-        local context = host.phraseContext
-        local key = pitch .. ":" .. (sample or "current")
-        if not pianoKey and phraseNotes[key] then
-            stopPhraseNote(phraseNotes[key])
-            phraseNotes[key] = nil
-        end
-        if pressed == false then return end
-        sample = sample or context.sample
-        if context.phrase.instrument_column_visible and sample < 255 and context.instrument.samples[sample + 1] then
-            sample = sample + 1
+    function module.resolveVoice(song, pitch, instrument)
+        local context = host.isPhraseMode() and host.phraseContext
+        local track, sample
+        if context then
+            song = context.song
+            track = previewTrack(song)
+            if not track then return end
+            local sampleIndex = instrument or context.sample
+            if context.phrase.instrument_column_visible and sampleIndex < 255
+                and context.instrument.samples[sampleIndex + 1] then
+                sample = sampleIndex + 1
+            end
+            instrument = context.instrumentIndex
         else
-            sample = nil
+            track = song.selected_track_index
+            if instrument == nil then
+                if controls.currentInstrument == nil then
+                    controls.currentInstrument = song.selected_instrument_index - 1
+                end
+                instrument = controls.currentInstrument
+            elseif instrument == 255 then
+                local fallback = grid.patternInstrument
+                instrument = fallback and fallback ~= 255 and fallback or song.selected_instrument_index - 1
+            end
+            instrument = instrument + 1
+            if not song.instruments[instrument] then return end
         end
-        local song, instrument = context.song, context.instrument
-        local track = previewTrack(song)
-        if not track then return end
-        if pianoKey then
-            key = "piano:" .. context.instrumentIndex .. ":" .. track .. ":" .. (sample or 0) .. ":" .. pitch
-            local held = phraseNotes[key]
-            if held then return retainNote(phraseNotes, key, held, stopPhraseNote) end
-        end
+        return {key = track .. ":" .. instrument .. ":" .. (sample or 0) .. ":" .. pitch,
+            song = song, track = track, instrument = instrument, sample = sample, pitch = pitch, context = context or nil}
+    end
+
+    local function startVoice(voice, velocity)
+        local song, track, pitch = voice.song, voice.track, voice.pitch
+        local context = voice.context
         local volume = math.min(velocity or module.currentNoteVelocityPreview, 127) / 127
-        if sample then
-            song:trigger_sample_note_on(context.instrumentIndex, sample, track, pitch, volume)
-        else
+        if voice.sample then
+            song:trigger_sample_note_on(voice.instrument, voice.sample, track, pitch, volume)
+        elseif context then
             if phrasePlayback and phrasePlayback.pitch == pitch and phrasePlayback.trackIndex == track then
                 module.stopPhrase()
             end
+            local instrument = context.instrument
             local off = renoise.Instrument.PHRASES_OFF
             if phraseBypass and (phraseBypass.context ~= context or instrument.phrase_playback_mode ~= off
                 or instrument.phrase_program ~= 0) then
@@ -203,203 +232,115 @@ return function(modules)
                     instrument.phrase_playback_mode = off
                     instrument.phrase_program = 0
                 end
-                song:trigger_instrument_note_on(context.instrumentIndex, track, pitch, volume)
+                song:trigger_instrument_note_on(voice.instrument, track, pitch, volume)
             end)
             if not ok then
                 restorePhraseBypass(false, true)
                 controls.showStatus("Note preview failed: " .. tostring(err))
-                return
+                return false
             end
             if phraseBypass then
                 -- Keep Off in effect while Renoise processes the queued preview note.
                 if host.tool:has_timer(restorePhraseBypass) then host.tool:remove_timer(restorePhraseBypass) end
                 host.tool:add_timer(restorePhraseBypass, phraseBypassMilliseconds)
             end
+        else
+            song.transport.edit_mode = false
+            song:trigger_instrument_note_on(voice.instrument, track, pitch, volume)
         end
-        local note = {context = context, sample = sample, track = track, pitch = pitch,
-            expires = pressed == nil and (os.clock() + preferences.triggerTime.value / 1000) or nil}
-        phraseNotes[key] = note
-        session.refreshStates.refreshChordDetection = true
-        if pianoKey then return retainNote(phraseNotes, key, note, stopPhraseNote) end
-        if pressed == true then
-            return function()
-                if phraseNotes[key] == note then
-                    stopPhraseNote(note)
-                    phraseNotes[key] = nil
-                end
-            end
-        end
+        if context then session.refreshStates.refreshChordDetection = true end
+        return true
     end
 
     module.currentNoteVelocityPreview = 127
 
-    function module.holdPianoKey(song, pitch, velocity)
-        return module.triggerNoteOfCurrentInstrument(song, pitch, true, velocity, nil, nil, "pianokey")
+    local function voiceCanStart(voice, editPreview)
+        return host.canEditNotes(voice.song) and not voice.song.transport.playing
+            and (not voice.context or preferences.phraseNotePreview.value)
+            and (not editPreview or preferences.notePreview.value)
     end
 
-    function module.holdScrubNote(song, pitch, velocity, instrument)
-        return module.triggerNoteOfCurrentInstrument(song, pitch, true, velocity, nil, instrument, "scrub")
-    end
-
-    --function to trigger a note on an instrument
-    function module.triggerNoteOfCurrentInstrument(song, note_value, pressed, velocity, newOrChanged, instrument, special)
-        if not host.canEditNotes(song) then return end
-        local phraseMode = host.isPhraseMode()
-        if pressed ~= false and (song.transport.playing or (phraseMode and not preferences.phraseNotePreview.value)) then
-            return
+    function module.holdVoice(voice, velocity, editPreview)
+        if not voice or not voiceCanStart(voice, editPreview) then return end
+        local notes = voice.context and phraseNotes or heldNotes
+        local key = voice.key
+        local note = notes[key]
+        if note and note.expires then
+            notes[key] = nil
+            stopVoice(note.voice)
+            note = nil
         end
-        --special trigger for selection
-        if type(note_value) == "string" and note_value == "sel" then
-            local triggered = {}
-            for i = 1, #selection.noteSelection do
-                local note = selection.noteSelection[i]
-                local key = tostring(note.ins) .. ":" .. tostring(note.note)
-                if not triggered[key] then
-                    triggered[key] = true
-                    module.triggerNoteOfCurrentInstrument(song, note.note, pressed, note.vel, true,
-                        note.ins, "mousepreview")
-                end
-            end
-            mouse.xypadpos.mousepreview = pressed
-            if mouse.xypadpos.mousepreview then
-                mouse.xypadpos.lastmousepreviewtime = os.clock()
-            end
-            return
-        end
-        --special handling of preview notes, on new notes or changed notes (transpose)
-        if newOrChanged and (pressed == true or pressed == nil) then
-            if not preferences.notePreview.value then
-                return
-            end
-        end
-        if phraseMode then
-            return triggerPhraseNote(note_value, pressed, velocity, instrument, special == "pianokey")
-        end
-        --when no instrument is set, use the current selected one
-        if instrument == nil then
-            if controls.currentInstrument == nil then
-                controls.currentInstrument = song.selected_instrument_index - 1
-            end
-            instrument = controls.currentInstrument
-        end
-        --valid instrument?
-        if not song.instruments[instrument + 1] and instrument ~= 255 then
-            return
-        end
-        --ghost note are not possible with the new api
-        if instrument == 255 then
-            if grid.patternInstrument ~= nil and grid.patternInstrument ~= 255 then
-                instrument = grid.patternInstrument
-            else
-                instrument = song.selected_instrument_index - 1
-            end
-        end
-        --disable record mode, when enabled
-        song.transport.edit_mode = false
-        if not velocity then
-            velocity = module.currentNoteVelocityPreview
-        elseif velocity > 127 then
-            velocity = 127
-        end
-        local track = song.selected_track_index
-        local heldKey = instrument .. ":" .. track .. ":" .. note_value
-        local function stopHeldNote(note)
-            song:trigger_instrument_note_off(note.instrument, note.track, note.pitch)
-            session.refreshStates.refreshChordDetection = true
-        end
-        local function stopPianoNote(note)
-            stopHeldNote(note)
-            for _, held in pairs(heldNotes) do
-                if held.holders and held.pitch == note.pitch then return end
-            end
-            timeline.notesPlaying[note.pitch] = nil
-            timeline.notesPlayingLine[note.pitch] = nil
-        end
-        local retainedPreview = special == "pianokey" or special == "scrub"
-        local existing = heldNotes[heldKey]
-        if existing and existing.holders then
-            if retainedPreview then
-                return retainNote(heldNotes, heldKey, existing, stopPianoNote)
-            end
-            return
-        end
-        local function release()
-            if special ~= "mousepreview" then
-                timeline.notesPlaying[note_value] = nil
-                timeline.notesPlayingLine[note_value] = nil
-            end
-            local note = heldNotes[heldKey]
-            if note then
-                stopHeldNote(note)
-                heldNotes[heldKey] = nil
-            end
-            session.refreshStates.refreshChordDetection = true
-        end
-        if pressed == true then
-            if not (type(special) == "string" and special == "mousepreview") then
-                timeline.notesPlaying[note_value] = 1
-                timeline.notesPlayingLine[note_value] = nil
-            end
-            local note = {instrument = instrument + 1, track = track, pitch = note_value}
-            heldNotes[heldKey] = note
-            if retainedPreview and existing then stopHeldNote(existing) end
-            if retainedPreview then
+        if not note then
+            if not voice.context then
                 for i = #lastTriggerNote, 1, -1 do
                     local timed = lastTriggerNote[i]
-                    if timed.instrument_index == note.instrument and timed.track_index == track and timed.note == note_value then
+                    if timed.voice.key == key then
                         table.remove(lastTriggerNote, i)
-                        stopHeldNote(note)
+                        stopVoice(timed.voice)
                     end
                 end
             end
-            song:trigger_instrument_note_on(instrument + 1, track, note_value, velocity / 127.0)
-            session.refreshStates.refreshChordDetection = true
-            if retainedPreview then return retainNote(heldNotes, heldKey, note, stopPianoNote) end
-            return function()
-                if heldNotes[heldKey] == note then release() end
+            if not startVoice(voice, velocity) then return end
+            note = {voice = voice, holders = 0}
+            notes[key] = note
+        end
+        local release = retainNote(notes, key, note, not voice.context and not editPreview)
+        session.refreshStates.refreshChordDetection = true
+        return release, note
+    end
+
+    function module.holdPianoKey(song, pitch, velocity)
+        return module.holdVoice(module.resolveVoice(song, pitch), velocity)
+    end
+
+    function module.triggerNoteOfCurrentInstrument(song, pitch, pressed, velocity, newOrChanged, instrument)
+        local voice = module.resolveVoice(song, pitch, instrument)
+        if not voice then return end
+        local notes = voice.context and phraseNotes or heldNotes
+        local note = notes[voice.key]
+        if pressed ~= nil then
+            if pressed and not voiceCanStart(voice, newOrChanged) then return end
+            if note and note.releaseDirect then note.releaseDirect() end
+            if not pressed then return end
+            local release, held = module.holdVoice(voice, velocity, newOrChanged)
+            if not release then return end
+            local function releaseDirect()
+                if held.releaseDirect == releaseDirect then held.releaseDirect = nil end
+                release()
             end
-        elseif pressed == false then
-            release()
-        else
-            local polyLimit = preferences.previewPolyphony.value
-            --check if the current note already playing
-            for i = 1, #lastTriggerNote do
-                if lastTriggerNote[i] and lastTriggerNote[i].note == note_value then
-                    return
-                end
+            held.releaseDirect = releaseDirect
+            return releaseDirect
+        end
+        if not voiceCanStart(voice, newOrChanged) then return end
+
+        if voice.context then
+            if note then
+                if not note.expires then return end
+                notes[voice.key] = nil
+                stopVoice(note.voice)
             end
-            --reduce preview polyphony to just the count of selected notes
-            if #selection.noteSelection > 0 and preferences.limitPreviewBySelectionSize.value then
-                polyLimit = math.min(#selection.noteSelection, polyLimit)
+            if startVoice(voice, velocity) then
+                notes[voice.key] = {voice = voice, expires = os.clock() + preferences.triggerTime.value / 1000}
             end
-            --check if previewPolyphony limit was hit
-            if #lastTriggerNote > (polyLimit - 1) then
-                local newLastTriggerNote = {}
-                --stop playing older notes
-                table.sort(lastTriggerNote, function(a, b)
-                    return a.time < b.time
-                end)
-                --just send note off's directly
-                for i = 1, #lastTriggerNote do
-                    if i <= math.max(1, #lastTriggerNote - preferences.previewPolyphony.value) then
-                        song:trigger_instrument_note_off(lastTriggerNote[i].instrument_index,
-                            lastTriggerNote[i].track_index, lastTriggerNote[i].note)
-                    else
-                        table.insert(newLastTriggerNote, lastTriggerNote[i])
-                    end
-                end
-                lastTriggerNote = newLastTriggerNote
+            return
+        end
+
+        if note then return end
+        for _, timed in ipairs(lastTriggerNote) do
+            if timed.voice.key == voice.key then return end
+        end
+        local polyLimit = preferences.previewPolyphony.value
+        if #selection.noteSelection > 0 and preferences.limitPreviewBySelectionSize.value then
+            polyLimit = math.min(#selection.noteSelection, polyLimit)
+        end
+        if #lastTriggerNote >= polyLimit then
+            table.sort(lastTriggerNote, function(a, b) return a.time < b.time end)
+            for _ = 1, math.max(1, #lastTriggerNote - preferences.previewPolyphony.value) do
+                stopVoice(table.remove(lastTriggerNote, 1).voice)
             end
-            local noteEvent = {
-                time = os.clock(),
-                instrument_index = instrument + 1,
-                track_index = song.selected_track_index,
-                note = note_value,
-                volume = velocity / 127.0
-            }
-            song:trigger_instrument_note_on(noteEvent.instrument_index, noteEvent.track_index, noteEvent.note,
-                noteEvent.volume)
-            table.insert(lastTriggerNote, noteEvent)
+        end
+        if startVoice(voice, velocity) then
+            lastTriggerNote[#lastTriggerNote + 1] = {voice = voice, time = os.clock()}
         end
     end
 
@@ -445,10 +386,7 @@ return function(modules)
         if line <= song.selected_pattern.number_of_lines then
             --stop all preview notes to prevent new notes not being played
             if #lastTriggerNote > 0 then
-                for i = 1, #lastTriggerNote do
-                    song:trigger_instrument_note_off(lastTriggerNote[i].instrument_index, lastTriggerNote[i].track_index,
-                        lastTriggerNote[i].note)
-                end
+                for _, note in ipairs(lastTriggerNote) do stopVoice(note.voice) end
                 table.clear(lastTriggerNote)
             end
             song.transport:start_at(line)
@@ -458,7 +396,7 @@ return function(modules)
     function module.expirePreviewNotes(song, now)
         for key, note in pairs(phraseNotes) do
             if note.expires and note.expires <= now then
-                stopPhraseNote(note)
+                stopVoice(note.voice)
                 phraseNotes[key] = nil
             end
         end
@@ -466,8 +404,7 @@ return function(modules)
             local newLastTriggerNote = {}
             for i = 1, #lastTriggerNote do
                 if lastTriggerNote[i].time < now - (preferences.triggerTime.value / 1000) then
-                    song:trigger_instrument_note_off(lastTriggerNote[i].instrument_index, lastTriggerNote[i].track_index,
-                        lastTriggerNote[i].note)
+                    stopVoice(lastTriggerNote[i].voice)
                 else
                     table.insert(newLastTriggerNote, lastTriggerNote[i])
                 end

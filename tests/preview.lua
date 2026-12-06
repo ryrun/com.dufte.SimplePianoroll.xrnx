@@ -12,8 +12,8 @@ function song:trigger_instrument_note_on(ins, track, note, velocity)
     events[#events+1]={type="on", note=note, velocity=velocity}
 end
 function song:trigger_instrument_note_off(ins, track, note)
-    assert(ins==1 and track==2)
-    events[#events+1]={type="off", note=note}
+    assert(song.instruments[ins] and track==2)
+    events[#events+1]={type="off", note=note, instrument=ins}
 end
 require("pianoroll.preview")(modules)
 local preview = modules.preview
@@ -72,12 +72,12 @@ function song:trigger_instrument_note_on(ins, track, note, velocity)
     events[#events + 1] = {type = "on", note = note, velocity = velocity}
 end
 function song:trigger_sample_note_on(ins, sample, track, note, velocity)
-    assert(ins == 1 and sample == 1 and track == 2 and context.instrument.phrase_playback_mode == 3)
-    events[#events + 1] = {type = "sample_on", note = note, velocity = velocity}
+    assert(ins == 1 and context.instrument.samples[sample] and track == 2 and context.instrument.phrase_playback_mode == 3)
+    events[#events + 1] = {type = "sample_on", note = note, velocity = velocity, sample = sample}
 end
 function song:trigger_sample_note_off(ins, sample, track, note)
-    assert(ins == 1 and sample == 1 and track == 2)
-    events[#events + 1] = {type = "sample_off", note = note}
+    assert(ins == 1 and context.instrument.samples[sample] and track == 2)
+    events[#events + 1] = {type = "sample_off", note = note, sample = sample}
 end
 preview.triggerNoteOfCurrentInstrument(song, 60, true, 90)
 assert(events[11].type == "on" and context.instrument.phrase_playback_mode == 1 and song.transport.edit_mode)
@@ -126,8 +126,8 @@ assert(#events == eventCount + 2 and events[#events].type == "sample_off" and ev
 modules.host.isPhraseMode = function() return false end
 song.selected_track_index = 2
 function song:trigger_instrument_note_on(ins, track, note)
-    assert(ins == 1 and track == 2)
-    events[#events + 1] = {type = "on", note = note}
+    assert(song.instruments[ins] and track == 2)
+    events[#events + 1] = {type = "on", note = note, instrument = ins}
 end
 local releaseInstrument = preview.triggerNoteOfCurrentInstrument(song, 69, true)
 song.selected_track_index = 3
@@ -160,11 +160,61 @@ local function checkCleanup(off)
     assert(#events == start + 1)
 end
 
+local function checkSharedMouseVoice(on, off, instrument)
+    local voice = assert(preview.resolveVoice(song, 68, instrument))
+    for _, mouseFirst in ipairs({true, false}) do
+        local before = #events
+        local keyboard = assert(preview.holdPianoKey(song, 68))
+        local mouse = assert(preview.holdVoice(voice, 64, true))
+        assert(#events == before + 1 and events[#events].type == on)
+        local first, last = mouse, keyboard
+        if not mouseFirst then first, last = last, first end
+        first()
+        first()
+        assert(#events == before + 1)
+        last()
+        assert(#events == before + 2 and events[#events].type == off and events[#events].note == 68)
+    end
+end
+
 song.selected_track_index = 2
 preview.stopPhraseNotePreviews()
 checkOverlappingKeys("on", "off", "mouse")
 checkOverlappingKeys("on", "off", "keyboard")
 checkCleanup("off")
+
+modules.grid.patternInstrument = 0
+checkSharedMouseVoice("on", "off", 255)
+song.instruments[2] = {}
+do
+    local before = #events
+    local explicit = assert(preview.resolveVoice(song, 68, 0))
+    local implicit = assert(preview.resolveVoice(song, 68, 255))
+    local other = assert(preview.resolveVoice(song, 68, 1))
+    assert(explicit.key == implicit.key and explicit.key ~= other.key)
+    local release1 = assert(preview.holdVoice(explicit, 64, true))
+    local release2 = assert(preview.holdVoice(implicit, 64, true))
+    local release3 = assert(preview.holdVoice(other, 64, true))
+    assert(#events == before + 2 and events[before + 1].instrument == 1 and events[before + 2].instrument == 2)
+    release1()
+    assert(#events == before + 2)
+    release2()
+    release3()
+    assert(#events == before + 4 and events[before + 3].instrument == 1 and events[before + 4].instrument == 2)
+
+    before = #events
+    prefs.notePreview.value = false
+    assert(not preview.holdVoice(explicit, 64, true))
+    assert(#events == before)
+    local releaseScrub = assert(preview.holdVoice(explicit, 64))
+    releaseScrub()
+    assert(#events == before + 2)
+    prefs.notePreview.value = true
+    song.transport.playing = true
+    assert(not preview.holdVoice(explicit, 64, true) and not preview.holdVoice(explicit, 64))
+    assert(#events == before + 2)
+    song.transport.playing = false
+end
 
 local keyboard = assert(preview.holdPianoKey(song, 68))
 local mouseKey = assert(preview.holdPianoKey(song, 68))
@@ -182,6 +232,23 @@ context.phrase.instrument_column_visible = true
 checkOverlappingKeys("sample_on", "sample_off", "mouse")
 checkOverlappingKeys("sample_on", "sample_off", "keyboard")
 checkCleanup("sample_off")
+checkSharedMouseVoice("sample_on", "sample_off", 0)
+context.instrument.samples[2] = {}
+do
+    local before = #events
+    local first = assert(preview.resolveVoice(song, 68, 0))
+    local second = assert(preview.resolveVoice(song, 68, 1))
+    local release1 = assert(preview.holdVoice(first, 64, true))
+    local release2 = assert(preview.holdVoice(second, 64))
+    assert(#events == before + 2 and events[before + 1].sample == 1 and events[before + 2].sample == 2)
+    release1()
+    release2()
+    assert(#events == before + 4 and events[before + 3].sample == 1 and events[before + 4].sample == 2)
+    prefs.phraseNotePreview.value = false
+    assert(not preview.holdVoice(first, 64, true) and not preview.holdVoice(second, 64))
+    assert(#events == before + 4)
+    prefs.phraseNotePreview.value = true
+end
 
 modules.host.song = song
 modules.music, modules.scale = {}, {}

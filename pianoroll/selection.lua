@@ -239,7 +239,7 @@ return function(modules)
         end
 
         if posn >= posx1 and posn < posx2 then
-            return true
+            return true, posx1, posx2
         end
         return false
     end

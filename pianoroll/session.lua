@@ -83,6 +83,7 @@ return function(modules)
         mouse.cancelPianoKeys()
         mouse.cancelTimelineDrag()
         mouse.cancelSongScrub()
+        mouse.cancelGridPreview()
         if timeline.cancelPositionBarClick then timeline.cancelPositionBarClick() end
         if dragRefreshPending then
             dragRefreshPending = false
@@ -456,6 +457,7 @@ return function(modules)
             if song.transport.playing then
                 mouse.cancelPianoKeys()
                 mouse.cancelSongScrub()
+                mouse.cancelGridPreview()
                 input.clearHeldNotes()
                 preview.stopPreviewNotes(song)
             end
@@ -711,9 +713,11 @@ return function(modules)
             if host.tool.tool_will_unload_observable then
                 host.tool.tool_will_unload_observable:add_notifier(mouse.cancelNoteDragScroll)
                 host.tool.tool_will_unload_observable:add_notifier(mouse.cancelSongScrub)
+                host.tool.tool_will_unload_observable:add_notifier(mouse.cancelGridPreview)
             end
             if host.tool.app_resigned_active_observable then
                 host.tool.app_resigned_active_observable:add_notifier(mouse.cancelNoteDragScroll)
+                host.tool.app_resigned_active_observable:add_notifier(mouse.cancelGridPreview)
             end
             appNewDoc()
         end

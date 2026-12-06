@@ -494,7 +494,7 @@ for name, value in pairs({
     gridXZoom = 1, swapCtrlAlt = false, enableInvisibleLasso = false, resetVolPanDlyControlOnClick = false,
     clickAreaSizeForScalingPx = 3, disableKeyHandler = false, azertyMode = false, autoEnableDelayWhenNeeded = true,
     restrictNotesToScale = false, useChordStampingForNotePreview = false, scrollWheelSpeed = 4,
-    setVelocityWhenDrawingNotes = false,
+    setVelocityWhenDrawingNotes = false, notePreview = true, phraseNotePreview = true, triggerTime = 250,
 }) do
     prefs[name] = {value = value}
 end
@@ -514,8 +514,37 @@ modules.grid.finishDragMeasurement = function() end
 modules.grid.finishFoldGesture = function() end
 modules.grid.fillPianoRoll = function() end
 modules.session.finishNoteDrag = function() end
-modules.preview.stopPhraseNotePreviews = function() end
-modules.preview.stopPhrase = function() end
+renoise.Track = {TRACK_TYPE_SEQUENCER = 1}
+renoise.Instrument = {PHRASES_OFF = 1}
+instrument.samples, instrument.phrase_playback_mode, instrument.phrase_program = {{}, {}}, 1, 0
+context.song, context.instrument, context.instrumentIndex = song, instrument, 1
+song.selected_track_index, songData.type = 1, 1
+local audio = {}
+function song:trigger_instrument_note_on(ins, track, pitch, velocity)
+    assert(ins == 1 and track == 1)
+    audio[#audio + 1] = {kind = "on", pitch = pitch, velocity = velocity}
+end
+function song:trigger_instrument_note_off(ins, track, pitch)
+    assert(ins == 1 and track == 1)
+    audio[#audio + 1] = {kind = "off", pitch = pitch}
+end
+function song:trigger_sample_note_on(ins, sample, track, pitch, velocity)
+    self:trigger_instrument_note_on(ins, track, pitch, velocity)
+    audio[#audio].sample = sample
+end
+function song:trigger_sample_note_off(ins, sample, track, pitch)
+    self:trigger_instrument_note_off(ins, track, pitch)
+    audio[#audio].sample = sample
+end
+require("pianoroll.preview")(modules)
+local function assertAudioSince(before, ...)
+    local expected, actual = {...}, {}
+    for i = before + 1, #audio do
+        local event = audio[i]
+        actual[#actual + 1] = event.kind .. ":" .. event.pitch
+    end
+    assert(table.concat(actual, " ") == table.concat(expected, " "), table.concat(actual, " "))
+end
 modules.timeline.getPhraseEditLine = function() return context.editLine end
 modules.selection.updateNoteSelection = updateNoteSelection
 modules.selection.noteSelection = {}
@@ -558,7 +587,9 @@ do
     local redrawn
     modules.grid.redrawNotes = function(notes) redrawn = #notes end
 
-    for _, edge in ipairs({"right", "left"}) do
+    for _, case in ipairs({{"select", "right"}, {"select", "left"}, {"pen", "right"}, {"pen", "left"}}) do
+        local mode, edge = unpack(case)
+        modules.input.setNoteEditMode(mode)
         phrase = sequence(8)
         phrase.visible_note_columns, context.phrase = 2, phrase
         local notes, selected = {}, {}
@@ -578,7 +609,9 @@ do
         views[anchorId] = {origin = {x = edge == "right" and 16 or 64}, width = 48}
         modules.grid.noteData, modules.selection.noteSelection = notes, selected
         local downX, dragX = edge == "right" and 63 or 65, edge == "right" and 79 or 49
+        local before, pitch = #audio, notes[anchorId].note
         mouseEvent("down", downX, 75, {{id = anchorId}})
+        assertAudioSince(before, "on:" .. pitch)
         assert(key("lshift", "shift", "pressed"))
         assert(views.canvas_selection.visible and views.canvas_selection.origin.x == 64)
         mouseEvent("drag", dragX, 75, nil, {shift = true})
@@ -598,8 +631,10 @@ do
         mouseEvent("drag", dragX, 75)
         assert(notes.right1.line == seam and notes.left1.len == seam - 2)
         mouseEvent("up", dragX, 75)
+        assertAudioSince(before, "on:" .. pitch, "off:" .. pitch)
         assert(not modules.mouse.xypadpos.adjacentResize)
     end
+    modules.input.setNoteEditMode("select")
 
     -- Shift can latch onto a boundary reached through an ordinary resize in the same gesture.
     phrase = sequence(8)
@@ -630,6 +665,34 @@ do
     views.first, views.second = originalFirst, originalSecond
     phrase, context.phrase = originalPhrase, originalPhrase
     modules.grid.noteData, modules.selection.noteSelection = originalNotes, {}
+end
+
+do
+    for _, mode in ipairs({"select", "pen"}) do
+        modules.input.setNoteEditMode(mode)
+        local before = #audio
+        mouseEvent("down", 10, 63, {{id = "first"}})
+        assertAudioSince(before, "on:61")
+        mouseEvent("up", 10, 63)
+        assertAudioSince(before, "on:61", "off:61")
+    end
+    modules.input.setNoteEditMode("select")
+    song.transport.octave = 5
+    local before = #audio
+    assert(key("z", "", "pressed", 0))
+    mouseEvent("down", 10, 63, {{id = "first"}})
+    mouseEvent("up", 10, 63)
+    assertAudioSince(before, "on:60", "on:61", "off:61")
+    assert(key("z", "", "released", 0))
+    assertAudioSince(before, "on:60", "on:61", "off:61", "off:60")
+
+    before = #audio
+    mouseEvent("down", 10, 63, {{id = "first"}})
+    modules.input.setNoteEditMode("pen")
+    assertAudioSince(before, "on:61", "off:61")
+    mouseEvent("up", 10, 63)
+    assertAudioSince(before, "on:61", "off:61")
+    modules.input.setNoteEditMode("select")
 end
 
 mouseEvent("down", 10, 63, {{id = "canvas_selection"}, {id = "first"}})
@@ -827,10 +890,28 @@ modules.grid.noteKey = function(step, row, column) return step .. "_" .. row .. 
 modules.grid.noteRowForIndex = function(pitch) return geometry.noteValue2GridRowOffset(pitch, true) or -120 end
 prefs.resetNoteSizeOnNoteDraw = {value = true}
 context.phrase.instrument_column_visible = false
+local beforeDrawing = #audio
 mouseEvent("down", 50, 64)
 assert(phrase:line(4):note_column(1).note_value == 61)
 assert(#modules.selection.noteSelection == 1)
-mouseEvent("up", 50, 64)
+assertAudioSince(beforeDrawing, "on:61")
+prefs.setVelocityWhenDrawingNotes.value = true
+mouseEvent("drag", 50, 64)
+mouseEvent("drag", 82, 64)
+assert(modules.mouse.xypadpos.scaling)
+local drawn = modules.selection.noteSelection[1]
+local originalVelocity = drawn.vel
+modules.mouse.xypadpos.lastmousepreviewtime = os.clock()
+mouseEvent("drag", 82, 72)
+assert(drawn.vel ~= originalVelocity)
+assertAudioSince(beforeDrawing, "on:61")
+modules.mouse.xypadpos.lastmousepreviewtime = -math.huge
+mouseEvent("drag", 82, 76)
+assertAudioSince(beforeDrawing, "on:61", "off:61", "on:61")
+assert(audio[#audio].velocity == math.min(drawn.vel, 127) / 127)
+mouseEvent("up", 82, 76)
+assertAudioSince(beforeDrawing, "on:61", "off:61", "on:61", "off:61")
+prefs.setVelocityWhenDrawingNotes.value = false
 
 -- A folded drag moves each selected note by the same number of folded rows.
 phrase = sequence(8)
@@ -846,9 +927,12 @@ modules.grid.noteData = {first = foldedC, second = foldedE}
 modules.selection.noteSelection = {foldedC, foldedE}
 views.first.origin.x, views.second.origin.x = 16, 64
 assert(key("f2"))
+modules.preview.stopPhraseNotePreviews()
+local beforeMove = #audio
 mouseEvent("down", 19, 75, {{id = "first"}})
 mouseEvent("drag", 19, 75)
 mouseEvent("drag", 19, 65)
+assertAudioSince(beforeMove, "on:60", "off:60", "on:72", "on:64")
 assert(phrase:line(2):note_column(1).note_value == 64 and phrase:line(5):note_column(1).note_value == 72)
 mouseEvent("drag", 19, 55)
 assert(phrase:line(2):note_column(1).note_value == 72 and phrase:line(5):note_column(1).note_value == 76)
@@ -871,6 +955,17 @@ revealedPitch = nil
 assert(key("up"))
 assert(phrase:line(2):note_column(1).note_value == 72 and phrase:line(5):note_column(1).note_value == 112)
 assert(revealedPitch == nil)
+foldedE.note = 116
+phrase:line(5):note_column(1).note_value = foldedE.note
+modules.preview.stopPhraseNotePreviews()
+beforeMove = #audio
+mouseEvent("down", 19, 75, {{id = "first"}})
+mouseEvent("drag", 19, 75)
+mouseEvent("drag", 19, 65)
+assert(phrase:line(2):note_column(1).note_value == 72 and phrase:line(5):note_column(1).note_value == 116)
+assertAudioSince(beforeMove, "on:72")
+mouseEvent("up", 19, 65)
+assertAudioSince(beforeMove, "on:72", "off:72")
 
 -- A short folded keyboard starts at the top and the blank rows cannot receive notes.
 geometry.gridHeight, geometry.noteOffset = 24, 0

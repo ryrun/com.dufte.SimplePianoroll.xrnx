@@ -60,6 +60,7 @@ return function(modules)
     function module.setNoteEditMode(mode)
         if module.penMode ~= (mode == "pen") or module.audioPreviewMode ~= (mode == "preview") then
             mouse.cancelSongScrub()
+            mouse.cancelGridPreview()
         end
         module.penMode = mode == "pen"
         module.audioPreviewMode = mode == "preview"
