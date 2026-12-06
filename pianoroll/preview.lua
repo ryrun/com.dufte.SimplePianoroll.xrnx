@@ -144,6 +144,7 @@ return function(modules)
         local playback = phrasePlayback
         if not playback then return end
         phrasePlayback = nil
+        session.refreshStates.refreshControls = true
         local context = playback.context
         context.song:trigger_instrument_note_off(context.instrumentIndex, playback.trackIndex, playback.pitch)
     end
@@ -152,6 +153,9 @@ return function(modules)
         local context = host.phraseContext
         if not context or not context.valid then return end
         module.stopPhrase()
+        modules.mouse.cancelPianoKeys()
+        modules.mouse.cancelGridPreview()
+        modules.input.clearHeldNotes()
         module.stopPhraseNotePreviews()
         restorePhraseBypass(false)
         local song, instrument = context.song, context.instrument
@@ -176,6 +180,15 @@ return function(modules)
             return
         end
         phrasePlayback = {context = context, trackIndex = trackIndex, pitch = pitch}
+        session.refreshStates.refreshControls = true
+    end
+
+    local function phraseSample(context, instrument)
+        local sampleIndex = instrument or context.sample
+        if context.phrase.instrument_column_visible and sampleIndex < 255
+            and context.instrument.samples[sampleIndex + 1] then
+            return sampleIndex + 1
+        end
     end
 
     function module.resolveVoice(song, pitch, instrument)
@@ -185,11 +198,7 @@ return function(modules)
             song = context.song
             track = previewTrack(song)
             if not track then return end
-            local sampleIndex = instrument or context.sample
-            if context.phrase.instrument_column_visible and sampleIndex < 255
-                and context.instrument.samples[sampleIndex + 1] then
-                sample = sampleIndex + 1
-            end
+            sample = phraseSample(context, instrument)
             instrument = context.instrumentIndex
         else
             track = song.selected_track_index
@@ -216,9 +225,6 @@ return function(modules)
         if voice.sample then
             song:trigger_sample_note_on(voice.instrument, voice.sample, track, pitch, volume)
         elseif context then
-            if phrasePlayback and phrasePlayback.pitch == pitch and phrasePlayback.trackIndex == track then
-                module.stopPhrase()
-            end
             local instrument = context.instrument
             local off = renoise.Instrument.PHRASES_OFF
             if phraseBypass and (phraseBypass.context ~= context or instrument.phrase_playback_mode ~= off
@@ -254,10 +260,29 @@ return function(modules)
 
     module.currentNoteVelocityPreview = 127
 
+    local function editPreviewEnabled(song)
+        return preferences.notePreview.value
+            and (not song.transport.playing or not preferences.noNotePreviewDuringSongPlayback.value)
+    end
+
+    local function phrasePreviewEnabled(context, sample)
+        if phrasePlayback or not preferences.phraseNotePreview.value then return false end
+        if not context.song.transport.playing or sample then return true end
+        -- During song playback an instrument preview cannot borrow the phrase program.
+        return not phraseBypass and context.instrument.phrase_playback_mode == renoise.Instrument.PHRASES_OFF
+            and context.instrument.phrase_program == 0
+    end
+
+    function module.canPreviewEditNotes(song)
+        if not host.canEditNotes(song) or not editPreviewEnabled(song) then return false end
+        local context = host.phraseContext
+        return not context or phrasePreviewEnabled(context, phraseSample(context))
+    end
+
     local function voiceCanStart(voice, editPreview)
-        return host.canEditNotes(voice.song) and not voice.song.transport.playing
-            and (not voice.context or preferences.phraseNotePreview.value)
-            and (not editPreview or preferences.notePreview.value)
+        return host.canEditNotes(voice.song)
+            and (not editPreview or editPreviewEnabled(voice.song))
+            and (not voice.context or phrasePreviewEnabled(voice.context, voice.sample))
     end
 
     function module.holdVoice(voice, velocity, editPreview)

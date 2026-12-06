@@ -184,6 +184,7 @@ local preferences = modules.settings.preferences
 preferences.chordDetection = {value = true}
 preferences.noteLengthDisplay = {value = 1}
 preferences.notePreview = {value = true}
+preferences.noNotePreviewDuringSongPlayback = {value = false}
 preferences.phraseNotePreview = {value = true}
 preferences.scaleHighlightingMethod, preferences.manualScale = {value = modules.music.scaleMethods.manual}, {value = 1}
 preferences.keyboardStyle = {value = 1}
@@ -589,10 +590,18 @@ function song:trigger_instrument_note_off(instrument, trackIndex, pitch)
 end
 views.playbutton.notifier()
 assert(previewOn == 1 and firstInstrument.phrase_program == 127 and firstInstrument.phrase_playback_mode == 3)
+assert(not modules.preview.canPreviewEditNotes(song) and not modules.preview.holdPianoKey(song, 48))
+assert(states.refreshControls)
+refreshNoteControls()
+assert(views.notepreview.color == modules.colors.colorDefault)
 modules.timeline.refreshPlaybackPosIndicator()
 assert(not views.sp.visible)
 anonymousControls["Stop playing"].notifier()
 assert(previewOff == 1)
+assert(modules.preview.canPreviewEditNotes(song))
+assert(states.refreshControls)
+refreshNoteControls()
+assert(views.notepreview.color == modules.colors.colorStepOn)
 
 phraseA.looping = true
 assert(keyHandler(nil, {name = "space", modifiers = "", state = "pressed"}) == nil)
@@ -614,7 +623,7 @@ song.transport.playing_observable:notify()
 assert(stoppedForPlayback == 1 and states.refreshControls)
 song.transport.playing = false
 song.transport.playing_observable:notify()
-assert(stoppedForPlayback == 1)
+assert(stoppedForPlayback == 2)
 modules.preview.stopPreviewNotes = stopPreviewNotes
 local songMeta = {__eq = function() error("Song does not support equality") end}
 setmetatable(song, songMeta)
@@ -829,18 +838,21 @@ song.transport.playing = true
 song.transport.playing_observable:notify()
 song.transport.playing_observable:notify()
 assert(table.concat(audio, " ") == "on off" and not views.canvas_selection.visible)
+startScrub()
 song.transport.playing = false
+song.transport.playing_observable:notify()
+assert(table.concat(audio, " ") == "on off on off" and not modules.mouse.songScrubActive())
 startScrub()
 song.selected_track_index = 2
 switchTrack(trackB)
-assert(table.concat(audio, " ") == "on off on off" and not views.canvas_selection.visible)
+assert(table.concat(audio, " ") == "on off on off on off" and not views.canvas_selection.visible)
 song.selected_track_index = 1
 switchTrack(trackA)
 startScrub()
 dialog.windowObj:close()
 tool.app_idle_observable:notify()
 tool.app_idle_observable:notify()
-assert(table.concat(audio, " ") == "on off on off on off")
+assert(table.concat(audio, " ") == "on off on off on off on off")
 assert(not views.canvas_selection.visible and not modules.mouse.songScrubActive())
 preferences.songSequenceView.value = false
 

@@ -1,7 +1,7 @@
 local modules = {host={isPhraseMode=function() return false end, canEditNotes=function(song) return song.selected_track_index == 2 end}, preview={}, settings={preferences={}}, grid={}, timeline={notesPlaying={},notesPlayingLine={}},
     selection={noteSelection={}}, controls={}, mouse={xypadpos={}}, session={refreshStates={}}}
 local prefs = modules.settings.preferences
-for key, value in pairs({notePreview=true,phraseNotePreview=true,previewPolyphony=2,
+for key, value in pairs({notePreview=true,phraseNotePreview=true,noNotePreviewDuringSongPlayback=false,previewPolyphony=2,
     limitPreviewBySelectionSize=false,triggerTime=250}) do
     prefs[key]={value=value}
 end
@@ -39,11 +39,25 @@ assert(events[10].note == 70)
 
 song.selected_track_index = 2
 song.transport.playing = true
-preview.triggerNoteOfCurrentInstrument(song, 72, true)
-preview.triggerNoteOfCurrentInstrument(song, 72, false)
+assert(preview.canPreviewEditNotes(song))
+local keyRelease = assert(preview.holdPianoKey(song, 72))
+local editRelease = assert(preview.holdVoice(preview.resolveVoice(song, 72), 64, true))
+assert(#events == 11 and events[11].type == "on")
+keyRelease()
+assert(#events == 11)
+editRelease()
+assert(#events == 12 and events[12].type == "off")
+
+prefs.noNotePreviewDuringSongPlayback.value = true
+assert(not preview.canPreviewEditNotes(song))
+assert(not preview.triggerNoteOfCurrentInstrument(song, 73, true, nil, true))
 preview.triggerNoteOfCurrentInstrument(song, 73, nil, nil, true)
-assert(#events == 10)
+assert(#events == 12)
+local manualRelease = assert(preview.holdPianoKey(song, 73))
+manualRelease()
+assert(#events == 14 and events[13].type == "on" and events[14].type == "off")
 song.transport.playing = false
+assert(preview.canPreviewEditNotes(song))
 
 local timer
 modules.host.tool = {
@@ -79,18 +93,19 @@ function song:trigger_sample_note_off(ins, sample, track, note)
     assert(ins == 1 and context.instrument.samples[sample] and track == 2)
     events[#events + 1] = {type = "sample_off", note = note, sample = sample}
 end
+local beforePhrase = #events
 preview.triggerNoteOfCurrentInstrument(song, 60, true, 90)
-assert(events[11].type == "on" and context.instrument.phrase_playback_mode == 1 and song.transport.edit_mode)
+assert(events[beforePhrase + 1].type == "on" and context.instrument.phrase_playback_mode == 1 and song.transport.edit_mode)
 preview.triggerNoteOfCurrentInstrument(song, 60, false)
-assert(events[12].type == "off" and context.instrument.phrase_program == 0)
+assert(events[beforePhrase + 2].type == "off" and context.instrument.phrase_program == 0)
 assert(timer)
 timer()
 assert(timer == nil and context.instrument.phrase_playback_mode == 3 and context.instrument.phrase_program == 127)
 context.phrase.instrument_column_visible = true
 preview.triggerNoteOfCurrentInstrument(song, 61, nil, 64, true, 0)
-assert(events[13].type == "sample_on" and events[13].velocity == 64/127)
+assert(events[beforePhrase + 3].type == "sample_on" and events[beforePhrase + 3].velocity == 64/127)
 preview.expirePreviewNotes(song, os.clock() + 1)
-assert(events[14].type == "sample_off" and timer == nil)
+assert(events[beforePhrase + 4].type == "sample_off" and timer == nil)
 
 context.phrase.instrument_column_visible = false
 preview.triggerNoteOfCurrentInstrument(song, 62, true)
@@ -111,11 +126,34 @@ preview.triggerNoteOfCurrentInstrument(song, 67, nil, 64, true, 0)
 assert(#events == eventCount and timer == nil)
 prefs.phraseNotePreview.value = true
 song.transport.playing = true
-preview.triggerNoteOfCurrentInstrument(song, 67, true, 64, false, 0)
+assert(not preview.canPreviewEditNotes(song))
+assert(not preview.triggerNoteOfCurrentInstrument(song, 67, true, 64, true, 0))
+preview.triggerNoteOfCurrentInstrument(song, 67, nil, 64, true, 0)
 assert(#events == eventCount and timer == nil)
+context.instrument.phrase_playback_mode = 3
+local manualSample = assert(preview.holdPianoKey(song, 67))
+manualSample()
+assert(#events == eventCount + 2 and events[#events].type == "sample_off")
+prefs.noNotePreviewDuringSongPlayback.value = false
+assert(preview.canPreviewEditNotes(song))
+preview.triggerNoteOfCurrentInstrument(song, 67, nil, 64, true, 0)
+preview.expirePreviewNotes(song, os.clock() + 1)
+assert(#events == eventCount + 4 and events[#events].type == "sample_off")
+
+context.phrase.instrument_column_visible = false
+assert(not preview.canPreviewEditNotes(song) and not preview.holdPianoKey(song, 67))
+assert(context.instrument.phrase_program == 2 and context.instrument.phrase_playback_mode == 3 and timer == nil)
+context.instrument.phrase_program, context.instrument.phrase_playback_mode = 0, 1
+assert(preview.canPreviewEditNotes(song))
+local safeInstrument = assert(preview.holdVoice(preview.resolveVoice(song, 67), 64, true))
+safeInstrument()
+assert(#events == eventCount + 6 and events[#events].type == "off")
+assert(context.instrument.phrase_program == 0 and context.instrument.phrase_playback_mode == 1 and timer == nil)
 
 song.transport.playing = false
-context.instrument.phrase_playback_mode = 3
+context.instrument.phrase_program, context.instrument.phrase_playback_mode = 127, 3
+context.phrase.instrument_column_visible = true
+eventCount = #events
 local releaseSample = preview.triggerNoteOfCurrentInstrument(song, 68, true, 64, false, 0)
 context.phrase.instrument_column_visible = false
 song.selected_track_index = 3
@@ -211,8 +249,12 @@ do
     assert(#events == before + 2)
     prefs.notePreview.value = true
     song.transport.playing = true
-    assert(not preview.holdVoice(explicit, 64, true) and not preview.holdVoice(explicit, 64))
-    assert(#events == before + 2)
+    local edit = assert(preview.holdVoice(explicit, 64, true))
+    local scrub = assert(preview.holdVoice(explicit, 64))
+    assert(#events == before + 3 and events[#events].type == "on")
+    edit()
+    scrub()
+    assert(#events == before + 4 and events[#events].type == "off")
     song.transport.playing = false
 end
 

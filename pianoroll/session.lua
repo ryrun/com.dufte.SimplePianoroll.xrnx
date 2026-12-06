@@ -455,13 +455,11 @@ return function(modules)
         --transport observable
         local song = host.song
         song.transport.playing_observable:add_notifier(function()
-            if song.transport.playing then
-                mouse.cancelPianoKeys()
-                mouse.cancelSongScrub()
-                mouse.cancelGridPreview()
-                input.clearHeldNotes()
-                preview.stopPreviewNotes(song)
-            end
+            mouse.cancelPianoKeys()
+            mouse.cancelSongScrub()
+            mouse.cancelGridPreview()
+            input.clearHeldNotes()
+            preview.stopPreviewNotes(song)
             obsColumnRefresh()
         end)
         --clear selection and refresh piano roll

@@ -821,6 +821,14 @@ return function(modules)
                             },
                             auxiliaryUi.vbp:row {
                                 auxiliaryUi.vbp:checkbox {
+                                    bind = preferences.noNotePreviewDuringSongPlayback,
+                                },
+                                auxiliaryUi.vbp:text {
+                                    text = "Mute edit previews during song playback",
+                                },
+                            },
+                            auxiliaryUi.vbp:row {
+                                auxiliaryUi.vbp:checkbox {
                                     bind = preferences.restrictNotesToScale
                                 },
                                 auxiliaryUi.vbp:text {

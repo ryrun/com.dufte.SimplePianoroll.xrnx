@@ -404,6 +404,7 @@ require("pianoroll.pattern")(modules)
 require("pianoroll.selection")(modules)
 require("pianoroll.preview")(modules)
 modules.settings.preferences.notePreview = {value = true}
+modules.settings.preferences.noNotePreviewDuringSongPlayback = {value = false}
 modules.settings.preferences.phraseNotePreview = {value = true}
 local notesByTrack = {
     [second:track(1)] = {
@@ -499,18 +500,34 @@ assert(audio[#audio] == "-2:60" and not scrubCursor.visible)
 click("drag", 21)
 mouse.cancelSongScrub()
 assert(audio[#audio] == "-2:60" and not mouse.songScrubActive() and not scrubCursor.visible)
-song.transport.playing = true
-click("down", 1)
-assert(song.selected_sequence_index == 2 and not mouse.songScrubActive())
-
-previewMode, penMode = false, true
-song.transport.playing = false
 modules.settings.preferences.gridXZoom.value = 1
 view.setStart(0)
+song.transport.playing = true
+local playbackPosBeforeScrub, editLineBeforeScrub = song.transport.playback_pos, editLine
+click("down", 81)
+assert(audio[#audio] == "+2:60" and mouse.songScrubActive())
+click("drag", 72)
+assert(audio[#audio] == "-2:60" and mouse.songScrubActive() and not scrubCursor.visible)
+click("drag", 81)
+assert(audio[#audio] == "+2:60")
+click("up", 81)
+assert(audio[#audio] == "-2:60" and not mouse.songScrubActive())
+assert(song.selected_sequence_index == 2 and editLine == editLineBeforeScrub)
+assert(song.transport.playing and song.transport.playback_pos == playbackPosBeforeScrub)
+
+previewMode, penMode = false, true
 local function middleClick(kind, x)
     mouse.handleMouse({type = kind, position = {x = x, y = 5},
         button = kind == "up" and "middle" or nil, button_flags = {middle = kind ~= "up"}})
 end
+middleClick("down", 81)
+assert(audio[#audio] == "+2:60" and mouse.songScrubActive())
+middleClick("drag", 72)
+assert(audio[#audio] == "-2:60" and song.selected_sequence_index == 2)
+middleClick("up", 72)
+assert(not mouse.songScrubActive() and song.transport.playback_pos == playbackPosBeforeScrub)
+
+song.transport.playing = false
 middleClick("down", 72)
 assert(song.selected_sequence_index == 1 and audio[#audio] == "+2:60")
 assert(mouse.songScrubActive() and modules.dialog.vbw.pianorollColumns.cursor == "play")

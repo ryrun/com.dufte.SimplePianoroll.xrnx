@@ -1327,6 +1327,7 @@ return function(modules)
 
         if slot.index ~= host.song.selected_sequence_index then
             silenceScrub(songScrub.voices)
+            if host.song.transport.playing then return end
             -- Pattern selection synchronously cancels ordinary editing gestures.
             songScrub.switchingPattern = true
             local ok, err = pcall(songView.activateAt, math.floor(songPosition))
@@ -1354,7 +1355,7 @@ return function(modules)
 
     local function handleSongScrub(event, songView, button)
         local flags = event.button_flags
-        if event.type == "down" and not songScrub and not host.song.transport.playing
+        if event.type == "down" and not songScrub
             and (button == "left" or button == "middle" or button == "right") then
             songScrub = {button = button, voices = {}}
         end
