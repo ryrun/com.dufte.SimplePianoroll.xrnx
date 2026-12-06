@@ -116,6 +116,31 @@ voltageSettings.octaveRange = 2
 notes = assert(sequencer.buildNotes(voltageSettings, 10))
 assert(notes[1].note == 48 and notes[2].note == 60 and notes[3].note == 72)
 
+do
+    local transposed = {steps = {0, 0.25, 1}, stepLength = 1, rootOctave = 4,
+        octaveRange = 1, scaleIndex = 2, key = 1, transpose = 0}
+    for _, offset in ipairs({0, -12, 12}) do
+        transposed.transpose = offset
+        local pitches = assert(sequencer.buildNotes(transposed, 10))
+        assert(pitches[1].note == 48 + offset and pitches[2].note == 50 + offset and pitches[3].note == 60 + offset)
+    end
+    transposed.transpose = 1
+    -- D# moves to E before the scale is applied. Quantizing D# first would choose D.
+    assert(sequencer.buildNotes(transposed, 10)[2].note == 52)
+    transposed.transpose = 2
+    assert(sequencer.buildNotes(transposed, 10)[1].note == 50)
+    transposed.scaleIndex = 1
+    assert(sequencer.buildNotes(transposed, 10)[2].note == 53)
+
+    transposed.rootOctave, transposed.transpose = 0, -5
+    local pitches = assert(sequencer.buildNotes(transposed, 10))
+    assert(pitches[1].note == 0 and pitches[3].note == 7)
+    transposed.rootOctave, transposed.transpose = 9, 5
+    transposed.scaleIndex = modules.music.instrumentScales["Pentatonic Major"]
+    pitches = assert(sequencer.buildNotes(transposed, 10))
+    assert(pitches[1].note == 115 and pitches[3].note == 117)
+end
+
 settings.steps, settings.octaveRange, settings.rootOctave, settings.loop = {0, 1}, 8, 4, true
 notes = assert(sequencer.buildNotes(settings, 10))
 assert(#notes == 4 and notes[1].note == 48 and notes[2].note == 119)
@@ -166,6 +191,11 @@ local function snapshot()
     return table.concat(values, ",")
 end
 local previous = snapshot()
+settings.rootOctave, settings.transpose = 9, 12
+local didGenerate, message = sequencer.generate(settings)
+assert(not didGenerate and message == "No notes in the resulting pitch range and scale.")
+assert(snapshot() == previous and undoCount == 2)
+settings.rootOctave, settings.transpose = 4, 0
 settings.stepLength = 6
 assert(not sequencer.generate(settings) and snapshot() == previous and undoCount == 2)
 settings.stepLength = 3
@@ -277,9 +307,10 @@ require("pianoroll.ui.sequencer_dialog")(modules)
 modules.controls.currentNoteLength = 3
 modules.sequencerDialog.show()
 local options, group, scope, buttons = unpack(window.view.children)
-local steps, range, octave, length, scale, key = unpack(options.children)
+local steps, range, octave, transpose, length, scale, key = unpack(options.children)
 local rows = group.children[1].children
 local stepField, rangeField, lengthField = steps.children[2], range.children[2], length.children[2]
+local transposeField = transpose.children[2]
 local scaleButton, keyField = scale.children[2], key.children[2]
 local randomize, shiftLeft, shiftRight, loop, _, generate, live, liveLabel = unpack(buttons.children)
 assert(stepField.value == 8 and #rows == 1 and #rows[1].children == 8)
@@ -287,6 +318,10 @@ assert(options.mode == "center" and buttons.mode == "center" and scope.align == 
 assert(rangeField.value == 3 and generate.active and not live.value and liveLabel.text == "Live Generate")
 assert(stepField.tonumber("17") == 17 and stepField.tonumber("17.5") == nil)
 assert(stepField.tonumber("0") == nil and stepField.tonumber("65") == nil)
+assert(transposeField.value == 0 and transposeField.tostring(0) == "0")
+assert(transposeField.tonumber("-12") == -12 and transposeField.tonumber("+12") == 12)
+assert(transposeField.tonumber("-13") == nil and transposeField.tonumber("+13") == nil)
+assert(transposeField.tonumber("2.5") == nil and transposeField.tostring(2) == "+2")
 assert(lengthField.value == 3 and lengthField.tonumber("1/16") == 2 and lengthField.tostring(2) == "1/16")
 assert(scaleButton.text == modules.music.manualScaleNames[2] .. " ▾" and keyField.value == 2)
 assert(scope.text:find("current phrase", 1, true))
@@ -323,10 +358,13 @@ assert(menu[2].selected and menu[4].name:find("5-tone Scales", 1, true))
 menu[1].invoke()
 assert(not keyField.active and modules.settings.preferences.manualScale.value == 2)
 stepField.value, loop.value = 1, true
+transposeField.value = -2
+assert(firstKnob.children[3].text == "0.2500 V")
 local generateNotes = sequencer.generate
 sequencer.generate = function(values)
     assert(#values.steps == 1 and values.steps[1] == 0.03125)
     assert(values.rootOctave == octave.children[2].value and values.octaveRange == 8)
+    assert(values.transpose == -2)
     assert(values.loop and values.scaleIndex == 1 and values.stepLength == 3)
     return true, 4
 end
@@ -389,6 +427,8 @@ stepField.value = 1
 shiftLeft.notifier()
 shiftRight.notifier()
 assert(generationCount == 11 and firstRotary.value == 0.75)
+transposeField.value = 12
+assert(generationCount == 12 and generated.transpose == 12 and firstKnob.children[3].text == "6.0000 V")
 
 window.handler(window, {name = "esc"})
 assert(not window.visible)
@@ -396,7 +436,7 @@ modules.host.phraseContext = nil
 modules.sequencerDialog.show()
 assert(scope.text:find("selected track in the current pattern", 1, true))
 assert(scaleButton.text == modules.music.manualScaleNames[2] .. " ▾" and keyField.active)
-assert(not live.value and generate.active and generationCount == 11)
+assert(not live.value and generate.active and generationCount == 12)
 sequencer.generate = generateNotes
 
 renoise = savedRenoise

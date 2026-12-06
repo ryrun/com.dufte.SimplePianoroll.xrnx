@@ -15,16 +15,16 @@ return function(modules)
             return nil, "The sequence must fit once in the current pattern or phrase."
         end
 
-        local basePitch = settings.rootOctave * 12
+        local basePitch = settings.rootOctave * 12 + (settings.transpose or 0)
         local rangeInSemitones = settings.octaveRange * 12
         local topPitch = math.min(119, basePitch + rangeInSemitones)
         local allowed = {}
-        for pitch = basePitch, topPitch do
+        for pitch = math.max(0, basePitch), topPitch do
             if scale.noteInScale(pitch, settings.scaleIndex, settings.key) then
                 allowed[#allowed + 1] = pitch
             end
         end
-        if #allowed == 0 then return nil, "No notes in the selected voltage range and scale." end
+        if #allowed == 0 then return nil, "No notes in the resulting pitch range and scale." end
 
         local pitches = {}
         for i, position in ipairs(settings.steps) do

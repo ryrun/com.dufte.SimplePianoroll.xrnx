@@ -8,7 +8,7 @@ return function(modules)
 
     local stepsPerRow, maxSteps = 8, 64
     local maxVoltage = 8
-    local settings = {steps = {}, octaveRange = 3, rootOctave = 4, loop = false}
+    local settings = {steps = {}, octaveRange = 3, rootOctave = 4, transpose = 0, loop = false}
     local content, stepRows, scope, scaleButton, keySelector, liveToggle
     local rows, knobs = {}, {}
     local stepCount = 0
@@ -113,7 +113,7 @@ return function(modules)
     local function integerBox(properties)
         local min, max = properties.min, properties.max
         properties.steps = {1, 4}
-        properties.tostring = tostring
+        properties.tostring = properties.tostring or tostring
         properties.tonumber = function(text)
             local value = tonumber(text)
             if value and value >= min and value <= max and value % 1 == 0 then return value end
@@ -152,7 +152,7 @@ return function(modules)
             notifier = function(value) generateButton.active = not value end,
         }
         return vb:column {
-            width = 640,
+            width = 704,
             margin = 8,
             spacing = 8,
             vb:horizontal_aligner {
@@ -171,6 +171,17 @@ return function(modules)
                     min = 0, max = 9, value = settings.rootOctave, width = 75,
                     notifier = function(value)
                         settings.rootOctave = value
+                        generateIfLive()
+                    end,
+                }),
+                labelled("Transpose", integerBox {
+                    min = -12, max = 12, value = settings.transpose, width = 68,
+                    tostring = function(value)
+                        if value > 0 then return "+" .. value end
+                        return tostring(value)
+                    end,
+                    notifier = function(value)
+                        settings.transpose = value
                         generateIfLive()
                     end,
                 }),
