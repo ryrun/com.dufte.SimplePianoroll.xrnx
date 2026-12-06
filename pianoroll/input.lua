@@ -258,6 +258,9 @@ return function(modules)
             module.modifier.keyRShift = false
             handled = true
         end
+        if key.name == "lshift" or key.name == "rshift" then
+            mouse.updateResizeShift(module.modifier.keyShift or module.modifier.keyRShift)
+        end
 
         --prepare midi in events
         if key.name == "midi in" then

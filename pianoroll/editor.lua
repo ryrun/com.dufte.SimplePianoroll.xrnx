@@ -856,6 +856,215 @@ return function(modules)
         return editNotesWithRollback(resizeSelectedNoteStarts, microsteps)
     end
 
+    local function isFreeResizeCell(cell)
+        if cell.is_empty then return true end
+        -- Empty volume/pan and zero delay may also be written as explicit hex defaults.
+        return cell.note_value == 121 and cell.instrument_value == 255
+            and (cell.volume_string == ".." or cell.volume_string == "FF")
+            and (cell.panning_string == ".." or cell.panning_string == "FF")
+            and (cell.delay_string == ".." or cell.delay_string == "00")
+            and cell.effect_number_value == 0 and cell.effect_amount_value == 0
+    end
+
+    local function precedingNoteLine(lines, line, column)
+        for row = line - 1, 1, -1 do
+            local pitch = lines[row]:note_column(column).note_value
+            if pitch == 120 then return end
+            if pitch < 120 then return row end
+        end
+    end
+
+    local function findAdjacentResizeColumn(target, occupied, first, last)
+        local columns = target.columns
+        local maxColumns = preferences.addNoteColumnsIfNeeded.value and target.maxNoteColumns or columns.visible_note_columns
+        for column = 1, maxColumns do
+            if not occupied[column] and not columns:column_is_muted(column) then
+                local free = true
+                for row = first, last do
+                    if not isFreeResizeCell(target.sequence.lines[row]:note_column(column)) then
+                        free = false
+                        break
+                    end
+                end
+                if free and not precedingNoteLine(target.sequence.lines, first, column) then return column end
+            end
+        end
+    end
+
+    local function relocateAdjacentNoteEnd(remember, target, start)
+        local right = start.note
+        local last = right.line + right.len
+        local lines = target.sequence.lines
+        local from, to = right.column, start.column
+        for row = right.line + 1, last - 1 do
+            local source = lines[row]:note_column(from)
+            if not source.is_empty then
+                local destination = lines[row]:note_column(to)
+                remember(row, from, source)
+                remember(row, to, destination)
+                patternModule.writeNoteColumn(destination, patternModule.readNoteColumn(source))
+                source:clear()
+            end
+        end
+        if right.noteoff then
+            local source = lines[last]:note_column(from)
+            remember(last, from, source)
+            source.note_value, source.delay_string = 121, ".."
+        end
+        local off = lines[last]:note_column(to)
+        remember(last, to, off)
+        off.note_value, off.delay_string = 120, patternModule.toRenoiseHex(right.end_dly)
+    end
+
+    local function writeAdjacentBoundary(remember, target, ends, starts, boundary)
+        local line = math.floor(boundary / 256) + 1
+        local delay = boundary % 256
+        local lines, delayVisible = target.sequence.lines, target.columns.delay_column_visible
+        local endingInColumn, startingInColumn, occupied = {}, {}, {}
+        for _, note in ipairs(ends) do
+            local length = line - note.line
+            if length < 1 or (length == 1 and note.len > 1 and note.end_vel ~= 255) then return false end
+            endingInColumn[note.column] = note
+            occupied[note.column] = true
+        end
+        for _, note in ipairs(starts) do occupied[note.column] = true end
+
+        local movedStarts = {}
+        for i, right in ipairs(starts) do
+            local last = right.line + right.len
+            local length = last - line
+            if length < 1 or (length == 1 and right.len > 1 and right.end_vel ~= 255) then return false end
+            local start = {note = right, length = length, column = right.column}
+            movedStarts[i] = start
+            local ending = endingInColumn[right.column]
+            local priorLine = precedingNoteLine(lines, right.line, right.column)
+            local keepOff = priorLine and (not ending or priorLine ~= ending.line)
+            start.keepOff = keepOff
+            -- A delayed Note-Off and Note-On on the same line need separate columns.
+            -- An earlier start also needs its own column if the old start stopped another note.
+            if (ending and delay ~= 0) or (keepOff and line <= right.line) then
+                if (not target.isPhrase or target.columns.instrument_column_visible)
+                    and (right.ins == 255 or not priorLine
+                        or lines[priorLine]:note_column(right.column).instrument_value ~= right.ins) then return false end
+                if last > target.numberOfLines then return false end
+                for row = right.line + 1, line do
+                    if not isFreeResizeCell(lines[row]:note_column(right.column)) then return false end
+                end
+                local first = math.min(line, right.line + 1)
+                local free = findAdjacentResizeColumn(target, occupied, first, last)
+                if not free then return false end
+                start.column, occupied[free] = free, true
+            end
+            startingInColumn[start.column] = true
+        end
+
+        prepareNoteEdit()
+        module.setUndoDescription("Resize adjacent notes ...")
+        for _, start in ipairs(movedStarts) do
+            local right = start.note
+            local head = lines[right.line]:note_column(right.column)
+            start.head = patternModule.readNoteColumn(head)
+            local oldDelay = head.delay_string
+            remember(right.line, right.column, head)
+            head:clear()
+            if start.keepOff then head.note_value, head.delay_string = 120, oldDelay end
+        end
+        for _, left in ipairs(ends) do
+            if left.noteoff then
+                local oldEnd = left.line + left.len
+                local off = lines[oldEnd]:note_column(left.column)
+                if off.note_value ~= 120 then return false end
+                remember(oldEnd, left.column, off)
+                off.note_value, off.delay_string = 121, ".."
+            end
+            if left.len > 1 and left.end_vel ~= 255 then
+                local last = left.line + left.len - 1
+                local tail = lines[last]:note_column(left.column)
+                if tail.volume_string ~= ".." and patternModule.fromRenoiseHex(tail.volume_string) == left.end_vel then
+                    remember(last, left.column, tail)
+                    tail.volume_string = ".."
+                end
+            end
+        end
+
+        for _, start in ipairs(movedStarts) do
+            local right = start.note
+            local destination = lines[line]:note_column(start.column)
+            -- A Note-On can replace a Note-Off at the same time and still end the previous note.
+            local replaceOff = destination.note_value == 120 and not endingInColumn[start.column]
+                and (not delayVisible or (patternModule.fromRenoiseHex(destination.delay_string) or 0) == delay)
+            if replaceOff then
+                remember(line, start.column, destination)
+                destination.note_value, destination.delay_string = 121, ".."
+            end
+            if not isFreeResizeCell(destination) then return false end
+            if start.column == right.column then
+                for row = line + 1, right.line - 1 do
+                    if lines[row]:note_column(right.column).note_value ~= 121 then return false end
+                end
+            end
+        end
+        for _, left in ipairs(ends) do
+            for row = left.line + left.len, line - 1 do
+                if lines[row]:note_column(left.column).note_value ~= 121 then return false end
+            end
+            if not startingInColumn[left.column] and not isFreeResizeCell(lines[line]:note_column(left.column)) then
+                return false
+            end
+            if line - left.line > 1 and left.end_vel ~= 255
+                and (patternModule.fromRenoiseHex(lines[line - 1]:note_column(left.column).volume_string) or 255) ~= 255 then
+                return false
+            end
+        end
+
+        for _, start in ipairs(movedStarts) do
+            local right = start.note
+            if start.column ~= right.column then relocateAdjacentNoteEnd(remember, target, start) end
+            local head = lines[line]:note_column(start.column)
+            remember(line, start.column, head)
+            patternModule.writeNoteColumn(head, start.head)
+            if delayVisible then head.delay_string = patternModule.toRenoiseHex(delay) end
+            if start.column > target.columns.visible_note_columns then
+                target.columns.visible_note_columns = start.column
+            end
+        end
+        for _, left in ipairs(ends) do
+            if not startingInColumn[left.column] then
+                local off = lines[line]:note_column(left.column)
+                remember(line, left.column, off)
+                off.note_value = 120
+                off.delay_string = patternModule.toRenoiseHex(delayVisible and delay or left.end_dly)
+            end
+            if line - left.line > 1 and left.end_vel ~= 255 then
+                local tail = lines[line - 1]:note_column(left.column)
+                remember(line - 1, left.column, tail)
+                tail.volume_string = patternModule.toRenoiseHex(left.end_vel)
+            end
+        end
+        for _, left in ipairs(ends) do
+            left.len, left.noteoff = line - left.line, not startingInColumn[left.column]
+            if delayVisible then left.end_dly = delay end
+        end
+        for _, start in ipairs(movedStarts) do
+            local right = start.note
+            if start.column ~= right.column then right.column, right.noteoff = start.column, true end
+            right.line, right.step = line, line - geometry.stepOffset
+            right.len = start.length
+            if delayVisible then right.dly = delay end
+        end
+        return true
+    end
+
+    function module.resizeAdjacentNotes(ends, starts, boundary)
+        local target = host.noteTarget()
+        local remember, rollback = patternModule.journalNoteWrites(host.song)
+        local ok, result = pcall(writeAdjacentBoundary, remember, target, ends, starts, boundary)
+        if ok and result then return true end
+        rollback()
+        if not ok then error(result, 0) end
+        return false
+    end
+
     function module.changeSizeSelectedNotesByMicroSteps(microsteps)
         local column
         local state = true

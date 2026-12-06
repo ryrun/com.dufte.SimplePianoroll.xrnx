@@ -1011,3 +1011,63 @@ modules.selection.selectRectangle(1, -3, 10, 0, true)
 assert(modules.selection.noteSelection[1] == note)
 modules.selection.selectRectangle(1, -3, 10, 0, false)
 assert(#modules.selection.noteSelection == 0)
+
+-- A linked resize in Song Sequence view uses pattern-local time and projects the guide through the viewport phase.
+do
+    geometry.setFoldPitches(nil)
+    geometry.noteOffset = 60
+    geometry.continuousHorizontalZoom = true
+    modules.host.phraseContext = nil
+    modules.host.isPhraseMode = function() return false end
+    modules.host.noteTarget = function()
+        return {numberOfLines = first.number_of_lines, tpl = 12, lpb = 4, columns = song.selected_track}
+    end
+    modules.settings.preferences.songSequenceView.value = true
+    modules.settings.preferences.clickAreaSizeForScalingPx = {value = 3}
+    modules.settings.preferences.resizeNotesFromLeftEdge = {value = false}
+    song.sequencer.pattern_sequence = {1, 2}
+    song.selected_sequence_index = 1
+    song.sequencer.pattern_sequence_observable:notify()
+    view.sync()
+    view.setStart(1.25)
+    assert(geometry.stepOffset == 1 and geometry.horizontalPhase == 0.25)
+    -- Both notes are one coarse division long and their seam sits off the coarse grid.
+    geometry.computeAlignedGridSkipX = function() return 4 end
+    mouse.cancelNoteInteraction()
+    previewMode, penMode = false, false
+    local left = {line = 2, step = 2 - geometry.stepOffset, len = 4, column = 1, note = 60,
+        ins = 0, vel = 64, end_vel = 255, pan = 255, dly = 0, end_dly = 0, idx = "linked"}
+    local right = {line = 6, step = 6 - geometry.stepOffset, len = 4, column = 1, note = 55,
+        ins = 0, vel = 64, end_vel = 255, pan = 255, dly = 0, end_dly = 0}
+    modules.grid.noteData = {linked = left, right = right}
+    modules.grid.findNoteByButtonId = function(id) return modules.grid.noteData[id] end
+    modules.grid.noteRowForIndex = function(pitch) return geometry.noteValue2GridRowOffset(pitch, true) end
+    modules.grid.findNoteAt = function(step) return step == left.step and left or right end
+    modules.grid.startDragMeasurement = function() end
+    modules.selection.noteSelection = {left, right}
+    modules.selection.updateNoteSelection = function() end
+    modules.preview.triggerNoteOfCurrentInstrument = function() end
+    modules.session.editDraggedNotes = function(edit, ...) return edit(...) end
+    modules.editor.resizeAdjacentNotes = function(ends, starts, boundary)
+        assert(#ends == 1 and ends[1] == left and #starts == 1 and starts[1] == right)
+        assert(boundary == 6 * 256)
+        left.len = 5
+        right.line, right.step, right.len = 7, 7 - geometry.stepOffset, 3
+        return true
+    end
+    local w = geometry.pixelsPerLine(views.pianorollColumns.width)
+    local edge = geometry.lineToX(right.step - 1, w)
+    views.linked = {origin = {x = edge - 4 * w}, width = 4 * w}
+    local function dragEvent(kind, x, shift)
+        mouse.handleMouse({type = kind, position = {x = x, y = 115}, button = "left",
+            button_flags = {left = kind ~= "up"}, modifier_flags = {shift = shift}, hover_views = {{id = "linked"}}})
+    end
+    local redrawn = false
+    modules.grid.redrawNotes = function(notes) redrawn = #notes == 2 end
+    dragEvent("down", edge - 1, false)
+    dragEvent("drag", edge + w - 1, true)
+    assert(redrawn and scrubCursor.visible and math.abs(scrubCursor.origin.x - (edge + w)) < 1e-8)
+    assert(song.selected_sequence_index == 1 and #modules.selection.noteSelection == 2)
+    dragEvent("up", edge + w - 1, true)
+    assert(not mouse.xypadpos.adjacentResize and not scrubCursor.visible)
+end

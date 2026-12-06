@@ -70,6 +70,25 @@ return function(modules)
     local scrollDraggedNotes
     local noteDragScrollInterval = 50
 
+    local function showVerticalLine(x)
+        local canvas = dialog.vbw.canvas_selection
+        if not canvas.origin or canvas.origin.x ~= x or canvas.origin.y ~= 0 then
+            canvas.origin = {x = x, y = 0}
+            if profiler and profiler.active then profiler.count("canvas.move.selection") end
+        end
+        if not canvas.visible then
+            if profiler and profiler.active then profiler.count("canvas.update.selection") end
+            canvas:update()
+            canvas.visible = true
+        end
+    end
+
+    local function hideAdjacentResize()
+        if not module.xypadpos.adjacentResize then return end
+        module.xypadpos.adjacentResize = nil
+        dialog.vbw.canvas_selection.visible = false
+    end
+
     function module.cancelNoteDragScroll()
         if not noteDragScroll then return end
         noteDragScroll = nil
@@ -138,6 +157,7 @@ return function(modules)
         module.cancelPianoKeys()
         module.cancelTimelineDrag()
         module.cancelSongScrub()
+        hideAdjacentResize()
         module.xypadpos = newMouseState()
         stepPreview = false
     end
@@ -203,18 +223,20 @@ return function(modules)
         if right and x >= button.origin.x + button.width - zone then return "right" end
     end
 
+    local function snapResizeDelay(position)
+        local delay = position % 256
+        local snap = math.floor(256 / 100 * preferences.snapToGridSize.value)
+        if delay > 256 - snap then return position + 256 - delay end
+        if delay < snap then return position - delay end
+        return position
+    end
+
     local function resizeFromLeft(drag, pointerLine, minGridStep)
         local movement = math.floor((pointerLine - drag.pointerLine) * 0x100 + 0.5)
         local start = drag.start + movement
         if movement ~= 0 then
             if input.modifier.keyAlt and host.noteTarget().columns.delay_column_visible then
-                local delay = start % 0x100
-                local snap = math.floor(0x100 / 100 * preferences.snapToGridSize.value)
-                if delay > 0x100 - snap then
-                    start = start + 0x100 - delay
-                elseif delay < snap then
-                    start = start - delay
-                end
+                start = snapResizeDelay(start)
             else
                 if drag.length % minGridStep ~= 0 then minGridStep = 1 end
                 local step = minGridStep * 0x100
@@ -227,6 +249,143 @@ return function(modules)
             return true
         end
         return false
+    end
+
+    local function boundaryOf(note, edge, delayVisible)
+        if edge == "left" then return (note.line - 1) * 256 + (delayVisible and note.dly or 0) end
+        return (note.line - 1 + note.len) * 256 + (delayVisible and note.end_dly or 0)
+    end
+
+    local function resizeTimingIsEditable(note, target)
+        local function cut(value) return value >= 192 and value <= 207 end
+        local _, tickDelay = geometry.noteStartDelay(note.vel, note.pan, note.dly, target)
+        return not tickDelay
+            and not (target.columns.volume_column_visible and (cut(note.vel) or cut(note.end_vel)))
+            and not (target.columns.panning_column_visible and cut(note.pan))
+    end
+
+    local function beginAdjacentResize(anchor, boundary, pointerLine, target)
+        local ends, starts, notes = {}, {}, {}
+        local delayVisible = target.columns.delay_column_visible
+        local anchorMatched, lower, upper = false, 0, target.numberOfLines * 256
+        for _, note in ipairs(selection.noteSelection) do
+            local ending = boundaryOf(note, "right", delayVisible) == boundary
+            local starting = boundaryOf(note, "left", delayVisible) == boundary
+            if (ending or starting) and resizeTimingIsEditable(note, target) then
+                if ending then
+                    ends[#ends + 1] = note
+                    lower = math.max(lower, note.line * 256)
+                else
+                    starts[#starts + 1] = note
+                    upper = math.min(upper, (note.line + note.len - 1) * 256 - 1)
+                end
+                notes[#notes + 1] = note
+                anchorMatched = anchorMatched or note == anchor
+            end
+        end
+        if not anchorMatched or #ends == 0 or #starts == 0 then return end
+        return {
+            ends = ends, starts = starts, notes = notes, lower = lower, upper = upper, delayVisible = delayVisible,
+            boundary = boundary, startBoundary = boundary, pointerLine = pointerLine,
+        }
+    end
+
+    local function currentGridNote(note)
+        return grid.findNoteAt(note.line - geometry.stepOffset, grid.noteRowForIndex(note.note), note.column)
+    end
+
+    local function moveAdjacentBoundary(drag, pointerLine, minGridStep)
+        local desired = drag.startBoundary + math.floor((pointerLine - drag.pointerLine) * 256 + 0.5)
+        if desired == drag.boundary then return end
+        if input.modifier.keyAlt and drag.delayVisible then
+            desired = geometry.clamp(snapResizeDelay(desired), drag.lower, drag.upper)
+        else
+            for _, note in ipairs(drag.notes) do
+                if note.len % minGridStep ~= 0 then
+                    minGridStep = 1
+                    break
+                end
+            end
+            local quantum = minGridStep * 256
+            local origin = geometry.snapDown(drag.startBoundary, 256)
+            local lower = math.ceil((drag.lower - origin) / quantum) * quantum + origin
+            local upper = geometry.snapDown(drag.upper - origin, quantum) + origin
+            if minGridStep > 1 and lower >= upper then
+                quantum = 256
+                lower = math.ceil(drag.lower / quantum) * quantum
+                upper = geometry.snapDown(drag.upper, quantum)
+            end
+            if lower > upper then return end
+            desired = geometry.clamp(
+                geometry.snapDown(desired - origin + quantum / 2, quantum) + origin, lower, upper)
+        end
+        if desired == drag.boundary or desired == drag.rejectedBoundary then return end
+        local notes = {}
+        for _, edges in ipairs({drag.ends, drag.starts}) do
+            for i, note in ipairs(edges) do
+                local current = currentGridNote(note)
+                if not current then return end
+                edges[i] = current
+                notes[#notes + 1] = current
+            end
+        end
+        if not session.editDraggedNotes(editor.resizeAdjacentNotes, drag.ends, drag.starts, desired) then
+            drag.rejectedBoundary = desired
+            return
+        end
+        drag.boundary, drag.rejectedBoundary, drag.notes = desired, nil, notes
+        return notes
+    end
+
+    local function updateAdjacentResize(state, shift, val_x, minGridStep)
+        local pointerLine = val_x + geometry.stepOffset
+        local lastPointer = state.edgePointer
+        state.edgePointer = pointerLine
+        local anchor = selection.noteSelection[state.selection_key]
+        if not anchor then return end
+        local target = host.noteTarget()
+        local boundary = boundaryOf(anchor, state.edgeResize, target.columns.delay_column_visible)
+        if shift then
+            if not state.adjacentResize and state.adjacentBoundaryChecked ~= boundary then
+                state.adjacentResize = beginAdjacentResize(anchor, boundary, lastPointer, target)
+                state.adjacentBoundaryChecked = boundary
+            end
+            if state.adjacentResize then
+                state.duplicate, state.distanceblock = false, false
+                state.scaling, state.mouseCursor = true, "resize_horizontal"
+                return true, moveAdjacentBoundary(state.adjacentResize, pointerLine, minGridStep)
+            end
+        else
+            state.adjacentBoundaryChecked = nil
+            if state.adjacentResize then
+                hideAdjacentResize()
+                if state.leftResize then
+                    state.leftResize = {pointerLine = lastPointer, start = boundary, length = anchor.len, applied = 0}
+                else
+                    state.nx = anchor.step
+                    state.rightResizeOffset = boundary / 256 - lastPointer + 1
+                end
+            end
+        end
+    end
+
+    local function refreshAdjacentResizeLine()
+        local drag = module.xypadpos.adjacentResize
+        if not drag then return end
+        local width = dialog.vbw.pianorollColumns.width
+        local x = geometry.lineToX(drag.boundary / 256 - geometry.stepOffset, geometry.pixelsPerLine(width))
+        if x >= 0 and x <= width then
+            showVerticalLine(x)
+        else
+            dialog.vbw.canvas_selection.visible = false
+        end
+    end
+
+    function module.updateResizeShift(shift)
+        local state = module.xypadpos
+        if not (state.gestureActive and state.scalemode and state.edgeResize) then return end
+        updateAdjacentResize(state, shift, state.edgePointer - geometry.stepOffset, geometry.computeAlignedGridSkipX())
+        refreshAdjacentResizeLine()
     end
 
     --will be called, when a note was clicked
@@ -971,7 +1130,7 @@ return function(modules)
         return quickRefresh, forceFullRefresh
     end
 
-    local function redrawDraggedNotes(quickRefresh, forceFullRefresh)
+    local function redrawDraggedNotes(quickRefresh, forceFullRefresh, resizedNeighbors)
         if quickRefresh and #selection.noteSelection > 0 then grid.startDragMeasurement() end
         local state = module.xypadpos
         if forceFullRefresh then
@@ -981,7 +1140,7 @@ return function(modules)
             if dragNote then state.idx = dragNote.idx end
         elseif quickRefresh then
             local dragNote = grid.noteData[state.idx]
-            grid.redrawNotes(selection.noteSelection)
+            grid.redrawNotes(resizedNeighbors or selection.noteSelection)
             if dragNote then state.idx = dragNote.idx end
         end
     end
@@ -1171,16 +1330,7 @@ return function(modules)
                 refreshPianoKeyColor(note.note)
             end
         end
-        local canvas = dialog.vbw.canvas_selection
-        if not canvas.origin or canvas.origin.x ~= position.x or canvas.origin.y ~= 0 then
-            canvas.origin = {x = position.x, y = 0}
-            if profiler and profiler.active then profiler.count("canvas.move.selection") end
-        end
-        if not canvas.visible then
-            if profiler and profiler.active then profiler.count("canvas.update.selection") end
-            canvas:update()
-            canvas.visible = true
-        end
+        showVerticalLine(position.x)
     end
 
     local function scrubEventButton(event)
@@ -1231,6 +1381,7 @@ return function(modules)
             end
         end
         if not host.canEditNotes() then
+            hideAdjacentResize()
             module.cancelNoteDragScroll()
             module.cancelSongScrub()
             return event
@@ -1318,20 +1469,31 @@ return function(modules)
             return event
         end
         if event.type == "down" then
+            hideAdjacentResize()
             module.xypadpos.gestureActive = true
             module.xypadpos.duplicateFailed = false
             module.xypadpos.leftResize = nil
+            module.xypadpos.edgeResize = nil
+            module.xypadpos.rightResizeOffset = nil
+            module.xypadpos.adjacentBoundaryChecked = nil
         elseif event.type == "drag" and module.xypadpos.duplicateFailed then
             return
         elseif event.type == "up" or (module.noteGestureActive() and (event.type == "enter" or event.type == "move")
             and event.button_flags and not (event.button_flags.left or event.button_flags.right or event.button_flags.middle)) then
+            if event.type ~= "up" and state.adjacentResize then
+                state.dragging, state.scalemode = false, false
+                grid.finishDragMeasurement()
+                session.finishNoteDrag()
+            end
             module.xypadpos.gestureActive = false
             module.xypadpos.leftResize = nil
+            module.xypadpos.edgeResize = nil
+            hideAdjacentResize()
             grid.finishFoldGesture()
         end
         if event.type == "wheel" and (phraseMode or inactiveRow) then return module.handleScrollWheel(event) end
         local pianorollColumns = dialog.vbw["pianorollColumns"]
-        local x, y, clickedNote, hitGrid, forceScaling, val_x, val_y, quickRefresh, forceFullRefresh
+        local x, y, clickedNote, hitGrid, forceScaling, val_x, val_y, quickRefresh, forceFullRefresh, resizedNeighbors
         local gridWidthScaled = geometry.horizontalColumns()
         local visibleLineEnd = geometry.horizontalSpan() + geometry.horizontalPhase
         local pixelsPerLine = geometry.pixelsPerLine(pianorollColumns.width)
@@ -1537,18 +1699,7 @@ return function(modules)
                             colors.setKeyboardKeyColor(row, true, false)
                         end
                     end
-                    --draw cursor
-                    if not dialog.vbw["canvas_selection"].visible then
-                        if profiler and profiler.active then profiler.count("canvas.update.selection") end
-                        dialog.vbw["canvas_selection"]:update()
-                        dialog.vbw["canvas_selection"].visible = true
-                    end
-                    local selectionCanvas = dialog.vbw.canvas_selection
-                    if not selectionCanvas.origin or selectionCanvas.origin.x ~= event.position.x
-                        or selectionCanvas.origin.y ~= 0 then
-                        selectionCanvas.origin = {x = event.position.x, y = 0}
-                        if profiler and profiler.active then profiler.count("canvas.move.selection") end
-                    end
+                    showVerticalLine(event.position.x)
                     module.xypadpos.dragging = true
                     module.xypadpos.mouseCursor = "play"
                 elseif module.xypadpos.notemode then
@@ -1579,8 +1730,15 @@ return function(modules)
                     if val_x > max then
                         val_x = max
                     end
-                    --when scale mode is active, scale notes
-                    if module.xypadpos.leftResize then
+                    local linked
+                    if state.edgeResize and state.scalemode and (event.button == "left" or event.button_flags.left) then
+                        local shift = flags.shift
+                        if shift == nil then shift = input.modifier.keyShift or input.modifier.keyRShift end
+                        linked, resizedNeighbors = updateAdjacentResize(state, shift, val_x, minGridStep)
+                    end
+                    if linked then
+                        quickRefresh = resizedNeighbors ~= nil
+                    elseif module.xypadpos.leftResize then
                         module.xypadpos.mouseCursor = "resize_horizontal"
                         quickRefresh = resizeFromLeft(module.xypadpos.leftResize, val_x + geometry.stepOffset, minGridStep)
                     elseif module.xypadpos.scalemode then
@@ -1605,8 +1763,9 @@ return function(modules)
                                 note_data = selection.noteSelection[1]
                             end
                             if note_data then
+                                local resizeX = val_x + (state.rightResizeOffset or 0)
                                 if input.modifier.keyAlt and controls.isDelayColumnActive(host.song) then
-                                    v = math.floor((val_x - (module.xypadpos.nx + note_data.len + (note_data.end_dly / 0x100))) *
+                                    v = math.floor((resizeX - (module.xypadpos.nx + note_data.len + (note_data.end_dly / 0x100))) *
                                         0x100)
                                     --calculate snap
                                     local delay = (note_data.end_dly + v) % 0x100
@@ -1626,7 +1785,7 @@ return function(modules)
                                     if note_data.len % minGridStep ~= 0 then
                                         minGridStep = 1
                                     end
-                                    v = geometry.snapDown(math.floor((val_x - (module.xypadpos.nx + note_data.len)) * 0x100 - note_data
+                                    v = geometry.snapDown(math.floor((resizeX - (module.xypadpos.nx + note_data.len)) * 0x100 - note_data
                                         .end_dly) / 0x100 + (0.5 * minGridStep), minGridStep) * 0x100
                                     if note_data.len + math.floor((note_data.end_dly + v) / 0x100) < minGridStep then
                                         v = 0
@@ -1730,6 +1889,10 @@ return function(modules)
                     if clickedNote and event.type == "down" and event.button == "left" then
                         noteClick(clickedNote, false, forceScaling)
                         noteClick(clickedNote, true, forceScaling)
+                        if forceScaling then
+                            state.edgeResize = forceScaling
+                            state.edgePointer = val_x + geometry.stepOffset
+                        end
                         if forceScaling == "left" then
                             module.xypadpos.leftResize = {
                                 pointerLine = val_x + geometry.stepOffset,
@@ -1765,6 +1928,7 @@ return function(modules)
             end
         end
         module.updateCursor()
-        redrawDraggedNotes(quickRefresh, forceFullRefresh)
+        redrawDraggedNotes(quickRefresh, forceFullRefresh, resizedNeighbors)
+        refreshAdjacentResizeLine()
     end
 end

@@ -665,11 +665,10 @@ return function(modules)
                 render = profileRender("selection", function(context)
                     grid.recordCanvasRender("selection")
                     context.stroke_color = colors.colorStepOn
-                    local preview = mouse.xypadpos.previewmode or mouse.songScrubActive()
-                    context.line_width = preview and 4 or geometry.selectionOutlineWidth
+                    local verticalLine = mouse.xypadpos.previewmode or mouse.songScrubActive() or mouse.xypadpos.adjacentResize
+                    context.line_width = verticalLine and 4 or geometry.selectionOutlineWidth
                     context:begin_path()
-                    if preview then
-                        -- Draws a vertical line in preview mode
+                    if verticalLine then
                         context:move_to(0, 0)
                         context:line_to(0, context.size.height)
                     else

@@ -64,7 +64,7 @@ local modules = {
         setVelPanDlyLenFromLastNote = {value = false},
     }, defaultPreferences = {gridXZoomMin = 0.05, gridXZoomMax = 4}},
     session = {refreshStates = {}},
-    geometry = {gridWidth = 64, clamp = function(value, min, max) return math.max(min, math.min(max, value)) end},
+    geometry = {gridWidth = 64, stepOffset = 0, clamp = function(value, min, max) return math.max(min, math.min(max, value)) end},
 }
 require("pianoroll.pattern")(modules)
 require("pianoroll.music")(modules)
@@ -83,6 +83,83 @@ local function note(column, line, pitch, sample)
         vel = 64, end_vel = 255, pan = 32, dly = 16, end_dly = 32,
         sampleEffect = 9, sampleEffectAmount = 48,
     }
+end
+
+for _, phraseMode in ipairs({true, false}) do
+    local data = sequence(8)
+    data.visible_note_columns, data.max_note_columns, data.delay_column_visible = 2, 2, true
+    local getTarget, isPhraseMode = modules.host.noteTarget, modules.host.isPhraseMode
+    modules.host.noteTarget = function()
+        if phraseMode then return targets.forPhrase(song, instrument, data) end
+        return targets.forSong({selected_pattern = data, selected_pattern_track = data,
+            selected_track = data, transport = song.transport})
+    end
+    modules.host.isPhraseMode = function() return phraseMode end
+    local follow = song.transport.follow_player
+    song.transport.follow_player = false
+    local left, right = note(1, 2, 60, 0), note(2, 5, 60, 0)
+    left.len, left.dly, left.end_dly = 3, 0, 0
+    right.len, right.dly, right.end_dly = 3, 0, 0
+    left.noteoff = pattern.writeNote(song, left)
+    right.noteoff = pattern.writeNote(song, right)
+    assert(editor.resizeAdjacentNotes({left}, {right}, 4 * 256 + 96))
+    assert(left.len == 3 and left.end_dly == 96 and right.line == 5 and right.dly == 96)
+    assert(data:line(5):note_column(1).delay_string == "60")
+    assert(data:line(5):note_column(2).delay_string == "60")
+    local blocker = data:line(6):note_column(2)
+    blocker.effect_number_value, blocker.effect_amount_value = 9, 48
+    assert(not editor.resizeAdjacentNotes({left}, {right}, 5 * 256))
+    assert(data:line(5):note_column(1).note_value == 120 and data:line(5):note_column(2).note_value == 60)
+    assert(left.end_dly == 96 and right.line == 5 and right.dly == 96 and blocker.effect_amount_value == 48)
+    blocker:clear()
+    blocker.volume_string, blocker.panning_string, blocker.delay_string = "FF", "FF", "00"
+    local offDestination = data:line(6):note_column(1)
+    offDestination.volume_string, offDestination.delay_string = "FF", "00"
+    assert(not blocker.is_empty and not offDestination.is_empty)
+    assert(editor.resizeAdjacentNotes({left}, {right}, 5 * 256))
+    assert(left.line == 2 and left.len == 4 and right.line == 6 and right.len == 2)
+    assert(data:line(8):note_column(2).note_value == 120)
+
+    data = sequence(8)
+    data.max_note_columns, data.delay_column_visible = 2, true
+    left, right = note(1, 2, 60, 0), note(1, 5, 60, 0)
+    left.len, left.dly, left.end_dly, left.noteoff = 3, 0, 0, false
+    right.len, right.dly, right.end_dly = 3, 0, 0
+    pattern.writeNote(song, left)
+    right.noteoff = pattern.writeNote(song, right)
+    local tailFx = data:line(6):note_column(1)
+    tailFx.effect_number_value, tailFx.effect_amount_value = 9, 48
+    blocker = data:line(5):note_column(2)
+    blocker.note_value = 64
+    assert(not editor.resizeAdjacentNotes({left}, {right}, 4 * 256 + 96))
+    assert(right.column == 1 and data:line(5):note_column(1).note_value == 60 and blocker.note_value == 64)
+    blocker:clear()
+    assert(editor.resizeAdjacentNotes({left}, {right}, 4 * 256 + 96))
+    assert(right.column == 2 and data.visible_note_columns == 2)
+    assert(left.noteoff and data:line(5):note_column(1).delay_string == "60")
+    assert(data:line(5):note_column(2).note_value == 60 and data:line(5):note_column(2).delay_string == "60")
+    assert(tailFx.is_empty and data:line(6):note_column(2).effect_amount_value == 48)
+    assert(data:line(8):note_column(1).note_value == 121 and data:line(8):note_column(2).note_value == 120)
+
+    -- Preserve the end of an unselected note that originally ended at the moved Note-On.
+    data = sequence(8)
+    data.max_note_columns = 2
+    left, right = note(1, 2, 55, 0), note(2, 5, 50, 1)
+    local previous = note(2, 2, 61, 1)
+    left.len, left.dly, left.end_dly = 3, 0, 0
+    previous.len, previous.dly, previous.end_dly = 3, 0, 0
+    right.len, right.dly, right.end_dly = 3, 0, 0
+    left.noteoff = pattern.writeNote(song, left)
+    pattern.writeNote(song, previous)
+    right.noteoff = pattern.writeNote(song, right)
+    assert(editor.resizeAdjacentNotes({left}, {right}, 5 * 256))
+    assert(data:line(2):note_column(2).note_value == 61 and data:line(5):note_column(2).note_value == 120)
+    assert(right.line == 6 and right.len == 2 and left.len == 4)
+    assert(editor.resizeAdjacentNotes({left}, {right}, 4 * 256))
+    assert(data:line(5):note_column(2).note_value == 50 and data:line(6):note_column(2).is_empty)
+
+    modules.host.noteTarget, modules.host.isPhraseMode = getTarget, isPhraseMode
+    song.transport.follow_player = follow
 end
 
 -- In both editors, a failed group move restores every cell before a shorter retry.
@@ -417,6 +494,7 @@ for name, value in pairs({
     gridXZoom = 1, swapCtrlAlt = false, enableInvisibleLasso = false, resetVolPanDlyControlOnClick = false,
     clickAreaSizeForScalingPx = 3, disableKeyHandler = false, azertyMode = false, autoEnableDelayWhenNeeded = true,
     restrictNotesToScale = false, useChordStampingForNotePreview = false, scrollWheelSpeed = 4,
+    setVelocityWhenDrawingNotes = false,
 }) do
     prefs[name] = {value = value}
 end
@@ -459,6 +537,99 @@ end
 
 local function key(name, modifiers, state, noteValue)
     return modules.input.handleKeyEvent({name = name, modifiers = modifiers or "", state = state or "pressed", note = noteValue})
+end
+
+do
+    local originalPhrase, originalNotes = phrase, modules.grid.noteData
+    local originalFirst, originalSecond = views.first, views.second
+    local originalEdit = modules.session.editDraggedNotes
+    local originalLeftResize = prefs.resizeNotesFromLeftEdge
+    prefs.resizeNotesFromLeftEdge = {value = true}
+    modules.session.editDraggedNotes = function(edit, ...) return edit(...) end
+    modules.grid.startDragMeasurement = function() end
+    modules.grid.noteRowForIndex = function(pitch) return geometry.noteValue2GridRowOffset(pitch, true) end
+    modules.grid.findNoteAt = function(step, row, column)
+        for _, entry in pairs(modules.grid.noteData) do
+            if entry.step == step and entry.column == column and modules.grid.noteRowForIndex(entry.note) == row then
+                return entry
+            end
+        end
+    end
+    local redrawn
+    modules.grid.redrawNotes = function(notes) redrawn = #notes end
+
+    for _, edge in ipairs({"right", "left"}) do
+        phrase = sequence(8)
+        phrase.visible_note_columns, context.phrase = 2, phrase
+        local notes, selected = {}, {}
+        for column, pitch in ipairs({60, 55}) do
+            local left = note(column, 2, pitch, 0)
+            local right = note(column, 5, column == 1 and pitch or 50, column - 1)
+            left.len, left.dly, left.end_dly, left.noteoff = 3, 0, 0, false
+            right.len, right.dly, right.end_dly = 3, 0, 0
+            left.idx, right.idx = "left" .. column, "right" .. column
+            pattern.writeNote(song, left)
+            right.noteoff = pattern.writeNote(song, right)
+            notes[left.idx], notes[right.idx] = left, right
+            selected[#selected + 1] = left
+            if column == 1 or edge == "right" then selected[#selected + 1] = right end
+        end
+        local anchorId = edge == "right" and "left2" or "right1"
+        views[anchorId] = {origin = {x = edge == "right" and 16 or 64}, width = 48}
+        modules.grid.noteData, modules.selection.noteSelection = notes, selected
+        local downX, dragX = edge == "right" and 63 or 65, edge == "right" and 79 or 49
+        mouseEvent("down", downX, 75, {{id = anchorId}})
+        assert(key("lshift", "shift", "pressed"))
+        assert(views.canvas_selection.visible and views.canvas_selection.origin.x == 64)
+        mouseEvent("drag", dragX, 75, nil, {shift = true})
+        local seam = edge == "right" and 6 or 4
+        assert(notes.left1.line == 2 and notes.left1.len == seam - 2)
+        assert(notes.right1.line == seam and notes.right1.line + notes.right1.len == 8)
+        assert(phrase:line(seam):note_column(1).note_value == 60 and phrase:line(5):note_column(1).is_empty)
+        assert(notes.right2.line == (edge == "right" and seam or 5))
+        assert(notes.left2.len == seam - 2)
+        assert(phrase:line(seam):note_column(2).note_value == (edge == "right" and 50 or 120))
+        if edge == "left" then assert(phrase:line(5):note_column(2).note_value == 50) end
+        assert(redrawn == (edge == "right" and 4 or 3))
+        assert(#modules.selection.noteSelection == (edge == "right" and 4 or 3))
+        assert(views.canvas_selection.visible and views.canvas_selection.origin.x == (seam - 1) * 16)
+        assert(key("lshift", "", "released"))
+        assert(not views.canvas_selection.visible and notes.right1.line == seam and notes.left1.len == seam - 2)
+        mouseEvent("drag", dragX, 75)
+        assert(notes.right1.line == seam and notes.left1.len == seam - 2)
+        mouseEvent("up", dragX, 75)
+        assert(not modules.mouse.xypadpos.adjacentResize)
+    end
+
+    -- Shift can latch onto a boundary reached through an ordinary resize in the same gesture.
+    phrase = sequence(8)
+    context.phrase = phrase
+    local left, right = note(1, 2, 60, 0), note(1, 5, 60, 0)
+    left.idx, left.dly, left.end_dly = "left1", 0, 0
+    right.idx, right.len, right.dly, right.end_dly = "right1", 2, 0, 0
+    left.noteoff = pattern.writeNote(song, left)
+    right.noteoff = pattern.writeNote(song, right)
+    modules.grid.noteData, modules.selection.noteSelection = {left1 = left, right1 = right}, {left, right}
+    views.left1 = {origin = {x = 16}, width = 32}
+    mouseEvent("down", 47, 75, {{id = "left1"}})
+    mouseEvent("drag", 48, 75)
+    mouseEvent("drag", 64, 75)
+    assert(left.len == 3 and right.line == 5 and not views.canvas_selection.visible)
+    -- Renoise keeps the numeric and string volume properties in sync.
+    local oldTail = phrase:line(6):note_column(1)
+    assert(oldTail.volume_value == 255)
+    oldTail.volume_string = ".."
+    assert(key("lshift", "shift", "pressed") and views.canvas_selection.visible)
+    mouseEvent("drag", 80, 75, nil, {shift = true})
+    assert(left.len == 4 and right.line == 6 and #modules.selection.noteSelection == 2)
+    mouseEvent("up", 80, 75)
+    assert(key("lshift", "", "released") and not views.canvas_selection.visible)
+
+    modules.session.editDraggedNotes = originalEdit
+    prefs.resizeNotesFromLeftEdge = originalLeftResize
+    views.first, views.second = originalFirst, originalSecond
+    phrase, context.phrase = originalPhrase, originalPhrase
+    modules.grid.noteData, modules.selection.noteSelection = originalNotes, {}
 end
 
 mouseEvent("down", 10, 63, {{id = "canvas_selection"}, {id = "first"}})

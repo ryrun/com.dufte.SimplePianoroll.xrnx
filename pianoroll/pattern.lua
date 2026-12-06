@@ -47,6 +47,19 @@ return function(modules)
         "effect_number_value", "effect_amount_value",
     }
 
+    function module.readNoteColumn(cell)
+        local values = {}
+        for index, property in ipairs(noteColumnProperties) do values[index] = cell[property] end
+        return values
+    end
+
+    function module.writeNoteColumn(cell, values)
+        for index, property in ipairs(noteColumnProperties) do
+            local value = values[index]
+            if cell[property] ~= value then cell[property] = value end
+        end
+    end
+
     function module.journalNoteWrites(song)
         local target = host.noteTarget(song)
         local visibleColumns = target.columns.visible_note_columns
@@ -56,17 +69,12 @@ return function(modules)
             local key = (line - 1) * target.maxNoteColumns + column
             if seen[key] then return end
             seen[key] = true
-            local values = {}
-            for i, property in ipairs(noteColumnProperties) do values[i] = cell[property] end
-            entries[#entries + 1] = {cell = cell, values = values}
+            entries[#entries + 1] = {cell = cell, values = module.readNoteColumn(cell)}
         end
 
         local function rollback()
             for _, entry in ipairs(entries) do
-                for i, property in ipairs(noteColumnProperties) do
-                    local value = entry.values[i]
-                    if entry.cell[property] ~= value then entry.cell[property] = value end
-                end
+                module.writeNoteColumn(entry.cell, entry.values)
             end
             if target.columns.visible_note_columns ~= visibleColumns then
                 target.columns.visible_note_columns = visibleColumns
