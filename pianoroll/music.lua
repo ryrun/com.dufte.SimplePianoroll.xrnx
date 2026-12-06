@@ -32,7 +32,7 @@ return function(modules)
     local function addScale(index, name, label, intervals, pentatonic)
         local pitches = {}
         for _, interval in ipairs(intervals) do pitches[interval] = true end
-        module.scales[index] = {label = label, pitches = pitches, pentatonic = pentatonic or false}
+        module.scales[index] = {name = name, label = label, pitches = pitches, pentatonic = pentatonic or false}
         module.instrumentScales[name] = index
     end
 

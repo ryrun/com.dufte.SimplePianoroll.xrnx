@@ -1,16 +1,34 @@
 local selectedScale, selectedRoot, method = {value = 2}, {value = 1}, {value = 1}
 local patternInstrument = {trigger_options = {scale_mode = "Blues Minor", scale_key = 3}}
 local phraseInstrument = {trigger_options = {scale_mode = "Whole Tone", scale_key = 4}}
+local scaleButtonText = ""
+local scaleButton = {width = 64}
+setmetatable(scaleButton, {__newindex = function(button, key, value)
+    if key == "text" then
+        -- Simulate native text assignment changing the width before Lua restores it.
+        scaleButtonText = value
+        button.width = 120
+    else
+        rawset(button, key, value)
+    end
+end, __index = function(_, key)
+    if key == "text" then return scaleButtonText end
+end})
 local modules = {
     host = {song = {instruments = {patternInstrument}, selected_instrument_index = 1},
         canEditNotes = function() return true end},
     settings = {preferences = {scaleHighlightingMethod = method, manualScale = selectedScale, keyForSelectedScale = selectedRoot}},
-    music = {}, scale = {}, controls = {}, dialog = {vbw = {currentscale = {text = ""}}},
+    music = {}, scale = {}, controls = {}, geometry = {pianoKeyWidth = 64},
+    dialog = {vbw = {currentscale = scaleButton}},
     session = {refreshStates = {}},
 }
 require("pianoroll.music")(modules)
 require("pianoroll.scale")(modules)
 local scale, music = modules.scale, modules.music
+
+selectedScale.value = music.instrumentScales["Spanish Eight-Tone"]
+assert(scale.setScaleHighlighting(false))
+assert(scaleButton.width == 64 and scaleButton.tooltip == "Scale highlighting: C Spanish Eight-Tone")
 
 local expected = {
     ["Natural Major"] = "0,2,4,5,7,9,11",
@@ -56,6 +74,7 @@ for name, intervals in pairs(expected) do
     for _, root in ipairs({1, 7}) do
         selectedRoot.value = root
         assert(scale.setScaleHighlighting(false))
+        assert(scaleButton.width == 64)
         local pitches = {}
         for interval = 0, 11 do
             if scale.noteInScale(60 + root - 1 + interval) then pitches[#pitches + 1] = interval end

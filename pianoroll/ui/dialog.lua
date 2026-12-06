@@ -901,7 +901,7 @@ return function(modules)
                                         text = "",
                                         width = geometry.pianoKeyWidth,
                                         height = gridStepSizeH + 5,
-                                        tooltip = "Scale highlighting\nIf you hold down the Ctrl key while clicking, you switch to relative minor or major.",
+                                        tooltip = "Scale highlighting",
                                         notifier = function()
                                             if input.modifier.keyControl then
                                                 scale.switchToRelativeScale()

@@ -1,5 +1,6 @@
 return function(modules)
     local host = modules.host
+    local geometry = modules.geometry
     local mouse = modules.mouse
     local music = modules.music
     local preferences = modules.settings.preferences
@@ -68,8 +69,14 @@ return function(modules)
 
     function module.refreshScaleLabel()
         local definition = music.scales[module.currentScale]
-        local label = definition and (music.notesTable[module.currentScaleOffset] .. " " .. definition.label) or "None"
-        dialog.vbw.currentscale.text = label
+        local root = definition and music.notesTable[module.currentScaleOffset]
+        local button = dialog.vbw.currentscale
+        button.text = definition and (root .. " " .. definition.label) or "None"
+        button.width = geometry.pianoKeyWidth
+        button.tooltip = "Scale highlighting: " .. (definition and (root .. " " .. definition.name) or "None")
+        if module.canSwitchToRelativeScale() then
+            button.tooltip = button.tooltip .. "\nCtrl-click to switch to relative major or minor."
+        end
         if modules.scaleDialog then modules.scaleDialog.refreshControls() end
     end
 
