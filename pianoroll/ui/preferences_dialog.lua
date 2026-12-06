@@ -2,6 +2,7 @@ return function(modules)
     local host = modules.host
     local music = modules.music
     local preferences = modules.settings.preferences
+    local scaleDialog = modules.scaleDialog
     local defaultPreferences = modules.settings.defaultPreferences
     local session = modules.session
     local auxiliaryUi = modules.auxiliaryUi
@@ -376,11 +377,14 @@ return function(modules)
                                 auxiliaryUi.vbp:text {
                                     text = "Scale highlighting:",
                                 },
-                                auxiliaryUi.vbp:popup {
-                                    width = 110,
-                                    items = music.scaleTypes,
-                                    bind = preferences.scaleHighlightingType,
+                                scaleDialog.methodSwitch(216),
+                            },
+                            auxiliaryUi.vbp:horizontal_aligner {
+                                mode = "justify",
+                                auxiliaryUi.vbp:text {
+                                    text = "Scale:",
                                 },
+                                scaleDialog.scaleSelector("prefs_manual_scale", 140, "preferencesObj"),
                             },
                             auxiliaryUi.vbp:horizontal_aligner {
                                 mode = "justify",
@@ -388,10 +392,7 @@ return function(modules)
                                     text = "Key for selected scale:",
                                     width = "50%"
                                 },
-                                auxiliaryUi.vbp:popup {
-                                    items = music.notesTable,
-                                    bind = preferences.keyForSelectedScale,
-                                },
+                                scaleDialog.rootSelector("popup", "prefs_scale_root"),
                             },
                             auxiliaryUi.vbp:horizontal_aligner {
                                 mode = "justify",
@@ -1279,6 +1280,7 @@ return function(modules)
                                             preferences[key].value = defaultPreferences[key]
                                         end
                                     end
+                                    scaleDialog.refreshControls()
                                     host.app:show_message("All preferences was set to default values.")
                                 end
                             end
@@ -1324,6 +1326,7 @@ return function(modules)
         end
         auxiliaryUi.vbwp.song_sequence_view.value = preferences.songSequenceView.value and 2 or 1
         auxiliaryUi.vbwp.show_note_lane.value = preferences.showNoteLane.value
+        scaleDialog.refreshControls()
         if not auxiliaryUi.dialogVars.preferencesObj or not auxiliaryUi.dialogVars.preferencesObj.visible then
             auxiliaryUi.dialogVars.preferencesObj = host.app:show_custom_dialog(
                 "Preferences - " .. "Simple Pianoroll v" .. host.manifest:property("Version").value, auxiliaryUi.dialogVars

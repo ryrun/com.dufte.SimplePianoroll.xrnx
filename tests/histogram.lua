@@ -25,6 +25,20 @@ local _, second = calculate(notes, options, random)
 assert(first[1] < 60 and first[2] > 67)
 assert(first[1] == second[1] and first[2] == second[2])
 
+do
+    local scaleModules = {music = {}, scale = {}, settings = {preferences = {}}}
+    require("pianoroll.music")(scaleModules)
+    require("pianoroll.scale")(scaleModules)
+    local scale = scaleModules.scale
+    scale.currentScale = scaleModules.music.instrumentScales["Blues Major"]
+    scale.currentScaleOffset = 1
+    local pitchOptions = {mode = 4, pitchmode = 2, asctype = 1, ascgroup = false,
+        asc = 0, chaos = 0, scale = 1, offset = 2 / 119}
+    local _, pitches = calculate({{line = 1, note = 64}, {line = 2, note = 117}},
+        pitchOptions, random, scale.fitNoteToScale)
+    assert(pitches[1] == 67 and pitches[2] == 117)
+end
+
 -- Forum #428: open from the Pattern Editor immediately after changing tracks/patterns.
 do
     local views, buttons, entries = {}, {}, {}

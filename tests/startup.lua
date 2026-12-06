@@ -1,4 +1,4 @@
-local function checkStartup(enableExtras, buildInfo, autoReload)
+local function checkStartup(enableExtras, buildInfo, autoReload, savedPreferences, expectedMethod, expectedScale)
     local menus, keys = {}, {}
     local tool = {}
     function tool:add_menu_entry(entry)
@@ -22,6 +22,7 @@ local function checkStartup(enableExtras, buildInfo, autoReload)
                 for key, value in pairs(fields) do properties[key] = {value = value} end
                 if name == "ScriptingToolPreferences" then
                     properties.enableAdditionalSampleToolsContextMenu.value = enableExtras
+                    for key, value in pairs(savedPreferences or {}) do properties[key].value = value end
                 end
                 properties.load_from = function(_, path)
                     assert(path == "manifest.xml")
@@ -38,6 +39,8 @@ local function checkStartup(enableExtras, buildInfo, autoReload)
     assert(tool.preferences.notePreview.value)
     assert(tool.preferences.phraseNotePreview.value)
     assert(tool.preferences.resizeNotesFromLeftEdge.value == false)
+    assert(tool.preferences.scaleHighlightingMethod.value == (expectedMethod or 1))
+    assert(tool.preferences.manualScale.value == (expectedScale or 2))
     assert(menus["Pattern Editor:Edit with Simple Pianoroll ..."])
     assert(menus["Pattern Editor:Edit with Histogram ..."])
     assert(menus["Phrase Editor:Edit Phrase with Simple Pianoroll ..."])
@@ -57,3 +60,7 @@ checkStartup(false, "Dev · Build date: 2026-11-30 18:42 UTC, Commit: a123456", 
 checkStartup(false, "Beta · Build date: 2026-11-30 18:42 UTC, Commit: a123456", nil)
 checkStartup(false, "Stable", nil)
 checkStartup(false, "", nil)
+checkStartup(false, "Stable", nil, {scaleHighlightingType = 4}, 2, 2)
+checkStartup(false, "Stable", nil, {scaleHighlightingType = 5}, 3, 2)
+checkStartup(false, "Stable", nil, {scaleHighlightingType = 7}, 1, 5)
+checkStartup(false, "Stable", nil, {scaleHighlightingType = 5, scaleHighlightingMethod = 2, manualScale = 6}, 2, 6)

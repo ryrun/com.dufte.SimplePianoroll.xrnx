@@ -321,14 +321,19 @@ return function(modules)
     function module.transposeSelectedNotes(transpose, keepscale, nopreview, foldMode)
         local lineValues = host.noteTarget().sequence.lines
         local destinations
-        if foldMode then
+        if foldMode or (keepscale and type(transpose) == "number") then
             destinations = {}
             for _, note in ipairs(selectionModule.noteSelection) do
                 local pitch
                 if foldMode == "rows" then
                     pitch = geometry.shiftFoldedPitch(note.note, transpose)
-                else
+                elseif foldMode then
                     pitch = geometry.foldedTransposeTarget(note.note, transpose, keepscale and scale.noteInScale)
+                elseif transpose == 0 then
+                    pitch = scale.fitNoteToScale(note.note, 1)
+                else
+                    local direction = transpose > 0 and 1 or -1
+                    pitch = scale.findNoteInScale(note.note + transpose, direction)
                 end
                 if pitch == nil then return false end
                 destinations[note] = pitch
@@ -384,14 +389,6 @@ return function(modules)
             elseif transpose == "flip" then
                 transposeVal = hi - selectionModule.noteSelection[key].note + lo
             else
-                --when in scale transposing is active move note further, when needed
-                if keepscale and not scale.noteInScale(selectionModule.noteSelection[key].note + transposeVal) then
-                    if transposeVal >= 0 then
-                        transposeVal = transposeVal + 1
-                    else
-                        transposeVal = transposeVal - 1
-                    end
-                end
                 transposeVal = selectionModule.noteSelection[key].note + transposeVal
             end
             --outside the not range skip the whole tansposing
@@ -1188,19 +1185,13 @@ return function(modules)
 
     --change note_value when not in scale or above limit
     function module.modifyNoteValueChord(note_value, last_note_value)
-        if chordStamping.chordPainterForceInScale and not scale.noteInScale(note_value) then
-            if last_note_value ~= nil then
-                if note_value - last_note_value > 2 then
-                    note_value = note_value - 1
-                else
-                    note_value = note_value + 1
-                end
-            else
-                note_value = note_value - 1
-            end
+        local upperLimit = chordStamping.chordPainterUpperNoteLimit
+        local direction = last_note_value and note_value - last_note_value <= 2 and 1 or -1
+        if upperLimit < 120 and note_value > upperLimit then
+            note_value = note_value - 12 * math.ceil((note_value - upperLimit) / 12)
         end
-        if chordStamping.chordPainterUpperNoteLimit < 120 and note_value > chordStamping.chordPainterUpperNoteLimit then
-            note_value = note_value - (12 * (math.floor((note_value - chordStamping.chordPainterUpperNoteLimit - 1) / 12) + 1))
+        if chordStamping.chordPainterForceInScale and scale.hasActiveScale() then
+            note_value = scale.fitNoteToScale(note_value, direction, math.min(upperLimit, 119))
         end
         return note_value
     end

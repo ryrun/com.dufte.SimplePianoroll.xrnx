@@ -405,7 +405,9 @@ local function testRedraw()
     geometry.noteValue2GridRowOffset = normalRowForNote
     geometry.gridWidth, geometry.stepOffset, geometry.noteOffset = 12, 0, 24
     prefs.gridXZoom.value = 1
-    prefs.enableKeyInfo, prefs.scaleHighlightingType = {value = false}, {value = 5}
+    local scaleMethods = modules.music.scaleMethods
+    prefs.enableKeyInfo = {value = false}
+    prefs.scaleHighlightingMethod, prefs.manualScale = {value = scaleMethods.automatic}, {value = 2}
     prefs.foldOctaveShadingAmount = {value = 0.20}
     prefs.keyboardStyle, prefs.keyLabels = {value = 2}, {value = 1}
     views.key_state_panel, views.foldnotes, views.canvas_ghosttrack = {}, {}, {}
@@ -417,6 +419,9 @@ local function testRedraw()
     modules.colors.colorStepOn, modules.colors.colorDefault = {}, {}
     modules.dialog.noteSlider = {min = 0, max = 120, pagestep = 24, value = 0}
     modules.scale.setScaleHighlighting = function() end
+    modules.scale.hasActiveScale = function() return false end
+    modules.scale.isRootPitch = function() return false end
+    modules.scale.pentatonicAdjustment = function() end
     modules.selection.updateNoteSelection = function() end
     modules.selection.noteSelection = {}
     modules.timeline.notesPlaying = {}
@@ -536,7 +541,7 @@ local function testRedraw()
     local function note(pitch, line)
         return {note = pitch, len = 1, line = line, step = line, column = 1, ins = 0}
     end
-    prefs.scaleHighlightingType.value = 2
+    prefs.scaleHighlightingMethod.value = scaleMethods.manual
     grid.fillPianoRoll()
     grid.toggleFold()
     grid.fillPianoRoll()
@@ -557,6 +562,20 @@ local function testRedraw()
     grid.fillPianoRoll()
     assert(geometry.noteRowCount() == 120 and views.foldnotes.tooltip == "Fold: Off")
 
+    patternNotes = {}
+    prefs.manualScale.value = modules.music.instrumentScales["Blues Major"]
+    prefs.keyForSelectedScale.value = 1
+    grid.fillPianoRoll()
+    assert(views.currentscale.text == "C Blues Maj")
+    grid.toggleFold()
+    grid.fillPianoRoll()
+    assert(geometry.noteRowCount() == 60 and views.foldnotes.tooltip == "Fold: Scale")
+    for pitch = 24, 35 do
+        assert((geometry.noteValue2GridRowOffset(pitch, true) ~= nil) == modules.scale.noteInScale(pitch))
+    end
+    grid.toggleFold()
+    grid.fillPianoRoll()
+
     modules.host.phraseContext = nil
     modules.host.noteTarget = function() return require("pianoroll.note_target").forSong(song) end
     local originalCount = table.count
@@ -565,7 +584,7 @@ local function testRedraw()
         for _ in pairs(items) do count = count + 1 end
         return count
     end
-    prefs.scaleHighlightingType.value = 5
+    prefs.scaleHighlightingMethod.value = scaleMethods.automatic
     patternNotes = {note(24, 2), note(28, 3), note(31, 4)}
     grid.fillPianoRoll()
     grid.toggleFold()
@@ -626,9 +645,24 @@ local function testRedraw()
     assert(marker.visible and marker.origin.x > oldX)
     assert(grid.findNoteByButtonId(marker.id).line == 3)
 
-    -- Drumkit Fold retains all pads, labels current notes, and falls back on mixed patterns.
     local oldInstrumentApi = renoise.Instrument
     renoise.Instrument = {LAYER_NOTE_ON = 1, PHRASES_OFF = 1, PHRASES_PLAY_SELECTIVE = 2, PHRASES_PLAY_KEYMAP = 3}
+    local triggerOptions = {scale_mode = "Blues Minor", scale_key = 3}
+    song.instruments = {{trigger_options = triggerOptions, phrase_playback_mode = renoise.Instrument.PHRASES_OFF}}
+    prefs.scaleHighlightingMethod.value = scaleMethods.instrument
+    prefs.keyLabels.value = 2
+    assert(modules.scale.instrumentScaleChanged())
+    grid.fillPianoRoll()
+    assert(views.currentscale.text == "D Blues Min")
+    local dRow = assert(geometry.noteValue2GridRowOffset(50))
+    assert(views["k" .. dRow].text == "D-4")
+    triggerOptions.scale_mode, triggerOptions.scale_key = "Blues Major", 1
+    assert(modules.scale.instrumentScaleChanged())
+    grid.fillPianoRoll()
+    assert(views.currentscale.text == "C Blues Maj" and views["k" .. dRow].text == "")
+    prefs.keyLabels.value = 1
+
+    -- Drumkit Fold retains all pads, labels current notes, and falls back on mixed patterns.
     local function observable()
         return {
             add_notifier = function(self, callback) assert(not self.callback) self.callback = callback end,
@@ -654,7 +688,7 @@ local function testRedraw()
         end,
     })
     song.instruments = {kitInstrument, {}}
-    prefs.scaleHighlightingType.value = 2
+    prefs.scaleHighlightingMethod.value, prefs.manualScale.value = scaleMethods.manual, 2
     prefs.keyboardStyle.value = 1
     modules.colors.colorList, modules.colors.colorKeyWhite, modules.colors.colorKeyBlack = {}, {}, {}
     local shadedOctaveColor = {}

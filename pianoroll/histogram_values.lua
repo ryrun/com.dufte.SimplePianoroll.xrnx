@@ -2,7 +2,7 @@ return function(modules)
     local geometry = modules.geometry
     local module = modules.histogramValues
 
-    function module.calculateHistogram(noteSelection, options, randomHistogramValues, noteInScale, noteIndexInScale)
+    function module.calculateHistogram(noteSelection, options, randomHistogramValues, fitNoteToScale)
         local max = 128
         local min = 0
         local val = 0
@@ -102,22 +102,7 @@ return function(modules)
                     val = math.floor(val + 0.5)
                     --pitch correction
                     if options.mode == 4 and options.pitchmode > 1 then
-                        --force in scale
-                        if not noteInScale(val) then
-                            if val > oldval then
-                                val = val + 1
-                            else
-                                val = val - 1
-                            end
-                        end
-                        --force in pentatonic
-                        if options.pitchmode == 3 then
-                            if noteIndexInScale(val) == 5 then
-                                val = val - 1
-                            elseif noteIndexInScale(val) == 11 then
-                                val = val + 1
-                            end
-                        end
+                        val = fitNoteToScale(val, val > oldval and 1 or -1, max, options.pitchmode == 3)
                     end
                     --clamp value
                     val = geometry.clamp(val, min, max)

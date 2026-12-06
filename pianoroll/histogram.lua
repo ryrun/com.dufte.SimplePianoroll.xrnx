@@ -11,6 +11,9 @@ return function(modules)
     local colors = modules.colors
     local dialog = modules.dialog
     local histogramContent
+    local pitchModes = {"All notes", "Current scale"}
+    local pentatonicPitchModes = {"All notes", "Current scale", "Pentatonic"}
+    local updatingPitchModes = false
 
     --table for histogram
     local randomHistogramValues = {}
@@ -20,7 +23,18 @@ return function(modules)
         if not host.canEditNotes() then return end
         local mode = auxiliaryUi.vbwp.histogrammode.value
         local sortMode = auxiliaryUi.vbwp.histogramasctype.value
-        auxiliaryUi.vbwp.histogrampitchmode.visible = mode == 4
+        local pitchMode = auxiliaryUi.vbwp.histogrampitchmode
+        pitchMode.visible = mode == 4
+        if mode == 4 then
+            local items = scaleModule.hasPentatonicScale() and pentatonicPitchModes or pitchModes
+            if #pitchMode.items ~= #items then
+                updatingPitchModes = true
+                local previous = pitchMode.value
+                pitchMode.items = items
+                pitchMode.value = math.min(previous, #items)
+                updatingPitchModes = false
+            end
+        end
         auxiliaryUi.vbwp.histocount.text = "Humanizing " .. tostring(#selection.noteSelection) .. " note values."
         if #selection.noteSelection > 0 then
             if sortMode == 2 then
@@ -37,10 +51,10 @@ return function(modules)
             chaos = auxiliaryUi.vbwp.histogramchaos.value,
             scale = auxiliaryUi.vbwp.histogramscale.value,
             offset = auxiliaryUi.vbwp.histogramoffset.value,
-            pitchmode = auxiliaryUi.vbwp.histogrampitchmode.value,
+            pitchmode = pitchMode.value,
         }
         local values, newnotevalue, min, max =
-            histogramValues.calculateHistogram(selection.noteSelection, options, randomHistogramValues, scaleModule.noteInScale, scaleModule.noteIndexInScale)
+            histogramValues.calculateHistogram(selection.noteSelection, options, randomHistogramValues, scaleModule.fitNoteToScale)
         if #selection.noteSelection > 0 then
             auxiliaryUi.vbwp.histomin.text = tostring(min)
             auxiliaryUi.vbwp.histomax.text = tostring(max)
@@ -118,13 +132,9 @@ return function(modules)
                             auxiliaryUi.vbp:switch {
                                 width = "80%",
                                 id = "histogrampitchmode",
-                                items = {
-                                    "All notes",
-                                    "Current scale",
-                                    "Pentatonic",
-                                },
+                                items = pitchModes,
                                 notifier = function()
-                                    module.refreshHistogramWindow()
+                                    if not updatingPitchModes then module.refreshHistogramWindow() end
                                 end
                             },
                         },

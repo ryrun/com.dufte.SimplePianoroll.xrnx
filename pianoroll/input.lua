@@ -745,14 +745,13 @@ return function(modules)
             local othernote
             local note
             local last_note
-            --force note to scale
-            if preferences.restrictNotesToScale.value then
-                if not scale.noteInScale(key.note) then
-                    if key.note == 0 then
-                        key.note = key.note + 1
-                    else
-                        key.note = key.note - 1
-                    end
+            local restrict = preferences.restrictNotesToScale.value
+            local direction = key.note == 0 and 1 or -1
+            local basePitch
+            if not key.repeated and key.state == "pressed" and modifiers == "" then
+                basePitch = key.note + (key.isMidi and 0 or 12 * host.song.transport.octave)
+                if restrict and not scale.noteInScale(basePitch) then
+                    basePitch = scale.fitNoteToScale(basePitch, direction)
                 end
             end
             --use chord stamping chord as preview, too
@@ -777,13 +776,11 @@ return function(modules)
                     if modifiers == "" then
                         handled = true
                     end
-                elseif not key.repeated and key.state == "pressed" and modifiers == "" then
-                    note = key.note
-                    if not key.isMidi then
-                        note = note + (12 * host.song.transport.octave)
+                elseif basePitch then
+                    note = editor.modifyNoteValueChord(basePitch + chord[i], last_note)
+                    if restrict and not scale.noteInScale(note) then
+                        note = scale.fitNoteToScale(note, direction, math.min(chordStamping.chordPainterUpperNoteLimit, 119))
                     end
-                    note = note + chord[i]
-                    note = editor.modifyNoteValueChord(note, last_note)
                     last_note = note
                     --check if other key playing this note
                     for k in pairs(lastKeyboardNote) do

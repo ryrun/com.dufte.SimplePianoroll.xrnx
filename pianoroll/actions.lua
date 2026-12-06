@@ -216,20 +216,17 @@ return function(modules)
                 return true
             end
         elseif action == "semiinscaledown_selected_notes" then
-            if #selection.noteSelection > 0 then
-                editor.transposeSelectedNotes(-1, true)
-                controls.showStatus(#selection.noteSelection .. " notes were transposed one semitone down in Scale.")
+            if #selection.noteSelection > 0 and editor.transposeSelectedNotes(-1, true) then
+                controls.showStatus(#selection.noteSelection .. " notes were transposed down in scale.")
                 return true
             end
         elseif action == "semiinscaleup_selected_notes" then
-            if #selection.noteSelection > 0 then
-                editor.transposeSelectedNotes(1, true)
-                controls.showStatus(#selection.noteSelection .. " notes were transposed one semitone up in Scale.")
+            if #selection.noteSelection > 0 and editor.transposeSelectedNotes(1, true) then
+                controls.showStatus(#selection.noteSelection .. " notes were transposed up in scale.")
                 return true
             end
         elseif action == "fittoscale_selected_notes" then
-            if #selection.noteSelection > 0 then
-                editor.transposeSelectedNotes(0, true, true)
+            if #selection.noteSelection > 0 and editor.transposeSelectedNotes(0, true, true) then
                 controls.showStatus(#selection.noteSelection .. " notes were transposed to fit to Scale.")
                 return true
             end

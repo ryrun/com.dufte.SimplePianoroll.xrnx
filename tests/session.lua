@@ -100,7 +100,7 @@ require("pianoroll.host")(modules)
 require("pianoroll.ui.dialog")(modules)
 dialog.restoreFocus = function() end
 require("pianoroll.geometry")(modules)
-modules.scale = {}
+modules.scale = {instrumentScaleChanged = function() return false end}
 require("pianoroll.session")(modules)
 modules.session.main_function()
 modules.session.main_function()
@@ -184,7 +184,7 @@ preferences.chordDetection = {value = true}
 preferences.noteLengthDisplay = {value = 1}
 preferences.notePreview = {value = true}
 preferences.phraseNotePreview = {value = true}
-preferences.scaleHighlightingType = {value = 1}
+preferences.scaleHighlightingMethod, preferences.manualScale = {value = modules.music.scaleMethods.manual}, {value = 1}
 preferences.keyboardStyle = {value = 1}
 preferences.keyLabels = {value = 4}
 require("pianoroll.ui.colors")(modules)
@@ -555,6 +555,26 @@ modules.host.app.key_modifier_states.control = "released"
 tool.app_idle_observable:notify()
 assert(views.pianorollColumns.cursor == "pencil")
 modules.controls.refreshNoteControls = realRefreshControls
+
+-- An instrument scale change refreshes the pinned Phrase without a mouse or note event.
+local previousFill = modules.grid.fillPianoRoll
+local scaleRefreshes = 0
+modules.grid.fillPianoRoll = function()
+    scaleRefreshes = scaleRefreshes + 1
+    modules.scale.setScaleHighlighting(false)
+    states.refreshPianoRollNeeded = false
+end
+preferences.scaleHighlightingMethod.value = modules.music.scaleMethods.instrument
+firstInstrument.trigger_options = {scale_mode = "Blues Major", scale_key = 1}
+tool.app_idle_observable:notify()
+assert(views.currentscale.text == "C Blues Maj")
+firstInstrument.trigger_options.scale_key = 8
+tool.app_idle_observable:notify()
+assert(views.currentscale.text == "G Blues Maj")
+tool.app_idle_observable:notify()
+assert(scaleRefreshes == 2)
+preferences.scaleHighlightingMethod.value = modules.music.scaleMethods.manual
+modules.grid.fillPianoRoll = previousFill
 
 local previewOn, previewOff = 0, 0
 function song:trigger_instrument_note_on(instrument, trackIndex, pitch)

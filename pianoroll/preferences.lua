@@ -27,7 +27,8 @@ return function(modules)
         applyVelocityColorShading = true,
         velocityColorShadingAmount = 0.49,
         followPlayCursor = true,
-        scaleHighlightingType = 2,
+        scaleHighlightingMethod = modules.music.scaleMethods.manual,
+        manualScale = 2,
         keyForSelectedScale = 1,
         addNoteOffToEmptyNoteColumns = true,
         addNoteColumnsIfNeeded = true,
@@ -124,7 +125,9 @@ return function(modules)
         enableKeyInfo = module.defaultPreferences.enableKeyInfo,
         forceSelectMode = module.defaultPreferences.forceSelectMode,
         resetVolPanDlyControlOnClick = module.defaultPreferences.resetVolPanDlyControlOnClick,
-        scaleHighlightingType = module.defaultPreferences.scaleHighlightingType,
+        scaleHighlightingType = 2, -- Legacy combined scale and method setting.
+        scaleHighlightingMethod = 0, -- Migrate preferences from before the controls were split.
+        manualScale = module.defaultPreferences.manualScale,
         keyForSelectedScale = module.defaultPreferences.keyForSelectedScale,
         oddBarsShadingAmount = module.defaultPreferences.oddBarsShadingAmount,
         oddBeatShadingAmount = module.defaultPreferences.oddBeatShadingAmount,
@@ -190,4 +193,19 @@ return function(modules)
     }
 
     host.tool.preferences = module.preferences
+
+    local preferences = module.preferences
+    if preferences.scaleHighlightingMethod.value == 0 then
+        local methods = modules.music.scaleMethods
+        local previous = preferences.scaleHighlightingType.value
+        if previous == 4 then
+            preferences.scaleHighlightingMethod.value = methods.instrument
+        elseif previous == 5 then
+            preferences.scaleHighlightingMethod.value = methods.automatic
+        else
+            local manual = previous > 5 and previous - 2 or previous
+            if modules.music.manualScaleNames[manual] then preferences.manualScale.value = manual end
+            preferences.scaleHighlightingMethod.value = methods.manual
+        end
+    end
 end

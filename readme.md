@@ -91,7 +91,7 @@ https://forum.renoise.com/t/simple-pianoroll-com-duftetools-simplepianoroll-xrnx
 * Ghost Track
 * Many useful mouse and keyboard shortcuts (inspired by FL, Bitwig, Ableton and Reason)
 * Show several tracker related effects like note cut, note retrigger, delay
-* Scale highlighting support (None, Minor scale, Major scale, Instrument scale, Automatic scale)
+* Scale highlighting with manual, instrument and automatic modes, including blues, pentatonic and modal scales
 * Many useful options to change the behavior for your own taste
 * Chord detection for playing and selected notes
 * Chord stamping
@@ -204,8 +204,9 @@ Made a Youtube short about this, so you can see it in action:
 
 ### Scale highlighting
 
-Scale highlighting can be easily changed with the button on the bottem left. It opens a dialog, where you can switch
-between major or minor or change the root key.
+The scale button at the bottom left opens the scale highlighting dialog. Choose Manual to set the scale and root key,
+Instrument to follow the instrument, or Automatic to infer a scale from the notes. Ctrl-click the button to switch
+between relative major and minor when either is selected manually.
 
 <img src="https://github.com/ryrun/com.dufte.SimplePianoroll.xrnx/blob/master/docs/images/scalehighswitch.gif?raw=true" alt="Showing usage of scale highlighting dialog" width="600">
 
@@ -498,6 +499,11 @@ Can also be used to enable anti aliasing in all samples.
 - **Update a custom dialog title.** Let tools change the title of an open dialog
   so it can reflect the current pattern and track.
   [Renoise Dialog API](https://renoise.github.io/xrnx/API/renoise/renoise.Dialog.html)
+- **Bold submenu labels when they contain the current selection.** In
+  `renoise.app():show_menu()`, automatically display a submenu label in bold
+  when it contains an entry with `selected = true`. For example, selecting
+  Pentatonic Major should bold its parent, “5-tone Scales”, as in Renoise’s
+  native instrument scale menu.
 - **Draw and measure text on a Canvas.** Support font size, color, and text
   measurement so tools can center labels such as `MASTER TRACK`,
   `SEND TRACK`, and `PHRASE SCRIPT` without drawing their own glyphs.

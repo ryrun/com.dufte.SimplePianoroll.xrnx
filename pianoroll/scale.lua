@@ -12,138 +12,140 @@ return function(modules)
 
     module.usedNoteIndices = {}
 
-    --return note index of scale
-    function module.noteIndexInScale(note, forceMajorC)
-        if not forceMajorC then
-            if module.currentScaleOffset ~= nil then
-                note = note - (module.currentScaleOffset - 1)
-            end
-            if module.currentScale == 1 or module.currentScale == nil then
-                --no scale
-                return -1
-            elseif module.currentScale == 3 then
-                --minor
-                note = note - 3
-            end
-        end
-        note = note % 12
-        return note
+    function module.hasActiveScale()
+        return music.scales[module.currentScale] ~= nil
     end
 
-    --return true, when note in scale
-    function module.noteInScale(note, forceMajorC)
-        note = module.noteIndexInScale(note, forceMajorC)
-        if note == -1 then
-            return true
+    function module.isRootPitch(note)
+        return module.hasActiveScale() and note % 12 == module.currentScaleOffset - 1
+    end
+
+    function module.noteInScale(note)
+        local definition = music.scales[module.currentScale]
+        return not definition or definition.pitches[(note - module.currentScaleOffset + 1) % 12] == true
+    end
+
+    function module.hasPentatonicScale()
+        local definition = music.scales[module.currentScale]
+        return definition ~= nil and (module.currentScale == 2 or module.currentScale == 3 or definition.pentatonic)
+    end
+
+    function module.pentatonicAdjustment(note)
+        if module.currentScale == 2 then
+            local interval = (note - module.currentScaleOffset + 1) % 12
+            if interval == 5 then return -1 end
+            if interval == 11 then return 1 end
+        elseif module.currentScale == 3 then
+            local interval = (note - module.currentScaleOffset + 1) % 12
+            if interval == 8 then return -1 end
+            if interval == 2 then return 1 end
         end
-        if music.noteIndexInMajorScale(note) then
-            return true
+    end
+
+    function module.findNoteInScale(start, direction, upperLimit, pentatonic)
+        local last = upperLimit or 119
+        local first = direction > 0 and math.max(0, start) or math.min(start, last)
+        local boundary = direction > 0 and last or 0
+        for note = first, boundary, direction do
+            if module.noteInScale(note) and (not pentatonic or not module.pentatonicAdjustment(note)) then
+                return note
+            end
         end
-        return false
+    end
+
+    function module.fitNoteToScale(note, direction, upperLimit, pentatonic)
+        local last = upperLimit or 119
+        local start = math.max(0, math.min(note, last))
+        local fitted = module.findNoteInScale(start, direction, last)
+            or module.findNoteInScale(start, -direction, last)
+        local adjustment = pentatonic and fitted and module.pentatonicAdjustment(fitted)
+        if adjustment then
+            return module.findNoteInScale(fitted + adjustment, adjustment, last, true)
+                or module.findNoteInScale(fitted - adjustment, -adjustment, last, true)
+        end
+        return fitted
     end
 
     function module.refreshScaleLabel()
-        local label = "None"
-        if module.currentScale == 2 or module.currentScale == 3 then
-            local mode = module.currentScale == 2 and " Major" or " Minor"
-            label = music.notesTable[module.currentScaleOffset] .. mode
-        end
-        dialog.vbw["currentscale"].text = label
+        local definition = music.scales[module.currentScale]
+        local label = definition and (music.notesTable[module.currentScaleOffset] .. " " .. definition.label) or "None"
+        dialog.vbw.currentscale.text = label
+        if modules.scaleDialog then modules.scaleDialog.refreshControls() end
     end
 
-    --set scale highlighting, none, manual modes, instrument scale, automatic mode
-    function module.setScaleHighlighting(afterPianoRollRefresh)
-        local ret = false
-        if dialog.vbw["currentscale"].text == "" then
-            module.currentScale = nil
-            module.currentScaleOffset = nil
-        end
-        --simple scale highlighting
-        if preferences.scaleHighlightingType.value == 1 and
-            (module.currentScale ~= 1 or module.currentScaleOffset ~= 1) then
-            module.currentScale = 1
-            module.currentScaleOffset = 1
-            ret = true
-        elseif (preferences.scaleHighlightingType.value == 2 or preferences.scaleHighlightingType.value == 3) and
-            (module.currentScale ~= preferences.scaleHighlightingType.value or module.currentScaleOffset ~= preferences.keyForSelectedScale.value)
-        then
-            module.currentScale = preferences.scaleHighlightingType.value
-            module.currentScaleOffset = preferences.keyForSelectedScale.value
-            ret = true
-        elseif preferences.scaleHighlightingType.value == 4 then
-            local idx = controls.currentInstrument
-            if not idx then
-                idx = host.song.selected_instrument_index
-            else
-                idx = idx + 1
-            end
-            local scale_key
-            local scale_mode
-            local context = host.phraseContext
-            local instrument = context and context.valid and context.instrument or host.song.instruments[idx]
-            if instrument then
-                scale_key = instrument.trigger_options.scale_key
-                scale_mode = instrument.trigger_options.scale_mode
-            end
+    local function instrumentScale()
+        local context = host.phraseContext
+        local index = controls.currentInstrument
+        local instrument = context and context.valid and context.instrument
+            or host.song.instruments[index and index + 1 or host.song.selected_instrument_index]
+        local options = instrument and instrument.trigger_options
+        local mode = options and music.instrumentScales[options.scale_mode]
+        if mode == 1 then return 1, 1 end
+        if mode then return mode, options.scale_key end
+        return 2, 1
+    end
 
-            if scale_mode == "Natural Major" then
-                if module.currentScale ~= 2 or module.currentScaleOffset ~= scale_key then
-                    module.currentScale = 2
-                    module.currentScaleOffset = scale_key
-                    ret = true
-                end
-            elseif scale_mode == "Natural Minor" then
-                if module.currentScale ~= 3 or module.currentScaleOffset ~= scale_key then
-                    module.currentScale = 3
-                    module.currentScaleOffset = scale_key
-                    ret = true
-                end
-            elseif module.currentScale ~= 2 or module.currentScaleOffset ~= 1 then
-                --switch to c major as default, when no scale is set
-                module.currentScale = 2
-                module.currentScaleOffset = 1
-                ret = true
+    function module.displayScale()
+        local method = preferences.scaleHighlightingMethod.value
+        if method == music.scaleMethods.manual then
+            return preferences.manualScale.value, preferences.keyForSelectedScale.value
+        end
+        if method == music.scaleMethods.instrument and host.song and not host.documentChanging then
+            local mode, root = instrumentScale()
+            return mode, mode ~= 1 and root or nil
+        end
+        if method == music.scaleMethods.automatic and method == module.currentMethod
+            and module.hasActiveScale() and dialog.windowObj and dialog.windowObj.visible then
+            return module.currentScale, module.currentScaleOffset
+        end
+        return 1
+    end
+
+    function module.instrumentScaleChanged()
+        if preferences.scaleHighlightingMethod.value ~= music.scaleMethods.instrument or not host.canEditNotes() then return false end
+        local mode, root = instrumentScale()
+        return module.currentScale ~= mode or module.currentScaleOffset ~= root
+    end
+
+    local function automaticScale()
+        if table.count(module.usedNoteIndices) <= 2 then return 1, 1 end
+        local foundRoot, minErrors = 1, math.huge
+        for root = 0, 11 do
+            local errors = 0
+            for _, pitchClass in pairs(module.usedNoteIndices) do
+                if not music.noteIndexInMajorScale((pitchClass - root) % 12) then errors = errors + 1 end
             end
-        elseif preferences.scaleHighlightingType.value == 5 then
-            --only process, after piano roll refresh
-            if afterPianoRollRefresh then
-                --loop through scales and choose one
-                local keyCount = table.count(module.usedNoteIndices)
-                if keyCount > 2 then
-                    local foundScaleKey = 0
-                    local minErrors = math.huge
-                    for scaleKey = 0, 11 do
-                        local errorCount = 0
-                        for _, pitchClass in pairs(module.usedNoteIndices) do
-                            if not music.noteIndexInMajorScale((pitchClass - scaleKey) % 12) then
-                                errorCount = errorCount + 1
-                            end
-                        end
-                        if errorCount < minErrors then
-                            minErrors = errorCount
-                            foundScaleKey = scaleKey
-                            if errorCount == 0 then break end
-                        end
-                    end
-                    if module.currentScale ~= 2 then
-                        module.currentScale = 2
-                        ret = true
-                    end
-                    if module.currentScaleOffset ~= foundScaleKey + 1 then
-                        module.currentScaleOffset = foundScaleKey + 1
-                        ret = true
-                    end
-                else
-                    if (module.currentScale ~= 1 or module.currentScaleOffset ~= 1) then
-                        module.currentScale = 1
-                        module.currentScaleOffset = 1
-                        ret = true
-                    end
-                end
+            if errors < minErrors then
+                minErrors, foundRoot = errors, root + 1
+                if errors == 0 then break end
             end
         end
-        if ret then module.refreshScaleLabel() end
-        return ret
+        return 2, foundRoot
+    end
+
+    function module.setScaleHighlighting(afterPianoRollRefresh)
+        local method = preferences.scaleHighlightingMethod.value
+        local mode, root = preferences.manualScale.value, 1
+        if method == music.scaleMethods.instrument then
+            mode, root = instrumentScale()
+        elseif method == music.scaleMethods.automatic then
+            if not afterPianoRollRefresh then return false end
+            mode, root = automaticScale()
+        elseif music.scales[mode] then
+            root = preferences.keyForSelectedScale.value
+        else
+            mode = 1
+        end
+        local changed = module.currentScale ~= mode or module.currentScaleOffset ~= root
+        local changedMethod = module.currentMethod ~= method
+        module.currentMethod, module.currentScale, module.currentScaleOffset = method, mode, root
+        if changed or changedMethod or dialog.vbw.currentscale.text == "" then module.refreshScaleLabel() end
+        if changed then
+            session.refreshStates.refreshChordDetection = true
+            session.refreshStates.refreshHistogram = true
+            session.refreshStates.updateGridCanvas = true
+        end
+        return changed
     end
 
     --detect chords and progression
@@ -259,16 +261,16 @@ return function(modules)
         session.refreshStates.refreshChordDetection = false
     end
 
-    --function to switch between relative major and minor
+    function module.canSwitchToRelativeScale()
+        local mode = preferences.manualScale.value
+        return preferences.scaleHighlightingMethod.value == music.scaleMethods.manual and (mode == 2 or mode == 3)
+    end
+
     function module.switchToRelativeScale()
-        if preferences.scaleHighlightingType.value == 3 then
-            preferences.scaleHighlightingType.value = 2
-            preferences.keyForSelectedScale.value = ((preferences.keyForSelectedScale.value + 2) % 12) + 1
-            session.refreshStates.refreshPianoRollNeeded = true
-        elseif preferences.scaleHighlightingType.value == 2 then
-            preferences.scaleHighlightingType.value = 3
-            preferences.keyForSelectedScale.value = ((preferences.keyForSelectedScale.value - 4) % 12) + 1
-            session.refreshStates.refreshPianoRollNeeded = true
-        end
+        if not module.canSwitchToRelativeScale() then return end
+        local mode, root = preferences.manualScale.value, preferences.keyForSelectedScale.value
+        preferences.keyForSelectedScale.value = ((root - 1 + (mode == 3 and 3 or -3)) % 12) + 1
+        preferences.manualScale.value = mode == 3 and 2 or 3
+        session.refreshStates.refreshPianoRollNeeded = true
     end
 end

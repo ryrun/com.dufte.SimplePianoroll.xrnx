@@ -59,10 +59,6 @@ return function(modules)
         drum = "",
     }
 
-    local function hasActiveScale()
-        return scale.currentScale == 2 or scale.currentScale == 3
-    end
-
     function module.revealNotePitch(pitch)
         pitchToReveal = pitch
         session.refreshStates.refreshPianoRollNeeded = true
@@ -76,13 +72,13 @@ return function(modules)
             foldMode = "drum"
         elseif (foldMode == "off" or foldMode == "drum") and next(module.noteData or {}) then
             foldMode = "used"
-        elseif foldMode ~= "scale" and hasActiveScale() then
+        elseif foldMode ~= "scale" and scale.hasActiveScale() then
             foldMode = "scale"
         else
             foldMode = "off"
         end
         foldClasses = nil
-        automaticFoldScaleLocked = foldMode == "scale" and preferences.scaleHighlightingType.value == 5
+        automaticFoldScaleLocked = foldMode == "scale" and preferences.scaleHighlightingMethod.value == music.scaleMethods.automatic
         session.refreshStates.refreshPianoRollNeeded = true
     end
 
@@ -149,22 +145,22 @@ return function(modules)
             classes = foldClasses
             for _, note in ipairs(notes) do classes[note.note % 12] = true end
         elseif target and foldMode == "scale" then
-            local scaleType = preferences.scaleHighlightingType.value
-            if scaleType ~= 5 then automaticFoldScaleLocked = false end
+            local automatic = preferences.scaleHighlightingMethod.value == music.scaleMethods.automatic
+            if not automatic then automaticFoldScaleLocked = false end
             if not automaticFoldScaleLocked then
                 scale.usedNoteIndices = usedNoteIndices
                 scaleChanged = scale.setScaleHighlighting(true)
-                automaticFoldScaleLocked = scaleType == 5 and hasActiveScale()
+                automaticFoldScaleLocked = automatic and scale.hasActiveScale()
             elseif dialog.vbw.currentscale.text == "" then
                 scale.refreshScaleLabel()
             end
-            if hasActiveScale() then
+            if scale.hasActiveScale() then
                 classes, extraPitches = {}, {}
                 for pitchClass = 0, 11 do
                     if scale.noteInScale(pitchClass) then classes[pitchClass] = true end
                 end
                 for _, note in ipairs(notes) do extraPitches[note.note] = true end
-            elseif scaleType ~= 5 then
+            elseif not automatic then
                 foldMode = "off"
             end
         end
@@ -794,19 +790,17 @@ return function(modules)
                 colors.defaultColor[idx] = colors.colorList
             elseif module.neutralFold then
                 colors.defaultColor[idx] = pitch % 24 < 12 and colors.colorKeyWhite or shadedOctaveColor
-            elseif scale.noteInScale(pitchClass, true) then
+            elseif music.noteIndexInMajorScale(pitchClass) then
                 colors.defaultColor[idx] = colors.colorKeyWhite
             else
                 colors.defaultColor[idx] = colors.colorKeyBlack
             end
             if not module.neutralFold then
-                local automaticScale = preferences.scaleHighlightingType.value == 5
-                local noteIndex = (not automaticScale or scale.currentScale == 2) and scale.noteIndexInScale(pitchClass)
-                isRootKey = (scale.currentScale == 2 and noteIndex == 0)
-                    or (not automaticScale and scale.currentScale == 3 and noteIndex == 9)
+                local automaticScale = preferences.scaleHighlightingMethod.value == music.scaleMethods.automatic
+                isRootKey = scale.isRootPitch(pitchClass)
                 if isRootKey then
                     colors.defaultColor[idx] = colors.shadeColor(colors.defaultColor[idx], preferences.rootKeyShadingAmount.value)
-                elseif not automaticScale and (noteIndex == 5 or noteIndex == 11) then
+                elseif not automaticScale and scale.pentatonicAdjustment(pitchClass) then
                     colors.defaultColor[idx] = colors.alphablendColors(colors.defaultColor[idx], colors.colorNoteHighlight2,
                         preferences.outOfPentatonicScaleHighlightingAmount.value)
                 end
@@ -818,7 +812,7 @@ return function(modules)
                 key.align = "left"
             elseif showAllLabels or preferences.keyLabels.value == 4 or
                 (preferences.keyLabels.value == 2 and (
-                    ((scale.currentScale == 1 or (preferences.scaleHighlightingType.value == 5 and scale.currentScale == 1)) and scale.noteIndexInScale(pitchClass, true) == 0) or
+                    (not scale.hasActiveScale() and pitchClass == 0) or
                     isRootKey))
                 or
                 (preferences.keyLabels.value == 3 and

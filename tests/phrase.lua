@@ -55,7 +55,7 @@ local modules = {
     pattern = {}, editor = {}, controls = {}, selection = {}, mouse = {xypadpos = {}},
     dialog = {windowObj = {visible = true}},
     grid = {noteData = {}}, colors = {setNoteColor = function() end, setKeyboardKeyColor = function() end},
-    input = {}, timeline = {notesPlaying = {}, notesPlayingLine = {}}, scale = {noteInScale = function() return true end},
+    input = {}, timeline = {notesPlaying = {}, notesPlayingLine = {}}, scale = {}, music = {},
     chordStamping = {chordPainter = {0}, chordPainterUpperNoteLimit = 119},
     preview = {stopInstrumentNoteIfPlaying = function() end, triggerNoteOfCurrentInstrument = function() end,
         holdPianoKey = function() end},
@@ -67,6 +67,8 @@ local modules = {
     geometry = {gridWidth = 64, clamp = function(value, min, max) return math.max(min, math.min(max, value)) end},
 }
 require("pianoroll.pattern")(modules)
+require("pianoroll.music")(modules)
+require("pianoroll.scale")(modules)
 require("pianoroll.editor")(modules)
 require("pianoroll.selection")(modules)
 local pattern, editor = modules.pattern, modules.editor
@@ -584,6 +586,46 @@ assert(key("z", "", "released", 0))
 assert(next(modules.timeline.notesPlaying) == nil)
 assert(song.transport.edit_mode and song.transport.follow_player)
 assert(songData:line(2):note_column(1).note_value == 121)
+
+do
+    local previousPhrase, previousSelection = phrase, modules.selection.noteSelection
+    phrase = sequence(8)
+    context.phrase = phrase
+    local scale = modules.scale
+    scale.currentScale, scale.currentScaleOffset = modules.music.instrumentScales["Blues Major"], 1
+    local middle, top = note(1, 2, 64, 0), note(1, 5, 117, 0)
+    pattern.writeNote(song, middle)
+    pattern.writeNote(song, top)
+    modules.selection.noteSelection = {middle}
+    assert(action("semiinscaleup_selected_notes") and phrase:line(2):note_column(1).note_value == 67)
+    assert(action("semiinscaledown_selected_notes") and phrase:line(2):note_column(1).note_value == 64)
+    modules.selection.noteSelection = {middle, top}
+    assert(not action("semiinscaleup_selected_notes"))
+    assert(middle.note == 64 and top.note == 117 and phrase:line(2):note_column(1).note_value == 64)
+    assert(phrase:line(5):note_column(1).note_value == 117)
+
+    local heldPitch
+    local previousHold = modules.preview.holdPianoKey
+    modules.preview.holdPianoKey = function(_, pitch)
+        heldPitch = pitch
+        return function() heldPitch = nil end
+    end
+    prefs.restrictNotesToScale.value = true
+    assert(key("z", "", "pressed", 6) and heldPitch == 64)
+    assert(key("z", "", "released", 6) and heldPitch == nil)
+    modules.input.midiInCallback({0x90, 66, 100})
+    assert(heldPitch == 64)
+    modules.input.midiInCallback({0x80, 66, 0})
+    assert(heldPitch == nil)
+    prefs.restrictNotesToScale.value = false
+    modules.preview.holdPianoKey = previousHold
+    modules.chordStamping.chordPainterForceInScale = true
+    assert(editor.modifyNoteValueChord(66) == 64 and editor.modifyNoteValueChord(66, 64) == 67)
+    modules.chordStamping.chordPainterForceInScale = false
+    scale.currentScale = nil
+    phrase, context.phrase = previousPhrase, previousPhrase
+    modules.selection.noteSelection = previousSelection
+end
 
 -- Dragging and right-click erasing use the selected phrase even when note buttons are overlaid.
 local dragged = pattern.readPatternNotes(song, 0, {})[1]

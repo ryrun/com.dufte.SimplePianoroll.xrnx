@@ -516,6 +516,9 @@ return function(modules)
         if host.isDevelopmentBuild then grid.flushCanvasMeasurement(os.clock()) end
         --only process when window is created and visible
         if dialog.windowObj and dialog.windowObj.visible then
+            if scale.instrumentScaleChanged() then
+                module.refreshStates.refreshPianoRollNeeded = true
+            end
             if host.isPhraseMode() then
                 if auxiliaryUi.dialogVars.preferencesWasShown and auxiliaryUi.dialogVars.preferencesObj
                     and not auxiliaryUi.dialogVars.preferencesObj.visible then
@@ -657,15 +660,6 @@ return function(modules)
             timeline.refreshEditPosIndicator()
 
             refreshLoopState()
-            --instrument scale obs
-            if preferences.scaleHighlightingType.value == 4 and controls.currentInstrument and host.song.instruments[controls.currentInstrument + 1] then
-                local temp = tostring(host.song.instruments[controls.currentInstrument + 1].trigger_options.scale_key) ..
-                    tostring(host.song.instruments[controls.currentInstrument + 1].trigger_options.scale_mode)
-                if temp ~= scale.instrumentScaleMode then
-                    scale.instrumentScaleMode = temp
-                    module.refreshStates.refreshPianoRollNeeded = true
-                end
-            end
             refreshMidiInput()
             --
             preview.expirePreviewNotes(host.song, now)
@@ -811,6 +805,8 @@ return function(modules)
             --stay hidden, if needed
             if hidden then
                 dialog.windowObj:close()
+            elseif modules.scaleDialog then
+                modules.scaleDialog.refreshControls()
             end
         else
             --reset ghost track

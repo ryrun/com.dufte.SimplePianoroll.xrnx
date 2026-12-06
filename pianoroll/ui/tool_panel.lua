@@ -235,7 +235,7 @@ return function(modules)
                             noteTool("button", {
                                 text = "-1 in Scl",
                                 width = "50%",
-                                tooltip = "Transpose selected or all notes down one semitone in Scale ...",
+                                tooltip = "Transpose selected or all notes down to the next pitch in scale ...",
                                 notifier = function()
                                     actions.executeToolAction("semiinscaledown_selected_notes", true)
                                 end,
@@ -243,7 +243,7 @@ return function(modules)
                             noteTool("button", {
                                 text = "+1 in Scl",
                                 width = "50%",
-                                tooltip = "Transpose selected or all notes up one semitone in Scale ...",
+                                tooltip = "Transpose selected or all notes up to the next pitch in scale ...",
                                 notifier = function()
                                     actions.executeToolAction("semiinscaleup_selected_notes", true)
                                 end,
