@@ -60,8 +60,8 @@ return function(modules)
         end
     end
 
-    function module.journalNoteWrites(song)
-        local target = host.noteTarget(song)
+    function module.journalNoteWrites(song, target)
+        target = target or host.noteTarget(song)
         local visibleColumns = target.columns.visible_note_columns
         local entries, seen = {}, {}
 
@@ -85,8 +85,8 @@ return function(modules)
     end
 
     -- Return true when a Note-Off was written after the note.
-    function module.writeNote(song, note, instrumentOverride, remember)
-        local target = host.noteTarget(song)
+    function module.writeNote(song, note, instrumentOverride, remember, target)
+        target = target or host.noteTarget(song)
         if not target then return false end
         local column, line, len = note.column, note.line, note.len
         local pitch, vel, end_vel = note.note, note.vel, note.end_vel
@@ -139,8 +139,8 @@ return function(modules)
     end
 
     --search for a column, which have enough space for the line and length of a new note
-    function module.returnColumnWhenEnoughSpaceForNote(song, line, len, dly, end_dly, preserveEnd)
-        local target = host.noteTarget(song)
+    function module.returnColumnWhenEnoughSpaceForNote(song, line, len, dly, end_dly, preserveEnd, target)
+        target = target or host.noteTarget(song)
         if not target then return nil end
         local sT = target.sequence
         local number_of_lines = target.numberOfLines
@@ -242,8 +242,8 @@ return function(modules)
     end
 
     --remove note
-    function module.removeNoteInPattern(song, column, line, len, remember)
-        local target = host.noteTarget(song)
+    function module.removeNoteInPattern(song, column, line, len, remember, target)
+        target = target or host.noteTarget(song)
         if not target then return false end
         local lineValues = target.sequence.lines
         local note_column = lineValues[line]:note_column(column)

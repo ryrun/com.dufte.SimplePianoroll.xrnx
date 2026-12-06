@@ -376,6 +376,13 @@ return function(modules)
                                 actions.executeToolAction("histogram", true)
                             end,
                         }),
+                        noteTool("button", {
+                            text = "Sequencer",
+                            width = "100%",
+                            notifier = function()
+                                actions.executeToolAction("sequencer")
+                            end,
+                        }),
                     },
                     dialog.vb:column {
                         style = "group",

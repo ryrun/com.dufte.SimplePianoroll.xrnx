@@ -243,7 +243,8 @@ return function(modules)
         timeline.notesOnStep = {}
         timeline.lastStepOn = nil
         timeline.lastEditPos = nil
-        for _, window in pairs({histogram.histogramObj, auxiliaryUi.dialogVars.setScaleObj, auxiliaryUi.dialogVars.penSettingsObj}) do
+        local dialogs = auxiliaryUi.dialogVars
+        for _, window in pairs({histogram.histogramObj, dialogs.setScaleObj, dialogs.penSettingsObj, dialogs.sequencerObj}) do
             if window.visible then window:close() end
         end
         restoreFollowPlayer()
@@ -696,6 +697,9 @@ return function(modules)
             --end
             if auxiliaryUi.dialogVars.penSettingsObj and auxiliaryUi.dialogVars.penSettingsObj.visible then
                 auxiliaryUi.dialogVars.penSettingsObj:close()
+            end
+            if auxiliaryUi.dialogVars.sequencerObj and auxiliaryUi.dialogVars.sequencerObj.visible then
+                auxiliaryUi.dialogVars.sequencerObj:close()
             end
         end
     end

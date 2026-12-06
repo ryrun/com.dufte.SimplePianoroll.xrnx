@@ -117,6 +117,9 @@ return function(modules)
             if #selection.noteSelection > 0 then
                 return sequencing.quickArp(param1, param2)
             end
+        elseif action == "sequencer" then
+            modules.sequencerDialog.show()
+            return true
         elseif action == "histogram" then
             if #selection.noteSelection > 0 then
                 histogram.showHistogram()

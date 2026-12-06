@@ -57,15 +57,14 @@ return function(modules)
         }
     end
 
-    local function scaleMenuEntries()
+    function module.scaleMenuEntries(selectedIndex, onSelect)
         local entries, groups = {}, {}
         for index, name in ipairs(music.manualScaleNames) do
             local entry = {
                 name = name,
-                selected = index == preferences.manualScale.value,
+                selected = index == selectedIndex,
                 invoke = function()
-                    preferences.manualScale.value = index
-                    module.selectionChanged()
+                    onSelect(index)
                 end,
             }
             if index <= 3 then
@@ -100,7 +99,10 @@ return function(modules)
                 local owner = auxiliaryUi.dialogVars[dialogKey]
                 local button = auxiliaryUi.vbwp[id]
                 if owner and owner.visible and button.visible then
-                    host.app:show_menu(owner, scaleMenuEntries(), button)
+                    host.app:show_menu(owner, module.scaleMenuEntries(preferences.manualScale.value, function(index)
+                        preferences.manualScale.value = index
+                        module.selectionChanged()
+                    end), button)
                 end
             end,
         }

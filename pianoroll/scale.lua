@@ -21,9 +21,9 @@ return function(modules)
         return module.hasActiveScale() and note % 12 == module.currentScaleOffset - 1
     end
 
-    function module.noteInScale(note)
-        local definition = music.scales[module.currentScale]
-        return not definition or definition.pitches[(note - module.currentScaleOffset + 1) % 12] == true
+    function module.noteInScale(note, scaleIndex, root)
+        local definition = music.scales[scaleIndex or module.currentScale]
+        return not definition or definition.pitches[(note - (root or module.currentScaleOffset) + 1) % 12] == true
     end
 
     function module.hasPentatonicScale()
