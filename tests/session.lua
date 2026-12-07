@@ -38,7 +38,7 @@ local function track()
 end
 
 local function instrument()
-    return {name_observable = observable(), plugin_properties = {plugin_device_observable = observable()}}
+    return {name = "", name_observable = observable(), plugin_properties = {plugin_device_observable = observable()}}
 end
 
 local trackA, trackB = track(), track()
@@ -48,6 +48,7 @@ local song = {
     selected_track = trackA,
     selected_pattern_index = 1,
     selected_track_index = 1,
+    sequencer_track_count = 1,
     selected_pattern = {
         number_of_lines = 64,
         number_of_lines_observable = observable(),
@@ -205,7 +206,8 @@ local views = {
     locked_track_label = {update = function() end}, canvas_selection = {visible = true}, canvas_ghosttrack = {visible = true},
     pianorollColumns = {remove_child = function() end}, se = {}, sp = {}, trackcolor = {}, chorddetection = {},
     currentscale = {text = ""}, currentnotes = {}, currentchord = {}, chordprog = {},
-    notepreview = {}, key_state = {}, k1 = {active = false}, k2 = {active = false},
+    notepreview = {}, toolpanelbtn = {}, ghosttracks = {}, ghosttrackmirror = {}, solo = {}, mute = {},
+    key_state = {}, k1 = {active = false}, k2 = {active = false},
 }
 local anonymousControls = {}
 local vb = setmetatable({}, {__index = function(_, kind)
@@ -387,6 +389,13 @@ modules.grid.fillPianoRoll = function() end
 modules.timeline.fillTimeline = function() end
 local refreshNoteControls = modules.controls.refreshNoteControls
 modules.controls.refreshNoteControls = function() end
+local function checkToolPanelColor()
+    for _, visible in ipairs({true, false, true}) do
+        views.toolpanel.visible = visible
+        refreshNoteControls()
+        assert(views.toolpanelbtn.color == (visible and modules.colors.colorStepOn or modules.colors.colorDefault))
+    end
+end
 local defaults = modules.settings.defaultPreferences
 defaults.gridStepSizeW, defaults.gridStepSizeH = 16, 15
 preferences.gridSpacing, preferences.gridHeight = {value = 4}, {value = 24}
@@ -397,7 +406,7 @@ assert(dialogs == 1 and title == "Simple Pianoroll vtest - Beta (a123456)")
 local target = assert(modules.host.noteTarget())
 assert(target.sequence == phraseA and target.lpb == 7 and target.numberOfLines == 23)
 require("pianoroll.pattern")(modules)
-refreshNoteControls()
+checkToolPanelColor()
 assert(views.chorddetection.visible)
 preferences.chordDetection.value = false
 refreshNoteControls()
@@ -765,6 +774,8 @@ require("pianoroll.selection")(modules)
 trackA.visible_note_columns = 2
 trackA.column_is_muted = function() return false end
 song.selected_track, song.selected_track_index = trackA, 1
+preferences.mirroringGhostTrack = {value = false}
+checkToolPanelColor()
 modules.geometry.noteOffset = 0
 dialog.vb, dialog.vbw = vb, views
 views.pianorollColumns.add_child = function(_, button) button.visible = true end

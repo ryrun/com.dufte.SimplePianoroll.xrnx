@@ -229,6 +229,7 @@ return function(modules)
 
         local canEditNotes = host.canEditNotes()
         dialog.setNoteControlsEnabled(canEditNotes)
+        dialog.vbw.toolpanelbtn.color = dialog.vbw.toolpanel.visible and colors.colorStepOn or colors.colorDefault
         local context = host.phraseContext
         dialog.vbw.trackcolor.active = context ~= nil or canEditNotes
         dialog.vbw.instrument_editor.active = not context and canEditNotes or module.phrasePluginEditor() ~= nil
@@ -356,12 +357,6 @@ return function(modules)
             dialog.vbw.mode_pen.color = colors.colorDefault
             dialog.vbw.mode_select.color = colors.colorStepOn
             dialog.vbw.mode_audiopreview.color = colors.colorDefault
-        end
-
-        if dialog.vbw.toolpanel.visible then
-            dialog.vbw.toolpanelbtn.color = colors.colorStepOn
-        else
-            dialog.vbw.toolpanelbtn.color = colors.colorDefault
         end
 
         if timeline.loopingrange then
