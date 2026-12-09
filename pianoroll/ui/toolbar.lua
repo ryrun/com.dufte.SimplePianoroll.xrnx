@@ -82,11 +82,9 @@ return function(modules)
                 dialog.noteControl("button", {
                     bitmap = input.penBitmaps[input.penSubmode],
                     width = 24,
-                    tooltip = "Pen mode (F1)",
+                    tooltip = "Pen mode (F1)\nClick again to switch between Pen and Chord modes",
                     id = "mode_pen",
-                    notifier = function()
-                        input.setNoteEditMode("pen")
-                    end,
+                    notifier = input.pressPenButton,
                 }, true),
                 dialog.noteControl("button", {
                     text = "▾",

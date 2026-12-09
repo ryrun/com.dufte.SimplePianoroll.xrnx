@@ -955,6 +955,10 @@ do
     modules.controls.currentInstrument = 0
 
     for _, inPhrase in ipairs({true, false}) do
+        input.setPenSubmode("normal")
+        input.setNoteEditMode(inPhrase and "select" or "preview")
+        input.pressPenButton()
+        assert(input.penMode and not input.audioPreviewMode and not input.isChordPenMode())
         for _, submode in ipairs({"normal", "chord"}) do
             local data = sequence(8)
             data.visible_note_columns, data.max_note_columns = 2, 2
@@ -968,12 +972,14 @@ do
                 host.noteTarget = function() return targets.forSong(song) end
             end
             modules.grid.noteData = {}
-            input.setPenSubmode(submode)
+            assert(input.isChordPenMode() == (submode == "chord"))
             mouseEvent("down", 50, 64, {{id = "canvas"}})
             mouseEvent("up", 50, 64)
             assert(data:line(4):note_column(1).note_value == 61, tostring(inPhrase) .. " " .. submode .. " " .. data:line(4):note_column(1).note_value)
             assert(data:line(4):note_column(2).note_value == (submode == "chord" and 53 or 121))
+            input.pressPenButton()
         end
+        assert(input.penMode and not input.isChordPenMode())
     end
 
     stamping.chordPainter, stamping.chordPainterUpperNoteLimit = previousChord, previousLimit

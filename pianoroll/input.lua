@@ -47,6 +47,14 @@ return function(modules)
         module.setNoteEditMode("pen")
     end
 
+    function module.pressPenButton()
+        if module.penMode then
+            module.setPenSubmode(module.penSubmode == "chord" and "normal" or "chord")
+        else
+            module.setNoteEditMode("pen")
+        end
+    end
+
     module.audioPreviewMode = false
 
     --table to save last playing note for qwerty playing
