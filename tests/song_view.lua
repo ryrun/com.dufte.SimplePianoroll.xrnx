@@ -69,6 +69,10 @@ local modules = {
     end},
 }
 require("pianoroll.geometry")(modules)
+modules.input.updatePointerModifiers = function(flags)
+    modules.input.modifier.keyControl = flags.control == true
+    modules.input.modifier.keyShift = flags.shift == true
+end
 require("pianoroll.mouse")(modules)
 require("pianoroll.ui.timeline")(modules)
 require("pianoroll.ui.dialog")(modules)
@@ -114,7 +118,7 @@ click("down", 80, "right")
 click("up", 80, "right")
 assert(song.selected_sequence_index == 1)
 click("down", 80)
-click("drag", 70)
+assert(song.selected_sequence_index == 1)
 click("up", 80)
 assert(song.selected_sequence_index == 2 and view.start == 8 and geometry.stepOffset == -8)
 assert(editLine == 1 and view.hasVisibleNeighbors())
@@ -977,10 +981,10 @@ modules.grid.finishDragMeasurement = function() end
 modules.session.finishNoteDrag = function() end
 modules.selection.updateNoteSelection = function(notes) modules.selection.noteSelection = notes or {} end
 local note = {step = 2, line = 2, note = 60, len = 2, ins = 0, column = 1, vel = 64}
-local function foldMouse(kind, x, y, control, direction, button)
+local function foldMouse(kind, x, y, control, direction, button, shift)
     button = button or "left"
     mouse.handleMouse({type = kind, position = {x = x, y = y}, button = button,
-        button_flags = {[button] = kind == "down" or kind == "drag"}, modifier_flags = {control = control},
+        button_flags = {[button] = kind == "down" or kind == "drag"}, modifier_flags = {control = control, shift = shift},
         hover_views = {{id = "canvas"}}, direction = direction})
 end
 local scrolled = 0
@@ -1057,6 +1061,68 @@ for _, context in ipairs({"pattern", "song", "phrase"}) do
             assert(not scrubCursor.visible and #audio == before + 4 and audio[#audio] == "-1:60")
         end
     end
+end
+
+-- Select from either side of the active target, even on a neighboring Song Sequence slot.
+do
+    local originalSequence, originalSlot = song.sequencer.pattern_sequence, song.selected_sequence_index
+    local updateNoteSelection = modules.selection.updateNoteSelection
+    local clearSelection
+    modules.selection.updateNoteSelection = function(notes, clear)
+        clearSelection = clear
+        updateNoteSelection(notes)
+    end
+    modules.input.updatePointerModifiers = function(flags)
+        modules.input.modifier.keyControl = flags.control == true
+        modules.input.modifier.keyShift = flags.shift == true
+    end
+    for _, context in ipairs({"pattern", "song", "phrase"}) do
+        local phrase, songMode = context == "phrase", context == "song"
+        modules.host.phraseContext = phrase and phraseContext or nil
+        modules.host.isPhraseMode = function() return phrase end
+        modules.host.noteTarget = function()
+            return {numberOfLines = 8, tpl = 12, lpb = 4, columns = song.selected_track, isPhrase = phrase}
+        end
+        modules.settings.preferences.songSequenceView.value = songMode
+        if songMode then
+            song.sequencer.pattern_sequence = {2, 2, 2}
+            song.sequencer.pattern_sequence_observable:notify()
+            song.selected_sequence_index = 2
+            view.sync()
+            view.setStart(4)
+        else
+            geometry.stepOffset, geometry.horizontalPhase = -4, 0
+        end
+        mouse.cancelNoteInteraction()
+        previewMode = false
+        local activeSlot = song.selected_sequence_index
+        local insideNote = {step = 2 - geometry.stepOffset, line = 2, note = 60, len = 2, column = 1}
+        modules.grid.noteData = {insideNote}
+        local insideX = geometry.lineToX(insideNote.step - 1, geometry.pixelsPerLine(views.pianorollColumns.width)) + 1
+        for _, pen in ipairs({false, true}) do
+            penMode = pen
+            for _, outsideX in ipairs({5, 145}) do
+                modules.selection.noteSelection = {}
+                foldMouse("down", outsideX, 12, pen)
+                assert(song.selected_sequence_index == activeSlot and mouse.noteGestureActive(), context)
+                foldMouse("drag", insideX, 12, false)
+                assert(scrubCursor.visible and modules.selection.noteSelection[1] == insideNote, context)
+                foldMouse("up", outsideX == 5 and 145 or 5, 12, false)
+                assert(not scrubCursor.visible and not mouse.noteGestureActive(), context)
+                assert(song.selected_sequence_index == activeSlot and modules.selection.noteSelection[1] == insideNote, context)
+            end
+        end
+        penMode = false
+        foldMouse("down", 5, 12, false, nil, nil, true)
+        foldMouse("drag", 16, 12, false)
+        foldMouse("up", 16, 12, false)
+        assert(clearSelection == false and #modules.selection.noteSelection == 0, context)
+        assert(song.selected_sequence_index == activeSlot, context)
+    end
+    modules.selection.updateNoteSelection = updateNoteSelection
+    song.sequencer.pattern_sequence = originalSequence
+    song.sequencer.pattern_sequence_observable:notify()
+    song.selected_sequence_index = originalSlot
 end
 renoise = nativeConstants
 assert(scrolled == 3)

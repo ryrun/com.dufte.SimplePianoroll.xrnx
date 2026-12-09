@@ -175,6 +175,9 @@ return function(modules)
         module.cancelTimelineDrag()
         module.cancelSongScrub()
         module.cancelGridPreview()
+        if module.xypadpos.selectionRectangle and module.xypadpos.dragging then
+            dialog.vbw.canvas_selection.visible = false
+        end
         hideAdjacentResize()
         module.xypadpos = newMouseState()
     end
@@ -1218,48 +1221,63 @@ return function(modules)
         if not wasScrolling then host.tool:add_timer(scrollDraggedNotes, noteDragScrollInterval) end
     end
 
-    local function handlePhraseRectangle(event, x, y, startButton)
+    local function handleSelectionRectangle(event, x, y, startButton, outside)
         local state = module.xypadpos
         if startButton then
             local note
-            for _, view in ipairs(event.hover_views) do
-                note = grid.findNoteByButtonId(view.id)
-                if note then break end
+            if not outside then
+                for _, view in ipairs(event.hover_views) do
+                    note = grid.findNoteByButtonId(view.id)
+                    if note then break end
+                end
             end
-            state.phraseRectangle = {
+            state.selectionRectangle = {
                 button = startButton,
                 note = note,
                 additive = input.modifier.keyShift,
                 startX = event.position.x,
                 startY = event.position.y,
+                outside = outside,
             }
+            if outside then state.gestureActive = true end
             state.nx, state.ny = x, y
             state.previewmode, state.dragging = false, false
             module.updateCursor()
             return true
         end
 
-        local rectangle = state.phraseRectangle
+        local rectangle = state.selectionRectangle
         if not rectangle then return false end
+        if rectangle.outside and (event.type == "move" or event.type == "enter")
+            and event.button_flags and not event.button_flags[rectangle.button] then
+            if state.dragging then dialog.vbw.canvas_selection.visible = false end
+            state.selectionRectangle, state.gestureActive, state.dragging = nil, false, false
+            module.updateCursor()
+            return true
+        end
+        local moved = math.abs(event.position.x - rectangle.startX) > 3
+            or math.abs(event.position.y - rectangle.startY) > 3
         if event.type == "drag" and (event.button == rectangle.button or event.button_flags[rectangle.button]
             or event.button_flags.left) then
-            if state.dragging or math.abs(event.position.x - rectangle.startX) > 3
-                or math.abs(event.position.y - rectangle.startY) > 3 then
+            if state.dragging or moved then
                 drawSelectionRectangle(x, y, rectangle.additive)
             end
             return true
         end
         if event.type == "up" and (event.button == rectangle.button or event.button == "left"
             or not event.button and not event.button_flags[rectangle.button] and not event.button_flags.left) then
-            if state.dragging then
+            state.selectionRectangle = nil
+            if rectangle.outside then state.gestureActive = false end
+            if state.dragging or (rectangle.outside and moved) then
                 drawSelectionRectangle(x, y, rectangle.additive)
                 dialog.vbw.canvas_selection.visible = false
+            elseif rectangle.outside and rectangle.outside.activatePosition then
+                geometry.songView.activateAt(rectangle.outside.activatePosition)
             elseif rectangle.note then
                 selection.updateNoteSelection(rectangle.note, rectangle.note)
             elseif not rectangle.additive then
                 selection.updateNoteSelection(nil, true)
             end
-            state.phraseRectangle = nil
             state.dragging = false
             state.leftClick = false
             module.updateCursor()
@@ -1409,7 +1427,7 @@ return function(modules)
         if phraseMode or (inactiveRow and event.type == "down") then input.updatePointerModifiers(flags) end
         local button = scrubEventButton(event)
         if event.type == "down" then
-            state.ignoredFoldPress = nil
+            state.ignoredOutsidePress = nil
             if inactiveRow and not controls.checkMode("preview") then
                 local pen = controls.checkMode("pen")
                 local control = input.modifier.keyControl or (phraseMode and (flags.meta or flags.super))
@@ -1417,15 +1435,15 @@ return function(modules)
                     or (control and (button == "left" or button == "right"))
                 if not selecting and not (pen and button == "middle") then
                     if button == "right" and #selection.noteSelection > 0 then clearSelectionForEraser() end
-                    state.ignoredFoldPress = true
+                    state.ignoredOutsidePress = true
                     state.gestureActive = false
                     state.mouseCursor = nil
                     module.updateCursor()
                     return
                 end
             end
-        elseif state.ignoredFoldPress then
-            if event.type == "up" then state.ignoredFoldPress = nil end
+        elseif state.ignoredOutsidePress then
+            if event.type == "up" then state.ignoredOutsidePress = nil end
             if event.type == "up" or event.type == "drag" then
                 module.updateCursor()
                 return
@@ -1433,6 +1451,7 @@ return function(modules)
         end
         local songView = geometry.songView
         local songMode = songView and songView.enabled()
+        local position, slot
         if songMode then
             if event.type == "exit" then
                 state.songPointerX = nil
@@ -1451,14 +1470,57 @@ return function(modules)
                 module.updateCursor()
                 return
             end
+            position = songView.positionAtX(event.position.x, dialog.vbw.pianorollColumns.width)
+            slot = position and songView.slotAt(position)
+        end
+        local rectangle = state.selectionRectangle
+        if event.type == "down" or (rectangle and rectangle.outside and event.position) then
             local width = dialog.vbw.pianorollColumns.width
-            local position = songView.positionAtX(event.position.x, width)
+            local x = math.floor(geometry.xToLine(event.position.x, geometry.pixelsPerLine(width))) + 1
+            local outside
+            if rectangle and rectangle.outside and event.type ~= "down" then
+                outside = rectangle.outside
+            elseif event.type == "down" and not controls.checkMode("preview") then
+                local outsideTarget
+                if songMode then
+                    outsideTarget = not slot or slot.index ~= host.song.selected_sequence_index
+                else
+                    local line = x + geometry.stepOffset
+                    outsideTarget = line < 1 or line > host.noteTarget().numberOfLines
+                end
+                if outsideTarget then
+                    input.updatePointerModifiers(flags)
+                    local control = input.modifier.keyControl or (phraseMode and (flags.meta or flags.super))
+                    if (button == "left" and (control or not controls.checkMode("pen"))) or (control and button == "right") then
+                        outside = {
+                            activatePosition = songMode and slot and not inactiveRow and button == "left"
+                                and not control and not input.modifier.keyShift and position or nil,
+                        }
+                    elseif not songMode and button == "left" then
+                        state.ignoredOutsidePress = true
+                        state.gestureActive = false
+                        return
+                    end
+                end
+            end
+            if outside then
+                local y = math.floor(geometry.noteRowAtY(event.position.y))
+                y = geometry.foldedRows() and foldSelectionRow(y) or math.min(geometry.visibleNoteRows(), y)
+                local startButton = event.type == "down" and button or nil
+                if startButton then
+                    module.cancelGridPreview()
+                    hideAdjacentResize()
+                    state.activatingSongSlot = nil
+                end
+                if handleSelectionRectangle(event, x, y, startButton, outside) then return end
+            end
+        end
+        if songMode then
             if event.type == "double" then return end
             if state.activatingSongSlot then
                 if event.type == "up" or event.type == "down" then state.activatingSongSlot = nil end
                 if event.type == "up" or event.type == "drag" then return end
             end
-            local slot = position and songView.slotAt(position)
             if not slot or slot.index ~= host.song.selected_sequence_index then
                 if event.type == "down" then
                     if slot and not inactiveRow then
@@ -1525,13 +1587,13 @@ return function(modules)
                     startButton = button
                 end
             end
-            if startButton or module.xypadpos.phraseRectangle then
+            if startButton or module.xypadpos.selectionRectangle then
                 local column = math.floor(geometry.xToLine(event.position.x, pixelsPerLine)) + 1
                 local row = math.floor(geometry.noteRowAtY(event.position.y))
                 column = geometry.clamp(column, 1, gridWidthScaled)
                 row = geometry.foldedRows() and foldSelectionRow(inactiveRow and math.min(0, row) or row)
                     or geometry.clamp(row, 1, visibleRows)
-                if handlePhraseRectangle(event, column, row, startButton) then return end
+                if handleSelectionRectangle(event, column, row, startButton) then return end
             end
         end
 
