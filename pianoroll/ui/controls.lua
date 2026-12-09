@@ -229,6 +229,9 @@ return function(modules)
 
         local canEditNotes = host.canEditNotes()
         dialog.setNoteControlsEnabled(canEditNotes)
+        local penButton = dialog.vbw.mode_pen
+        local penBitmap = input.penBitmaps[input.penSubmode]
+        if penButton.bitmap ~= penBitmap then penButton.bitmap = penBitmap end
         dialog.vbw.toolpanelbtn.color = dialog.vbw.toolpanel.visible and colors.colorStepOn or colors.colorDefault
         local context = host.phraseContext
         dialog.vbw.trackcolor.active = context ~= nil or canEditNotes

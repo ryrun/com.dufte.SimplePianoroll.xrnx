@@ -10,6 +10,20 @@ return function(modules)
     local dialog = modules.dialog
     local module = modules.penDialog
 
+    local updatingPresetBank = false
+
+    local function selectPresetBank(bank)
+        local views = auxiliaryUi.vbwp
+        updatingPresetBank = true
+        preferences.chordPainterPresetTbl.value = bank
+        views.chordpreset.value = 1
+        views.chordpreset.items = (bank == 2 and chordStamping.chordPainterPresets.chordgun
+            or chordStamping.chordPainterPresets.inbuild).name
+        views.chordpreset.value = bank == 1 and chordStamping.defaultPreset or 1
+        updatingPresetBank = false
+        chordStamping.setupChordPainter()
+    end
+
     --pen settings window
     function module.showPenSettingsDialog()
         if auxiliaryUi.dialogVars.penSettingsContent == nil then
@@ -58,15 +72,7 @@ return function(modules)
                                 "Inbuild",
                                 "Chordgun",
                             },
-                            notifier = function(i)
-                                auxiliaryUi.vbwp.chordpreset.value = 1
-                                preferences.chordPainterPresetTbl.value = i
-                                if i == 2 then
-                                    auxiliaryUi.vbwp.chordpreset.items = chordStamping.chordPainterPresets.chordgun.name
-                                else
-                                    auxiliaryUi.vbwp.chordpreset.items = chordStamping.chordPainterPresets.inbuild.name
-                                end
-                            end
+                            notifier = selectPresetBank
                         },
                         auxiliaryUi.vbp:horizontal_aligner {
                             mode = "justify",
@@ -77,8 +83,9 @@ return function(modules)
                                 id = "chordpreset",
                                 width = 180,
                                 items = chordStamping.chordPainterPresets.inbuild.name,
+                                value = chordStamping.defaultPreset,
                                 notifier = function()
-                                    chordStamping.setupChordPainter()
+                                    if not updatingPresetBank then chordStamping.setupChordPainter() end
                                 end
                             },
                         },
@@ -364,6 +371,7 @@ return function(modules)
                         auxiliaryUi.vbp:row {
                             auxiliaryUi.vbp:checkbox {
                                 id = "chordinscale",
+                                value = chordStamping.chordPainterForceInScale,
                                 notifier = function(b)
                                     chordStamping.chordPainterForceInScale = b
                                 end
@@ -379,7 +387,7 @@ return function(modules)
                                 height = auxiliaryUi.vbc.DEFAULT_DIALOG_BUTTON_HEIGHT,
                                 width = 100,
                                 notifier = function()
-                                    auxiliaryUi.vbwp.chordinscale.value = false
+                                    auxiliaryUi.vbwp.chordinscale.value = true
                                     auxiliaryUi.vbwp.chordupperlimit.value = 120
                                     auxiliaryUi.vbwp.octsub1.color = { 0, 0, 0 }
                                     auxiliaryUi.vbwp.octadd1.color = { 0, 0, 0 }
@@ -391,7 +399,8 @@ return function(modules)
                                     auxiliaryUi.vbwp.p5add2.color = { 0, 0, 0 }
                                     auxiliaryUi.vbwp.dupchrddown.color = { 0, 0, 0 }
                                     auxiliaryUi.vbwp.dupchrdup.color = { 0, 0, 0 }
-                                    auxiliaryUi.vbwp.chordpreset.value = 1
+                                    auxiliaryUi.vbwp.chordpresettbl.value = 1
+                                    auxiliaryUi.vbwp.chordpreset.value = chordStamping.defaultPreset
                                     auxiliaryUi.vbwp.chrdinvers.value = 0
                                     chordStamping.setupChordPainter()
                                 end
@@ -479,13 +488,10 @@ return function(modules)
                 end
             end
             --no chordgun presets? hide
-            if #chordStamping.chordPainterPresets.chordgun.notes > 1 then
-                auxiliaryUi.vbwp.chordpresettbl.visible = true
-                auxiliaryUi.vbwp.chordpresettbl.value = preferences.chordPainterPresetTbl.value
-            else
-                auxiliaryUi.vbwp.chordpresettbl.visible = false
-                auxiliaryUi.vbwp.chordpresettbl.value = 1
-            end
+            local bank = auxiliaryUi.vbwp.chordpresettbl
+            bank.visible = #chordStamping.chordPainterPresets.chordgun.notes > 1
+            local selectedBank = bank.visible and preferences.chordPainterPresetTbl.value or 1
+            if bank.value ~= selectedBank then bank.value = selectedBank end
             --
             auxiliaryUi.dialogVars.penSettingsObj = host.app:show_custom_dialog(
                 "Pen settings - " .. "Simple Pianoroll v" .. host.manifest:property("Version").value,

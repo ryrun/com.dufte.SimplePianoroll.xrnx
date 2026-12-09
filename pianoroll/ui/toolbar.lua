@@ -80,7 +80,7 @@ return function(modules)
                 spacing = -3,
                 style = "panel",
                 dialog.noteControl("button", {
-                    bitmap = "Icons/SampleEd_DrawTool.bmp",
+                    bitmap = input.penBitmaps[input.penSubmode],
                     width = 24,
                     tooltip = "Pen mode (F1)",
                     id = "mode_pen",
@@ -91,9 +91,16 @@ return function(modules)
                 dialog.noteControl("button", {
                     text = "▾",
                     width = 4,
-                    tooltip = "Pen mode settings.",
+                    id = "mode_pen_menu",
+                    tooltip = "Pen modes and settings",
                     notifier = function()
-                        penDialog.showPenSettingsDialog()
+                        host.app:show_menu(dialog.windowObj, {
+                            {name = "Pen Mode", selected = input.penSubmode == "normal",
+                                invoke = function() input.setPenSubmode("normal") end},
+                            {name = "Chord Mode", selected = input.penSubmode == "chord",
+                                invoke = function() input.setPenSubmode("chord") end},
+                            {name = "---Pen Settings…", invoke = penDialog.showPenSettingsDialog},
+                        }, dialog.vbw.mode_pen_menu)
                     end,
                 }, true),
                 dialog.vb:space {

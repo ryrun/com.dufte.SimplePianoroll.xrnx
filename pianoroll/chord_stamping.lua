@@ -1,12 +1,10 @@
 return function(modules)
     local module = modules.chordStamping
-    local preferences = modules.settings.preferences
     local auxiliaryUi = modules.auxiliaryUi
 
-    --edit vars
-    module.chordPainter = { 0 }
-
-    module.chordPainterForceInScale = false
+    module.singleNote = { 0 }
+    module.defaultPreset = 3
+    module.chordPainterForceInScale = true
 
     module.chordPainterUpperNoteLimit = 120
 
@@ -57,6 +55,8 @@ return function(modules)
         }
     }
 
+    module.chordPainter = module.chordPainterPresets.inbuild.notes[module.defaultPreset]
+
     --init chord painter table
     function module.setupChordPainter()
         local idx = auxiliaryUi.vbwp.chordpreset.value
@@ -64,7 +64,7 @@ return function(modules)
         local chord = {}
         local hash = {}
         --switch table
-        if preferences.chordPainterPresetTbl.value == 2 then
+        if auxiliaryUi.vbwp.chordpresettbl.value == 2 then
             presettable = module.chordPainterPresets.chordgun
         end
         --defaul chord presets

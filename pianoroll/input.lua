@@ -32,6 +32,20 @@ return function(modules)
 
     --pen mode
     module.penMode = false
+    module.penSubmode = "normal"
+    module.penBitmaps = {
+        normal = "Icons/SampleEd_DrawTool.bmp",
+        chord = "pianoroll/icons/pen-chord.png",
+    }
+
+    function module.isChordPenMode()
+        return module.penMode and module.penSubmode == "chord"
+    end
+
+    function module.setPenSubmode(submode)
+        module.penSubmode = submode
+        module.setNoteEditMode("pen")
+    end
 
     module.audioPreviewMode = false
 
@@ -744,74 +758,56 @@ return function(modules)
         end
         --loving tracker computer keyboard note playing <3 (returning it back to host is buggy, so do your own)
         if key.note then
-            local row
-            local chord = { 0 }
-            local othernote
-            local note
-            local last_note
-            local restrict = preferences.restrictNotesToScale.value
-            local direction = key.note == 0 and 1 or -1
-            local basePitch
-            if not key.repeated and key.state == "pressed" and modifiers == "" then
-                basePitch = key.note + (key.isMidi and 0 or 12 * host.song.transport.octave)
+            local held = lastKeyboardNote[key.name]
+            if not key.repeated and key.state == "released" and held then
+                lastKeyboardNote[key.name] = nil
+                for pitch in pairs(held) do
+                    local playing = keyboardPreviews[pitch]
+                    playing.count = playing.count - 1
+                    if playing.count == 0 then releaseKeyboardPreview(pitch) end
+                end
+                handled = modifiers == "" or handled
+            elseif not held and not key.repeated and key.state == "pressed" and modifiers == "" then
+                local restrict = preferences.restrictNotesToScale.value
+                local direction = key.note == 0 and 1 or -1
+                local basePitch = key.note + (key.isMidi and 0 or 12 * host.song.transport.octave)
                 if restrict and not scale.noteInScale(basePitch) then
                     basePitch = scale.fitNoteToScale(basePitch, direction)
                 end
-            end
-            --use chord stamping chord as preview, too
-            if preferences.useChordStampingForNotePreview.value then
-                chord = chordStamping.chordPainter
-            end
-            for i = 1, #chord do
-                othernote = false
-                if not key.repeated and key.state == "released" and lastKeyboardNote[key.name .. i] ~= nil then
-                    note = lastKeyboardNote[key.name .. i]
-                    lastKeyboardNote[key.name .. i] = nil
-                    --check if other key playing this note
-                    for k in pairs(lastKeyboardNote) do
-                        if lastKeyboardNote[k] == note then
-                            othernote = true
-                            break
+                local useChord = module.isChordPenMode() and preferences.useChordStampingForNotePreview.value
+                local chord = useChord and chordStamping.chordPainter or chordStamping.singleNote
+                local lastPitch
+                held = {}
+                lastKeyboardNote[key.name] = held
+                for _, offset in ipairs(chord) do
+                    local pitch = basePitch + offset
+                    if useChord then
+                        pitch = editor.modifyNoteValueChord(pitch, lastPitch)
+                        if restrict and not scale.noteInScale(pitch) then
+                            pitch = scale.fitNoteToScale(pitch, direction,
+                                math.min(chordStamping.chordPainterUpperNoteLimit, 119))
                         end
                     end
-                    if not othernote then
-                        releaseKeyboardPreview(note)
-                    end
-                    if modifiers == "" then
-                        handled = true
-                    end
-                elseif basePitch then
-                    note = editor.modifyNoteValueChord(basePitch + chord[i], last_note)
-                    if restrict and not scale.noteInScale(note) then
-                        note = scale.fitNoteToScale(note, direction, math.min(chordStamping.chordPainterUpperNoteLimit, 119))
-                    end
-                    last_note = note
-                    --check if other key playing this note
-                    for k in pairs(lastKeyboardNote) do
-                        if lastKeyboardNote[k] == note then
-                            othernote = true
-                            break
+                    lastPitch = pitch
+                    if not held[pitch] then
+                        held[pitch] = true
+                        local playing = keyboardPreviews[pitch]
+                        if playing then
+                            playing.count = playing.count + 1
+                        else
+                            if phraseMode then timeline.notesPlaying[pitch] = key.velocity or controls.currentNoteVelocity end
+                            keyboardPreviews[pitch] = {
+                                count = 1,
+                                phrase = phraseMode,
+                                release = preview.holdPianoKey(host.song, pitch, key.velocity),
+                            }
                         end
+                        local row = geometry.noteValue2GridRowOffset(pitch)
+                        if row ~= nil then colors.setKeyboardKeyColor(row, true, false) end
                     end
-                    lastKeyboardNote[key.name .. i] = note
-                    row = geometry.noteValue2GridRowOffset(lastKeyboardNote[key.name .. i])
-                    if not othernote then
-                        if phraseMode then timeline.notesPlaying[note] = key.velocity or controls.currentNoteVelocity end
-                        keyboardPreviews[note] = {
-                            phrase = phraseMode,
-                            release = preview.holdPianoKey(host.song, note, key.velocity),
-                        }
-                    end
-                    if row ~= nil then
-                        colors.setKeyboardKeyColor(row, true, false)
-                    end
-                    if #chord > 1 then
-                        keyInfoText = "Play a chord"
-                    else
-                        keyInfoText = "Play a note"
-                    end
-                    handled = true
                 end
+                keyInfoText = #chord > 1 and "Play a chord" or "Play a note"
+                handled = true
             end
         end
 

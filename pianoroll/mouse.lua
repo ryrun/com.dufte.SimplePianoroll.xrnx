@@ -570,11 +570,12 @@ return function(modules)
                 local phraseMode = host.isPhraseMode()
                 local context = host.phraseContext
                 local sample = context and context.phrase.instrument_column_visible and context.sample or 255
-                local chord = chordStamping.chordPainter
+                local useChord = input.isChordPenMode()
+                local chord = useChord and chordStamping.chordPainter or chordStamping.singleNote
                 for cidx = 1, #chord do
                     notesOnLine = {}
                     note_value = pitch + chord[cidx]
-                    note_value = editor.modifyNoteValueChord(note_value, last_note_value)
+                    if useChord then note_value = editor.modifyNoteValueChord(note_value, last_note_value) end
                     if note_value >= 0 and note_value < 120 and not noteDrawn[note_value] then
                         last_note_value = note_value
                         --prevent duplicate notes
@@ -590,7 +591,7 @@ return function(modules)
                         --
                         editor.setUndoDescription("Draw a note ...")
                         --new note on first column, only when only 1 note will being drawn
-                        if not phraseMode and preferences.sortNewNotesMode.value == 2 and #chordStamping.chordPainter == 1 then
+                        if not phraseMode and preferences.sortNewNotesMode.value == 2 and #chord == 1 then
                             --save all notes on current line and remove them
                             for key in pairs(grid.noteData) do
                                 note_data = grid.noteData[key]

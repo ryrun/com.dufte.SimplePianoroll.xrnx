@@ -56,7 +56,7 @@ local modules = {
     dialog = {windowObj = {visible = true}},
     grid = {noteData = {}}, colors = {setNoteColor = function() end, setKeyboardKeyColor = function() end},
     input = {}, timeline = {notesPlaying = {}, notesPlayingLine = {}}, scale = {}, music = {},
-    chordStamping = {chordPainter = {0}, chordPainterUpperNoteLimit = 119},
+    chordStamping = {},
     preview = {stopInstrumentNoteIfPlaying = function() end, triggerNoteOfCurrentInstrument = function() end,
         holdPianoKey = function() end},
     settings = {preferences = {
@@ -69,6 +69,7 @@ local modules = {
 require("pianoroll.pattern")(modules)
 require("pianoroll.music")(modules)
 require("pianoroll.scale")(modules)
+require("pianoroll.chord_stamping")(modules)
 require("pianoroll.editor")(modules)
 require("pianoroll.selection")(modules)
 local pattern, editor = modules.pattern, modules.editor
@@ -810,6 +811,34 @@ assert(key("f1") and modules.input.penMode)
 assert(key("f3") and modules.input.audioPreviewMode)
 assert(key("f2") and not modules.input.audioPreviewMode)
 
+-- Chord preview uses the startup preset and releases the pitches from key-down.
+do
+    local input, stamping = modules.input, modules.chordStamping
+    assert(stamping.chordPainterForceInScale and table.concat(stamping.chordPainter, ",") == "0,4,7")
+    local held = {}
+    local previousHold = modules.preview.holdPianoKey
+    modules.preview.holdPianoKey = function(_, pitch)
+        assert(not held[pitch])
+        held[pitch] = true
+        return function() held[pitch] = nil end
+    end
+    song.transport.octave = 5
+    prefs.useChordStampingForNotePreview.value = true
+    input.setPenSubmode("normal")
+    assert(key("z", "", "pressed", 0) and held[60] and not held[64])
+    assert(key("z", "", "released", 0) and not next(held))
+    input.setPenSubmode("chord")
+    assert(key("f2") and key("f1") and input.isChordPenMode())
+    assert(key("z", "", "pressed", 0) and held[60] and held[64] and held[67])
+    input.setPenSubmode("normal")
+    assert(key("x", "", "pressed", 4) and held[64])
+    assert(key("z", "", "released", 0) and not held[60] and held[64] and not held[67])
+    assert(key("x", "", "released", 4) and not next(held))
+    prefs.useChordStampingForNotePreview.value = false
+    modules.preview.holdPianoKey = previousHold
+    input.setNoteEditMode("select")
+end
+
 -- A held keyboard note and the right arrow enter a note at the Phrase cursor.
 context.editLine = 2
 song.transport.octave = 5
@@ -912,6 +941,49 @@ assert(audio[#audio].velocity == math.min(drawn.vel, 127) / 127)
 mouseEvent("up", 82, 76)
 assertAudioSince(beforeDrawing, "on:61", "off:61", "on:61", "off:61")
 prefs.setVelocityWhenDrawingNotes.value = false
+
+-- Both targets route pen strokes through the same chord settings.
+do
+    local previousPhrase, previousNotes = phrase, modules.grid.noteData
+    local previousSelection = modules.selection.noteSelection
+    local host, input, stamping = modules.host, modules.input, modules.chordStamping
+    local isPhraseMode, noteTarget = host.isPhraseMode, host.noteTarget
+    local previousChord, previousLimit = stamping.chordPainter, stamping.chordPainterUpperNoteLimit
+    stamping.chordPainter, stamping.chordPainterUpperNoteLimit = {0, 4}, 61
+    prefs.sortNewNotesMode = {value = 1}
+    song.instruments = {}
+    modules.controls.currentInstrument = 0
+
+    for _, inPhrase in ipairs({true, false}) do
+        for _, submode in ipairs({"normal", "chord"}) do
+            local data = sequence(8)
+            data.visible_note_columns, data.max_note_columns = 2, 2
+            host.isPhraseMode = function() return inPhrase end
+            if inPhrase then
+                phrase, context.phrase = data, data
+                host.noteTarget = noteTarget
+            else
+                host.phraseContext = nil
+                song.selected_pattern, song.selected_pattern_track, song.selected_track = data, data, data
+                host.noteTarget = function() return targets.forSong(song) end
+            end
+            modules.grid.noteData = {}
+            input.setPenSubmode(submode)
+            mouseEvent("down", 50, 64, {{id = "canvas"}})
+            mouseEvent("up", 50, 64)
+            assert(data:line(4):note_column(1).note_value == 61, tostring(inPhrase) .. " " .. submode .. " " .. data:line(4):note_column(1).note_value)
+            assert(data:line(4):note_column(2).note_value == (submode == "chord" and 53 or 121))
+        end
+    end
+
+    stamping.chordPainter, stamping.chordPainterUpperNoteLimit = previousChord, previousLimit
+    host.isPhraseMode, host.noteTarget, host.phraseContext = isPhraseMode, noteTarget, context
+    song.selected_pattern, song.selected_pattern_track, song.selected_track = songData, songData, songData
+    song.transport.edit_mode = true
+    phrase, context.phrase = previousPhrase, previousPhrase
+    modules.grid.noteData, modules.selection.noteSelection = previousNotes, previousSelection
+    input.setPenSubmode("normal")
+end
 
 -- A folded drag moves each selected note by the same number of folded rows.
 phrase = sequence(8)
