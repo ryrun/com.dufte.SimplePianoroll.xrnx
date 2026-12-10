@@ -105,7 +105,15 @@ return function(modules)
     end
 
     function module.pianoKeyPressed(pitch)
-        return pitch ~= nil and pianoKeyGesture ~= nil and pianoKeyGesture.pitch == pitch
+        local gesture = pianoKeyGesture
+        if pitch == nil or not gesture then return false end
+        if gesture.selectPitch == pitch then return true end
+        if gesture.notes then
+            for _, note in ipairs(gesture.notes) do
+                if note.pitch == pitch then return true end
+            end
+        end
+        return false
     end
 
     local function refreshPianoKeyColor(pitch)
@@ -115,11 +123,16 @@ return function(modules)
     end
 
     local function releasePianoKey(gesture)
-        local pitch = gesture.pitch
-        if gesture.release then gesture.release() end
-        gesture.release = nil
+        local notes = gesture.notes
+        gesture.notes = nil
         gesture.pitch = nil
-        refreshPianoKeyColor(pitch)
+        if notes then
+            for _, note in ipairs(notes) do
+                if note.release then note.release() end
+                refreshPianoKeyColor(note.pitch)
+            end
+        end
+        refreshPianoKeyColor(gesture.selectPitch)
     end
 
     function module.cancelPianoKeys()
@@ -1002,7 +1015,6 @@ return function(modules)
             if input.modifier.keyControl then
                 gesture.selectPitch = pitch
                 gesture.additive = input.modifier.keyShift
-                gesture.pitch = pitch
                 refreshPianoKeyColor(pitch)
                 return
             end
@@ -1016,8 +1028,12 @@ return function(modules)
             releasePianoKey(gesture)
             gesture.pitch = pitch
             if pitch ~= nil then
-                gesture.release = previewModule.holdPianoKey(host.song, pitch)
-                refreshPianoKeyColor(pitch)
+                gesture.notes = {}
+                for _, notePitch in ipairs(input.pianoPreviewPitches(pitch, pitch == 0 and 1 or -1)) do
+                    local release = previewModule.holdPianoKey(host.song, notePitch)
+                    gesture.notes[#gesture.notes + 1] = {pitch = notePitch, release = release}
+                    refreshPianoKeyColor(notePitch)
+                end
             end
         end
     end

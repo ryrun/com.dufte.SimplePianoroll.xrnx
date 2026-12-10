@@ -6,10 +6,13 @@ local selected = {firstC, e}
 local modules = {
     host = {song = {transport = {}}, app = {}, canEditNotes = function() return canEdit end,
         isPhraseMode = function() return false end},
-    input = {}, mouse = {}, geometry = {},
+    input = {}, mouse = {}, geometry = {}, chordStamping = {},
+    editor = {modifyNoteValueChord = function(pitch) return pitch end},
+    session = {refreshStates = {}},
     colors = {}, dialog = {vbw = keys, noteSlider = {value = 0, min = 0, max = 3, pagestep = 3}},
     timeline = {notesPlaying = {}, notesOnStep = {}},
-    settings = {preferences = {swapCtrlAlt = {value = false}, useTrackColorFor = {value = 1}}},
+    settings = {preferences = {swapCtrlAlt = {value = false}, useTrackColorFor = {value = 1},
+        restrictNotesToScale = {value = false}, useChordStampingForNotePreview = {value = true}}},
     preview = {holdPianoKey = function(_, pitch)
         events[#events + 1] = pitch
         return function() events[#events + 1] = -pitch end
@@ -39,6 +42,7 @@ modules.geometry.noteValue2GridRowOffset = function(pitch)
     end
 end
 require("pianoroll.input")(modules)
+require("pianoroll.chord_stamping")(modules)
 require("pianoroll.mouse")(modules)
 require("pianoroll.ui.colors")(modules)
 local colors = modules.colors
@@ -126,6 +130,35 @@ assert(keys.k1.color == "pressed" and keys.k3.color == "white")
 modules.timeline.notesPlaying[60] = nil
 colors.setKeyboardKeyColor(1, false)
 assert(keys.k1.color == "white")
+
+events = {}
+modules.timeline.notesOnStep = {}
+modules.input.setPenSubmode("chord")
+event("down", 1)
+assert(keys.k1.color == "pressed" and keys.k2.color == "pressed")
+event("drag", 2)
+assert(keys.k1.color == "white" and keys.k2.color == "pressed")
+modules.chordStamping.chordPainter = {0, 3, 7}
+event("up", 2)
+assert(table.concat(events, ",") == "60,64,67,-60,-64,-67,64,68,71,-64,-68,-71")
+assert(keys.k2.color == "black")
+
+events = {}
+event("down", 1)
+modules.input.setPenSubmode("normal")
+modules.mouse.cancelPianoKeys()
+assert(table.concat(events, ",") == "60,63,67,-60,-63,-67")
+assert(keys.k1.color == "white")
+
+events = {}
+modules.input.setPenSubmode("chord")
+event("down", 1, {control = true})
+event("up", 1)
+modules.settings.preferences.useChordStampingForNotePreview.value = false
+event("down", 1)
+event("up", 1)
+assert(table.concat(events, ",") == "select,60,-60")
+modules.input.setPenSubmode("normal")
 
 -- Drag past either edge of a scrollable viewport, then release outside it.
 events = {}

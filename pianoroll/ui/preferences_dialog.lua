@@ -1221,7 +1221,7 @@ return function(modules)
                                     bind = preferences.useChordStampingForNotePreview,
                                 },
                                 auxiliaryUi.vbp:text {
-                                    text = "Use chord stamping also for keyboard/midi playing",
+                                    text = "Use chord stamping for mouse, keyboard and MIDI preview",
                                 },
                             },
                             auxiliaryUi.vbp:row {

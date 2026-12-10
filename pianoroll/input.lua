@@ -89,6 +89,30 @@ return function(modules)
         session.refreshStates.refreshControls = true
     end
 
+    function module.pianoPreviewPitches(basePitch, direction)
+        local restrict = preferences.restrictNotesToScale.value
+        if restrict and not scale.noteInScale(basePitch) then
+            basePitch = scale.fitNoteToScale(basePitch, direction)
+        end
+        local useChord = module.isChordPenMode() and preferences.useChordStampingForNotePreview.value
+        if not useChord then return {basePitch} end
+
+        local pitches, seen = {}, {}
+        local lastPitch
+        for _, offset in ipairs(chordStamping.chordPainter) do
+            local pitch = editor.modifyNoteValueChord(basePitch + offset, lastPitch)
+            if restrict and not scale.noteInScale(pitch) then
+                pitch = scale.fitNoteToScale(pitch, direction, math.min(chordStamping.chordPainterUpperNoteLimit, 119))
+            end
+            lastPitch = pitch
+            if pitch >= 0 and pitch < 120 and not seen[pitch] then
+                seen[pitch] = true
+                pitches[#pitches + 1] = pitch
+            end
+        end
+        return pitches
+    end
+
     local isMac = os.platform and os.platform() == "MACINTOSH"
 
     function module.updateModifiers(flags)
@@ -776,45 +800,28 @@ return function(modules)
                 end
                 handled = modifiers == "" or handled
             elseif not held and not key.repeated and key.state == "pressed" and modifiers == "" then
-                local restrict = preferences.restrictNotesToScale.value
                 local direction = key.note == 0 and 1 or -1
                 local basePitch = key.note + (key.isMidi and 0 or 12 * host.song.transport.octave)
-                if restrict and not scale.noteInScale(basePitch) then
-                    basePitch = scale.fitNoteToScale(basePitch, direction)
-                end
-                local useChord = module.isChordPenMode() and preferences.useChordStampingForNotePreview.value
-                local chord = useChord and chordStamping.chordPainter or chordStamping.singleNote
-                local lastPitch
+                local pitches = module.pianoPreviewPitches(basePitch, direction)
                 held = {}
                 lastKeyboardNote[key.name] = held
-                for _, offset in ipairs(chord) do
-                    local pitch = basePitch + offset
-                    if useChord then
-                        pitch = editor.modifyNoteValueChord(pitch, lastPitch)
-                        if restrict and not scale.noteInScale(pitch) then
-                            pitch = scale.fitNoteToScale(pitch, direction,
-                                math.min(chordStamping.chordPainterUpperNoteLimit, 119))
-                        end
+                for _, pitch in ipairs(pitches) do
+                    held[pitch] = true
+                    local playing = keyboardPreviews[pitch]
+                    if playing then
+                        playing.count = playing.count + 1
+                    else
+                        if phraseMode then timeline.notesPlaying[pitch] = key.velocity or controls.currentNoteVelocity end
+                        keyboardPreviews[pitch] = {
+                            count = 1,
+                            phrase = phraseMode,
+                            release = preview.holdPianoKey(host.song, pitch, key.velocity),
+                        }
                     end
-                    lastPitch = pitch
-                    if not held[pitch] then
-                        held[pitch] = true
-                        local playing = keyboardPreviews[pitch]
-                        if playing then
-                            playing.count = playing.count + 1
-                        else
-                            if phraseMode then timeline.notesPlaying[pitch] = key.velocity or controls.currentNoteVelocity end
-                            keyboardPreviews[pitch] = {
-                                count = 1,
-                                phrase = phraseMode,
-                                release = preview.holdPianoKey(host.song, pitch, key.velocity),
-                            }
-                        end
-                        local row = geometry.noteValue2GridRowOffset(pitch)
-                        if row ~= nil then colors.setKeyboardKeyColor(row, true, false) end
-                    end
+                    local row = geometry.noteValue2GridRowOffset(pitch)
+                    if row ~= nil then colors.setKeyboardKeyColor(row, true, false) end
                 end
-                keyInfoText = #chord > 1 and "Play a chord" or "Play a note"
+                keyInfoText = #pitches > 1 and "Play a chord" or "Play a note"
                 handled = true
             end
         end
