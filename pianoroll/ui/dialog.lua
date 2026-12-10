@@ -636,7 +636,7 @@ return function(modules)
             module.vb:stack {
                 id = "pianorollColumns",
                 mouse_events = {
-                    "enter", "exit", "move", "drag", "down", "up", "double", "wheel"
+                    "enter", "exit", "move", "drag", "down", "up", "wheel"
                 },
                 mouse_handler = mouse.handleMouse,
                 cursor = "default",
