@@ -452,36 +452,50 @@ return function(modules)
         session.refreshStates.refreshTimeline = false
     end
 
-    --highlight each note on the current playback pos
-    local function highlightNotesOnStep(step, highlight)
-        local rows = {}
-        local n = 0
-        module.notesOnStep = {}
-        local notes = grid.noteOnStep[step]
-        if notes then
-            for _, note in pairs(notes) do
-                if grid.noteData[note.index] == note.data then
-                    if highlight then
-                        n = n + 1
-                        module.notesOnStep[n] = note.note
-                    end
-                    rows[note.row] = note.note
-                    if not selection.noteInSelection(note.data) then
-                        colors.setNoteColor(note.data, highlight)
-                    end
+    local highlightedRows, highlightedNotes = {}, {}
+    local previousStep, previousIndex, previousRevision
+
+    local function refreshPlaybackHighlights(step)
+        module.lastStepOn = step
+        local index, revision = grid.noteOnStep, grid.playbackIndexRevision
+        if previousStep == step and previousIndex == index and previousRevision == revision then return end
+        previousStep, previousIndex, previousRevision = step, index, revision
+
+        local rows, notes, pitches = {}, {}, {}
+        local entries = step and index[step]
+        if entries then
+            for _, entry in pairs(entries) do
+                if grid.noteData[entry.index] == entry.data then
+                    pitches[#pitches + 1] = entry.note
+                    rows[entry.row] = true
+                    notes[entry.index] = entry.data
                 end
             end
         end
-        --color rows and keyboard
-        for key in pairs(rows) do
-            colors.setKeyboardKeyColor(key, false, highlight)
+
+        for key, note in pairs(highlightedNotes) do
+            if notes[key] ~= note and grid.noteData[key] == note and not selection.noteInSelection(note) then
+                colors.setNoteColor(note, false)
+            end
         end
+        for _, note in pairs(notes) do
+            if not selection.noteInSelection(note) then colors.setNoteColor(note, true) end
+        end
+        module.notesOnStep = pitches
+        for row in pairs(highlightedRows) do
+            if not rows[row] then colors.setKeyboardKeyColor(row, false, false) end
+        end
+        for row in pairs(rows) do
+            colors.setKeyboardKeyColor(row, false, true)
+        end
+        highlightedRows, highlightedNotes = rows, notes
         session.refreshStates.refreshChordDetection = true
     end
 
     --refresh playback pos indicator
     function module.refreshPlaybackPosIndicator(follow)
         if host.isPhraseMode() then
+            refreshPlaybackHighlights(nil)
             dialog.vbw.sp.visible = false
             return
         end
@@ -503,15 +517,11 @@ return function(modules)
                     module.refreshPositionSteps()
                     step = position - songView.start + 1
                 end
-                if slot.index == host.song.selected_sequence_index and step >= 1 and step <= gW then
+                if slot.index == host.song.selected_sequence_index then
                     activeStep = step
                 end
             end
-            if module.lastStepOn ~= activeStep then
-                if module.lastStepOn then highlightNotesOnStep(module.lastStepOn, false) end
-                module.lastStepOn = activeStep
-                if activeStep then highlightNotesOnStep(activeStep, true) end
-            end
+            refreshPlaybackHighlights(activeStep)
             showPlayPosition(positionLayout(), step)
             return
         end
@@ -527,23 +537,11 @@ return function(modules)
                 module.refreshPositionSteps()
                 step = line - geometry.stepOffset
             end
-            if module.lastStepOn ~= step then
-                if module.lastStepOn then highlightNotesOnStep(module.lastStepOn, false) end
-                module.lastStepOn = step
-                highlightNotesOnStep(step, true)
-            end
+            refreshPlaybackHighlights(step)
             showPlayPosition(positionLayout(), step)
-
         else
             setPositionMarker(dialog.vbw.sp, "position_play")
-            if #module.notesOnStep > 0 then
-                module.notesOnStep = {}
-                session.refreshStates.refreshChordDetection = true
-            end
-            if module.lastStepOn then
-                highlightNotesOnStep(module.lastStepOn, false)
-                module.lastStepOn = nil
-            end
+            refreshPlaybackHighlights(nil)
         end
     end
 

@@ -1220,3 +1220,84 @@ do
     dragEvent("move", center, false)
     assert(not mouse.noteGestureActive() and #audio == before + 2 and audio[#audio] == "-1:60")
 end
+
+-- Playback highlights use the active sequence entry even when the marker is offscreen.
+do
+    local grid = modules.grid
+    local keys, keyUpdates = {}, 0
+    modules.colors.setKeyboardKeyColor = function(row, _, highlighted)
+        if row < 1 or row > geometry.gridHeight then return end
+        keys[row] = highlighted
+        keyUpdates = keyUpdates + 1
+    end
+    modules.selection.noteInSelection = function() return false end
+    modules.music, modules.scale = {}, {}
+    require("pianoroll.music")(modules)
+    require("pianoroll.scale")(modules)
+    views.currentnotes, views.currentchord, views.chordprog = {}, {}, {}
+
+    geometry.resetHorizontalViewport()
+    modules.settings.preferences.songSequenceView.value = true
+    modules.settings.preferences.gridXZoom.value = 2
+    song.sequencer.pattern_sequence = {3, 3, 3}
+    song.sequencer.pattern_sequence_observable:notify()
+    song.selected_sequence_index = 2
+    view.sync()
+    view.setStart(view.slots[2].start + 20)
+    grid.noteData, grid.noteOnStep, grid.playbackIndexRevision = {}, {}, 1
+
+    local function entry(key, pitch, row)
+        local data = {note = pitch}
+        grid.noteData[key] = data
+        return {index = key, data = data, note = pitch, row = row}
+    end
+
+    local leftStep, rightStep = 1 - geometry.stepOffset, 64 - geometry.stepOffset
+    local entries = {entry("root", 60, 1), entry("third", 76, -120), entry("fifth", 67, 3)}
+    grid.noteOnStep[leftStep], grid.noteOnStep[rightStep] = entries, entries
+    timeline.notesPlaying = {}
+    song.transport.playing, song.transport.follow_player = true, false
+    song.transport.playback_pos = {sequence = 2, line = 1}
+    timeline.refreshPlaybackPosIndicator(false)
+    assert(not views.sp.visible and keys[1] and not keys[2] and keys[3])
+    modules.scale.refreshDetectedChord()
+    assert(views.currentnotes.text == "C,G,E" and views.currentchord.text ~= "-")
+    assert(timeline.notesOnStep[2] == 76, "Chord analysis must preserve absolute playback pitches")
+    local updates = keyUpdates
+    timeline.refreshPlaybackPosIndicator(false)
+    assert(keyUpdates == updates, "Unchanged playback should reuse the highlights")
+
+    entries[1] = entry("root", 61, 4)
+    grid.playbackIndexRevision = 2
+    timeline.refreshPlaybackPosIndicator(false)
+    assert(not keys[1] and keys[4] and #timeline.notesOnStep == 3)
+    song.transport.playback_pos.line = 64
+    timeline.refreshPlaybackPosIndicator(false)
+    assert(not views.sp.visible and keys[4])
+
+    for _, other in ipairs({1, 3}) do
+        song.transport.playback_pos.sequence = other
+        timeline.refreshPlaybackPosIndicator(false)
+        assert(not timeline.lastStepOn and not keys[4] and not keys[2] and not keys[3])
+        modules.scale.refreshDetectedChord()
+        assert(views.currentnotes.text == "-" and views.currentchord.text == "-")
+        song.transport.playback_pos.sequence = 2
+        timeline.refreshPlaybackPosIndicator(false)
+        assert(keys[4])
+    end
+
+    modules.settings.preferences.songSequenceView.value = false
+    song.selected_pattern_index = 3
+    function song.sequencer:pattern(sequence) return self.pattern_sequence[sequence] end
+    song.transport.playback_pos.line = 1
+    timeline.refreshPlaybackPosIndicator(false)
+    assert(keys[4])
+    entries[1] = entry("root", 62, 5)
+    grid.playbackIndexRevision = 3
+    timeline.refreshPlaybackPosIndicator(false)
+    assert(not keys[4] and keys[5])
+
+    song.transport.playing = false
+    timeline.refreshPlaybackPosIndicator(false)
+    assert(not keys[5] and #timeline.notesOnStep == 0)
+end

@@ -16,6 +16,7 @@ return function(modules)
     local noteLane = modules.noteLane
     local ghostLayer = require("pianoroll.ui.ghost_layer")(modules)
 
+    module.playbackIndexRevision = 0
     module.noteOnStep = {}
     local playbackEntries = {}
 
@@ -352,6 +353,7 @@ return function(modules)
 
     --enable a note button, when its visible, set correct length of the button
     function module.drawNotesToGrid(allNotes, reusableViews)
+        module.playbackIndexRevision = module.playbackIndexRevision + 1
         local target = host.noteTarget()
         local ticksPerLine = target.tpl
         local l_song_st = target.columns
@@ -932,6 +934,7 @@ return function(modules)
         module.clearNoteButtons()
 
         --reset vars
+        timeline.lastStepOn = nil
         module.noteOnStep = {}
         playbackEntries = {}
         module.noteData = {}
@@ -950,7 +953,6 @@ return function(modules)
         if not quickRefresh then
             scale.usedNoteIndices = {}
             colors.defaultColor = {}
-            timeline.lastStepOn = nil
             timeline.lastEditPos = nil
             session.refreshStates.refreshPianoRollNeeded = false
             --show keyboard info bar

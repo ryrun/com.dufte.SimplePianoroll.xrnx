@@ -184,7 +184,7 @@ return function(modules)
         end
         --no notes found, current notes on step?
         if not phraseMode and #rawnotes == 0 and #timeline.notesOnStep > 0 then
-            rawnotes = timeline.notesOnStep
+            for index, pitch in ipairs(timeline.notesOnStep) do rawnotes[index] = pitch end
         end
         --no notes?
         if #rawnotes > 0 then
