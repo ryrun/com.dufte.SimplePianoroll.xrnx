@@ -300,27 +300,47 @@ local function testRedraw()
     }
     prefs.gridVLines = {value = 1}
     geometry.stepOffset = 0
-    local primary, secondary = {}, {}
-    for _, visibleLines in ipairs({80, 81, 256}) do
+    local primary, embossColor = {}, {}
+    for _, sample in ipairs({{80, 1}, {81, 2}, {256, 4}}) do
+        local visibleLines, skip = sample[1], sample[2]
         prefs.gridXZoom.value = (visibleLines - 0.25) / geometry.gridWidth
         local pixelsPerLine = views.canvas.width / visibleLines
-        recorded = {lines = {}}
-        modules.dialog.drawVerticalGrid(canvas, visibleLines, pixelsPerLine, 100, primary, secondary)
-        assert(recorded.lines[math.floor(pixelsPerLine + 0.5)] == (visibleLines == 80 and primary or secondary))
-        assert(recorded.lines[0] == primary)
-        for line = 0, visibleLines do assert(recorded.lines[math.floor(line * pixelsPerLine + 0.5)]) end
+        local raster = {scale = pixelsPerLine, offset = 0, phase = 0, lpb = 4}
+        for _, emboss in ipairs({false, true}) do
+            local color, shift = primary, 0
+            if emboss then color, shift = embossColor, 1 end
+            recorded = {lines = {}}
+            modules.dialog.drawVerticalGrid(canvas, visibleLines, 100, color, raster, emboss)
+            local draws = 0
+            for _ in pairs(recorded.lines) do draws = draws + 1 end
+            assert(draws == math.floor(visibleLines / skip) + 1)
+            for line = 0, visibleLines do
+                local x = math.floor(line * pixelsPerLine + 0.5) + shift
+                assert(recorded.lines[x] == (line % skip == 0 and color or nil))
+            end
+        end
     end
 
-    -- Base and beat passes paint each vertical line once.
-    prefs.gridVLines.value = 2
+    -- Base and beat passes paint each aligned column once, even with a scrolled raster and odd LPB.
     prefs.oddBarsShadingAmount = {value = 0}
     prefs.outOfNoteScaleShadingAmount = {value = 0}
     modules.colors.shadeColor = function() return primary end
-    recorded = {lines = {}}
-    modules.dialog.drawVerticalGrid(canvas, 16, 8, 100, primary, secondary, 0, 0, 4)
-    assert(recorded.lines[0] == nil and recorded.lines[8] ~= nil)
-    modules.dialog.drawBarBeatGrid(canvas, 16, 8, 100, 4, 0, 0)
-    for line = 0, 16 do assert(recorded.lines[line * 8]) end
+    for _, sample in ipairs({{64, 1}, {256, 5}}) do
+        local visibleLines, skip = sample[1], sample[2]
+        prefs.gridXZoom.value = visibleLines / geometry.gridWidth
+        local pixelsPerLine = geometry.pixelsPerLine(1024)
+        local raster = {scale = pixelsPerLine, offset = -1, phase = 0.25, lpb = 5}
+        for _, mode in ipairs({2, 3}) do
+            prefs.gridVLines.value = mode
+            recorded = {lines = {}}
+            modules.dialog.drawVerticalGrid(canvas, visibleLines, 100, primary, raster)
+            modules.dialog.drawBarBeatGrid(canvas, visibleLines, pixelsPerLine, 100, 5, raster.offset, raster.phase)
+            for line = 0, visibleLines do
+                local x = math.floor((line - raster.phase) * pixelsPerLine + 0.5)
+                assert(recorded.lines[x] == ((line - 1) % skip == 0 and primary or nil))
+            end
+        end
+    end
     prefs.gridVLines.value = 1
 
     -- Lines near both viewport edges use the same scroll phase and snap to whole pixels.
@@ -330,7 +350,8 @@ local function testRedraw()
     assert(geometry.stepOffset == 14 and geometry.horizontalColumns() == 64)
     local pixelsPerLine = geometry.pixelsPerLine(1024)
     recorded = {lines = {}}
-    modules.dialog.drawVerticalGrid(canvas, 64, pixelsPerLine, 100, primary, secondary)
+    modules.dialog.drawVerticalGrid(canvas, 64, 100, primary,
+        {scale = pixelsPerLine, offset = geometry.stepOffset, phase = geometry.horizontalPhase, lpb = 4})
     assert(recorded.lines[math.floor(0.75 * pixelsPerLine + 0.5)]
         and recorded.lines[math.floor(62.75 * pixelsPerLine + 0.5)])
     grid.drawNotesToGrid({

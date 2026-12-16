@@ -37,7 +37,7 @@ local modules = {
     host = {song = {selected_sequence_index = 1}, noteTarget = function() return target end,
         canEditNotes = function() return true end},
     dialog = {vb = vb, vbw = {note_lane_toggle = {}}},
-    geometry = {gridWidth = 10, noteOffset = 48},
+    geometry = {gridWidth = 10, gridStepSizeW = 10, noteOffset = 48},
     grid = {noteData = {}, noteOnStep = {}, recordCanvasRender = function() end},
     colors = {colorBaseGridColor = {12, 12, 12}, colorStepOn = {40, 50, 60}},
     settings = {preferences = {showNoteLane = {value = false}, gridXZoom = {value = 1},
@@ -303,9 +303,11 @@ lane.refresh()
 local background = graph.children[1]
 local horizontalLineColor = {8, 8, 8}
 modules.colors.shadeColor = function(color, shade) return shade == 0.35 and horizontalLineColor or color end
-dialog.drawVerticalGrid = function(_, _, scale, _, _, _, offset, phase)
-    local laneX = background.origin.x + geometry.lineToX(-offset, scale, phase)
-    assert(math.abs(laneX + geometry.gridViewportPixel(scale)) < 1e-9)
+local drawVerticalGrid = dialog.drawVerticalGrid
+dialog.drawVerticalGrid = function(context, lines, height, color, raster, emboss)
+    local laneX = background.origin.x + geometry.lineToX(-raster.offset, raster.scale, raster.phase)
+    assert(math.abs(laneX + geometry.gridViewportPixel(raster.scale)) < 1e-9)
+    drawVerticalGrid(context, lines, height, color, raster, emboss)
 end
 dialog.drawBarBeatGrid = function(_, _, scale, _, lpb, offset, phase)
     local laneX = background.origin.x + geometry.lineToX(-offset, scale, phase)

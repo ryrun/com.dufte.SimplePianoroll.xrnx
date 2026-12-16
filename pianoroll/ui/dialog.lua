@@ -74,33 +74,18 @@ return function(modules)
         context:stroke()
     end
 
-    function module.drawVerticalGrid(context, visibleLines, pixelsPerLine, height, primaryColor, secondaryColor,
-            offset, phase, lpb)
-        offset = offset or geometry.stepOffset
-        local skip = geometry.computeAlignedGridSkipX(nil, lpb)
+    function module.drawVerticalGrid(context, visibleLines, height, color, raster, emboss)
+        local skip = geometry.computeAlignedGridSkipX(nil, raster.lpb)
         local mode = preferences.gridVLines.value
-        local beatLines = mode == 2 or mode == 3
-        local beats = lpb or host.noteTarget().lpb
-        local color
-        for line = 0, visibleLines do
-            local absoluteLine = line + offset
-            -- The beat pass paints these columns opaquely after the base grid.
-            if not beatLines or absoluteLine % beats ~= 0 then
-                local lineColor = absoluteLine % skip == 0 and primaryColor or secondaryColor
-                local x = math.floor(geometry.lineToX(line, pixelsPerLine, phase) + 0.5)
-                if lineColor ~= color then
-                    color = lineColor
-                    context.fill_color = color
-                end
-                context:fill_rect(x, 0, 1, height)
+        -- The beat pass paints these columns opaquely after the base grid.
+        local beats = not emboss and (mode == 2 or mode == 3) and raster.lpb
+        local shift = emboss and 1 or 0
+        context.fill_color = color
+        for line = -raster.offset % skip, visibleLines, skip do
+            if not beats or (line + raster.offset) % beats ~= 0 then
+                local x = math.floor(geometry.lineToX(line, raster.scale, raster.phase) + 0.5)
+                context:fill_rect(x + shift, 0, 1, height)
             end
-        end
-    end
-
-    function module.drawVerticalEmboss(context, visibleLines, pixelsPerLine, height, phase)
-        for line = 0, visibleLines do
-            local x = math.floor(geometry.lineToX(line, pixelsPerLine, phase) + 0.5) + 1
-            context:fill_rect(x, 0, 1, height)
         end
     end
 
@@ -559,16 +544,13 @@ return function(modules)
                 context:fill_rect(0, y * h, canvasWidth, 1)
             end
 
-            local secondaryLineColor = colors.shadeColor(colors.colorBaseGridColor,
-                preferences.outOfNoteScaleShadingAmount.value + 0.1)
-            module.drawVerticalGrid(context, gW, w, h * gH, primaryLineColor, secondaryLineColor,
-                raster.offset, rasterPhase, raster.lpb)
+            module.drawVerticalGrid(context, gW, h * gH, primaryLineColor, raster)
 
             if mark then before = mark("canvas.grid.base_lines", before) end
             --simple 3d emboss effect
             if preferences.gridEmbossEffectAmount.value > 0 then
-                context.fill_color = { 255, 255, 255, 30 * preferences.gridEmbossEffectAmount.value }
-                module.drawVerticalEmboss(context, gW, w, h * gH, rasterPhase)
+                local embossColor = {255, 255, 255, 30 * preferences.gridEmbossEffectAmount.value}
+                module.drawVerticalGrid(context, gW, h * gH, embossColor, raster, true)
                 for y = 0, gH do
                     context:fill_rect(0, (y + 1) * h + 1, canvasWidth, 1)
                 end

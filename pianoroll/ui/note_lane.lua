@@ -129,12 +129,9 @@ return function(modules)
         if raster.lpb then
             local lines = math.ceil(raster.phase + context.size.width / raster.scale - 1e-9)
             local primary = colors.shadeColor(colors.colorBaseGridColor, raster.shading + 0.2)
-            local secondary = colors.shadeColor(colors.colorBaseGridColor, raster.shading + 0.1)
-            dialog.drawVerticalGrid(context, lines, raster.scale, height, primary, secondary,
-                raster.offset, raster.phase, raster.lpb)
+            dialog.drawVerticalGrid(context, lines, height, primary, raster)
             if embossColor then
-                context.fill_color = embossColor
-                dialog.drawVerticalEmboss(context, lines, raster.scale, height, raster.phase)
+                dialog.drawVerticalGrid(context, lines, height, embossColor, raster, true)
             end
             dialog.drawBarBeatGrid(context, lines, raster.scale, height, raster.lpb, raster.offset, raster.phase)
         end
