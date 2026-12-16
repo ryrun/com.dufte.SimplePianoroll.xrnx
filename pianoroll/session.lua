@@ -79,6 +79,7 @@ return function(modules)
     end
 
     local function cancelNoteDrag()
+        if mouse.finishNoteBrush then mouse.finishNoteBrush() end
         mouse.cancelNoteDragScroll()
         mouse.cancelPianoKeys()
         mouse.cancelTimelineDrag()

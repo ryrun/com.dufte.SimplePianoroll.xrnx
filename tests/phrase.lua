@@ -52,7 +52,7 @@ local modules = {
         phraseContext = {phrase = phrase, editLine = 1},
         noteTarget = function() return targets.forPhrase(song, instrument, phrase) end,
     },
-    pattern = {}, editor = {}, controls = {}, selection = {}, mouse = {xypadpos = {}},
+    pattern = {}, editor = {}, controls = {}, selection = {}, mouse = {xypadpos = {}}, noteBrush = {},
     dialog = {windowObj = {visible = true}},
     grid = {noteData = {}}, colors = {setNoteColor = function() end, setKeyboardKeyColor = function() end},
     input = {}, timeline = {notesPlaying = {}, notesPlayingLine = {}}, scale = {}, music = {},
@@ -554,6 +554,7 @@ os.platform = function() return "MACINTOSH" end
 require("pianoroll.input")(modules)
 os.platform = savedPlatform
 require("pianoroll.ui.controls")(modules)
+require("pianoroll.note_brush")(modules)
 require("pianoroll.mouse")(modules)
 
 local function mouseEvent(kind, x, y, hovered, flags, button)
@@ -959,7 +960,7 @@ do
         input.setNoteEditMode(inPhrase and "select" or "preview")
         input.pressPenButton()
         assert(input.penMode and not input.audioPreviewMode and not input.isChordPenMode())
-        for _, submode in ipairs({"normal", "chord"}) do
+        for _, submode in ipairs({"normal", "brush", "chord"}) do
             local data = sequence(8)
             data.visible_note_columns, data.max_note_columns = 2, 2
             host.isPhraseMode = function() return inPhrase end
@@ -972,11 +973,43 @@ do
                 host.noteTarget = function() return targets.forSong(song) end
             end
             modules.grid.noteData = {}
+            assert(input.isBrushPenMode() == (submode == "brush"))
             assert(input.isChordPenMode() == (submode == "chord"))
-            mouseEvent("down", 50, 64, {{id = "canvas"}})
-            mouseEvent("up", 50, 64)
-            assert(data:line(4):note_column(1).note_value == 61, tostring(inPhrase) .. " " .. submode .. " " .. data:line(4):note_column(1).note_value)
-            assert(data:line(4):note_column(2).note_value == (submode == "chord" and 53 or 121))
+            if submode == "brush" then
+                local controls = modules.controls
+                local selection = modules.selection.noteSelection
+                local selectedNote, selectionSize = selection[1], #selection
+                local length = controls.currentNoteLength
+                local oldUndo = song.describe_undo
+                local oldPause = modules.session.pauseFollowPlayerWhileEditing
+                local undoCount = 0
+                song.describe_undo = function() undoCount = undoCount + 1 end
+                modules.session.pauseFollowPlayerWhileEditing = function() end
+                controls.currentNoteLength = 1
+                mouseEvent("down", 50, 64, {{id = "canvas"}})
+                assert(data:line(4):note_column(1).note_value == 61)
+                mouseEvent("drag", 200, -30)
+                for line = 4, 8 do assert(data:line(line):note_column(1).note_value == 61) end
+                mouseEvent("drag", 10, 64)
+                assert(data:line(4):note_column(1).note_value == 61)
+                assert(data:line(5):note_column(1).note_value == 120)
+                assert(data:line(6):note_column(1).note_value == 121)
+                mouseEvent("drag", 82, 90)
+                assert(data:line(6):note_column(1).note_value == 61)
+                mouseEvent("up", 82, 90)
+                assert(not modules.mouse.xypadpos.brushPress)
+                assert(modules.selection.noteSelection == selection and undoCount == 1)
+                assert(#selection == selectionSize and selection[1] == selectedNote)
+                assert(data:line(7):note_column(1).note_value == 120)
+                controls.currentNoteLength, song.describe_undo = length, oldUndo
+                modules.session.pauseFollowPlayerWhileEditing = oldPause
+            else
+                mouseEvent("down", 50, 64, {{id = "canvas"}})
+                mouseEvent("up", 50, 64)
+                assert(data:line(4):note_column(1).note_value == 61,
+                    tostring(inPhrase) .. " " .. submode .. " " .. data:line(4):note_column(1).note_value)
+                assert(data:line(4):note_column(2).note_value == (submode == "chord" and 53 or 121))
+            end
             input.pressPenButton()
         end
         assert(input.penMode and not input.isChordPenMode())
@@ -989,6 +1022,42 @@ do
     phrase, context.phrase = previousPhrase, previousPhrase
     modules.grid.noteData, modules.selection.noteSelection = previousNotes, previousSelection
     input.setPenSubmode("normal")
+end
+
+do
+    local data = sequence(12)
+    data.visible_note_columns, data.delay_column_visible = 2, true
+    local target = targets.forPhrase(song, instrument, data)
+    local brush = modules.noteBrush
+    local settings = {
+        pitch = 60, length = 2, delay = 0x20, endDelay = 0x60,
+        velocity = 64, endVelocity = 255, pan = 255, instrument = 3,
+    }
+    data:line(7):note_column(2).note_value = 60
+    data:line(8):note_column(2).note_value = 120
+    local stroke = assert(brush.start(song, target, 2, settings, function() end))
+    local changed = brush.update(stroke, 12)
+    assert(changed)
+    assert(#stroke.notes == 2, "Stop at an existing note of the same pitch")
+    assert(data:line(2):note_column(1).delay_string == "20")
+    assert(data:line(4):note_column(1).note_value == 120)
+    assert(data:line(4):note_column(1).delay_string == "60")
+    assert(data:line(4):note_column(2).note_value == 60)
+    assert(data:line(4):note_column(2).delay_string == "60")
+    assert(data:line(4):note_column(2).instrument_value == 3)
+    changed = brush.update(stroke, 1)
+    assert(changed)
+    assert(data:line(4):note_column(2).is_empty)
+    assert(data:line(4):note_column(1).delay_string == "60")
+    assert(data:line(7):note_column(2).note_value == 60 and data:line(8):note_column(2).note_value == 120)
+
+    -- An edit received while the brush is held keeps ownership of its cell.
+    changed = brush.update(stroke, 5)
+    assert(changed and #stroke.notes == 2)
+    data:line(4):note_column(2).instrument_value = 5
+    local active
+    changed, active = brush.update(stroke, 1)
+    assert(not changed and not active and data:line(4):note_column(2).instrument_value == 5)
 end
 
 -- A folded drag moves each selected note by the same number of folded rows.

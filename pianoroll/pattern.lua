@@ -139,7 +139,7 @@ return function(modules)
     end
 
     --search for a column, which have enough space for the line and length of a new note
-    function module.returnColumnWhenEnoughSpaceForNote(song, line, len, dly, end_dly, preserveEnd, target)
+    function module.returnColumnWhenEnoughSpaceForNote(song, line, len, dly, end_dly, preserveEnd, target, acceptColumn)
         target = target or host.noteTarget(song)
         if not target then return nil end
         local sT = target.sequence
@@ -231,7 +231,7 @@ return function(modules)
                         end
                     end
                     --found valid space, break the loop
-                    if validSpace then
+                    if validSpace and (not acceptColumn or acceptColumn(c)) then
                         column = c
                         break
                     end

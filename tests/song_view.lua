@@ -43,7 +43,8 @@ local modules = {
             return {numberOfLines = pattern.number_of_lines, lpb = 4, tpl = 12, columns = song.selected_track}
         end},
     geometry = {gridWidth = 16, gridStepSizeW = 10, gridHeight = 12, gridStepSizeH = 10, noteOffset = 48},
-    input = {modifier = {}}, mouse = {}, timeline = {}, grid = {noteOnStep = {}},
+    input = {modifier = {}, isBrushPenMode = function() return false end},
+    mouse = {}, timeline = {}, grid = {noteOnStep = {}},
     preview = {}, selection = {}, controls = {checkMode = function(mode)
         return (previewMode and mode == "preview") or (penMode and mode == "pen")
     end},

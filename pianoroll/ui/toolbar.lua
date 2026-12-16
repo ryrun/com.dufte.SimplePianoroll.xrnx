@@ -82,7 +82,7 @@ return function(modules)
                 dialog.noteControl("button", {
                     bitmap = input.penBitmaps[input.penSubmode],
                     width = 24,
-                    tooltip = "Pen mode (F1)\nClick again to switch between Pen and Chord modes",
+                    tooltip = "Pen mode (F1)\nClick again to cycle through Pen, Note Brush and Chord",
                     id = "mode_pen",
                     notifier = input.pressPenButton,
                 }, true),
@@ -95,6 +95,8 @@ return function(modules)
                         host.app:show_menu(dialog.windowObj, {
                             {name = "Pen Mode", selected = input.penSubmode == "normal",
                                 invoke = function() input.setPenSubmode("normal") end},
+                            {name = "Note Brush", selected = input.penSubmode == "brush",
+                                invoke = function() input.setPenSubmode("brush") end},
                             {name = "Chord Mode", selected = input.penSubmode == "chord",
                                 invoke = function() input.setPenSubmode("chord") end},
                             {name = "---Pen Settings…", invoke = penDialog.showPenSettingsDialog},

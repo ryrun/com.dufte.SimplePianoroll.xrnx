@@ -16,6 +16,7 @@ local initializers = {
     { "histogramValues", require("pianoroll.histogram_values") },
     { "input", require("pianoroll.input") },
     { "mouse", require("pianoroll.mouse") },
+    { "noteBrush", require("pianoroll.note_brush") },
     { "pattern", require("pianoroll.pattern") },
     { "preview", require("pianoroll.preview") },
     { "profiler", require("pianoroll.profiler") },

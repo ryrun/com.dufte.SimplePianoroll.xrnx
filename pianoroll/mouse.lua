@@ -5,6 +5,7 @@ return function(modules)
     local host = modules.host
     local input = modules.input
     local module = modules.mouse
+    local noteBrush = modules.noteBrush
     local profiler = modules.profiler
     local pattern = modules.pattern
     local preferences = modules.settings.preferences
@@ -183,6 +184,7 @@ return function(modules)
     end
 
     function module.cancelNoteInteraction()
+        module.finishNoteBrush()
         module.cancelNoteDragScroll()
         module.cancelPianoKeys()
         module.cancelTimelineDrag()
@@ -197,6 +199,49 @@ return function(modules)
 
     function module.noteGestureActive()
         return module.xypadpos.gestureActive == true
+    end
+
+    function module.finishNoteBrush()
+        local state = module.xypadpos
+        if not state.brushPress then return end
+        state.brushPress, state.brushStroke, state.gestureActive = nil, nil, false
+        grid.finishFoldGesture()
+    end
+
+    local function refreshBrushNotes()
+        session.refreshStates.refreshPianoRollNeeded = true
+        session.refreshStates.refreshChordDetection = true
+    end
+
+    local function startNoteBrush(x, y)
+        local pitch = geometry.gridOffset2NoteValue(y)
+        if pitch == nil then return end
+        local state = module.xypadpos
+        local target = host.noteTarget()
+        local context = host.phraseContext
+        local instrument = controls.currentInstrument
+        if target.isPhrase then
+            instrument = context.phrase.instrument_column_visible and context.sample or 255
+        end
+        local line = geometry.computeAlignedGridSkipX(x + geometry.stepOffset)
+        state.brushPress = true
+        state.brushStroke = noteBrush.start(host.song, target, line, {
+            pitch = pitch, length = controls.currentNoteLength, velocity = controls.currentNoteVelocity,
+            endVelocity = controls.currentNoteEndVelocity, pan = controls.currentNotePan,
+            delay = controls.currentNoteDelay, endDelay = controls.currentNoteEndDelay,
+            instrument = instrument or 255,
+        }, function()
+            editor.setUndoDescription("Draw notes with Note Brush")
+            if not target.isPhrase then
+                host.song.transport.edit_mode = false
+                session.pauseFollowPlayerWhileEditing()
+            end
+        end)
+        if state.brushStroke then
+            editor.pasteCursor = {line, pitch}
+            if target.isPhrase then editor.jumpToNoteInPattern(line) end
+            refreshBrushNotes()
+        end
     end
 
     local function belowFoldRows(y)
@@ -1426,6 +1471,7 @@ return function(modules)
             end
         end
         if not host.canEditNotes() then
+            module.finishNoteBrush()
             hideAdjacentResize()
             module.cancelNoteDragScroll()
             module.cancelSongScrub()
@@ -1443,6 +1489,36 @@ return function(modules)
         local phraseMode = host.isPhraseMode()
         if phraseMode or (inactiveRow and event.type == "down") then input.updatePointerModifiers(flags) end
         local button = scrubEventButton(event)
+        if state.brushPress then
+            local leftHeld = event.button_flags and event.button_flags.left
+            if event.type == "down" then
+                module.finishNoteBrush()
+            elseif (event.type == "up" and (button == "left" or not leftHeld))
+                or ((event.type == "move" or event.type == "enter") and not leftHeld) then
+                module.finishNoteBrush()
+                module.updateCursor()
+                return
+            elseif event.type == "drag" then
+                local stroke = state.brushStroke
+                if stroke then
+                    local target = host.noteTarget()
+                    if not rawequal(target.sequence, stroke.target.sequence)
+                        or target.numberOfLines ~= stroke.target.numberOfLines then
+                        module.finishNoteBrush()
+                        return
+                    end
+                    local width = dialog.vbw.pianorollColumns.width
+                    local line = geometry.xToLine(event.position.x, geometry.pixelsPerLine(width))
+                        + geometry.stepOffset + 1
+                    local changed, active = noteBrush.update(stroke, line)
+                    if changed then refreshBrushNotes() end
+                    if not active then module.finishNoteBrush() end
+                end
+                return
+            elseif event.type ~= "exit" then
+                return
+            end
+        end
         if event.type == "down" then
             state.ignoredOutsidePress = nil
             if inactiveRow and not controls.checkMode("preview") then
@@ -1889,15 +1965,18 @@ return function(modules)
                 if event.direction then
                     return module.handleScrollWheel(event)
                 end
+                local brushMode = not controlClick and input.isBrushPenMode()
                 -- The selection canvas or grid can be listed before the note button.
                 for _, view in ipairs(event.hover_views) do
                     local note, isRetrigger = grid.findNoteByButtonId(view.id)
                     if note then
                         clickedNote = note
-                        local button = dialog.vbw[view.id]
-                        module.xypadpos.mouseCursor = "move"
-                        forceScaling = noteResizeEdge(note, button, event.position.x, visibleLineEnd, isRetrigger)
-                        if forceScaling then module.xypadpos.mouseCursor = "resize_horizontal" end
+                        if not brushMode then
+                            local button = dialog.vbw[view.id]
+                            module.xypadpos.mouseCursor = "move"
+                            forceScaling = noteResizeEdge(note, button, event.position.x, visibleLineEnd, isRetrigger)
+                            if forceScaling then module.xypadpos.mouseCursor = "resize_horizontal" end
+                        end
                         break
                     end
                     if view.id == "canvas" or view.id == "canvas_ghosttrack" or view.id == "canvas_selection" then
@@ -1926,7 +2005,13 @@ return function(modules)
                     event.type = "drag"
                     return module.handleMouse(event)
                 else
-                    if clickedNote and event.type == "down" and event.button == "left" then
+                    if brushMode and (clickedNote or hitGrid) and event.type == "down" and event.button == "left" then
+                        if clickedNote then
+                            state.brushPress = true
+                        else
+                            startNoteBrush(x, y)
+                        end
+                    elseif clickedNote and event.type == "down" and event.button == "left" then
                         noteClick(clickedNote, forceScaling)
                         if forceScaling then
                             state.edgeResize = forceScaling

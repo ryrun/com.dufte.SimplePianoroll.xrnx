@@ -35,6 +35,7 @@ return function(modules)
     module.penSubmode = "normal"
     module.penBitmaps = {
         normal = "Icons/SampleEd_DrawTool.bmp",
+        brush = "pianoroll/icons/pen-brush.png",
         chord = "pianoroll/icons/pen-chord.png",
     }
 
@@ -42,14 +43,21 @@ return function(modules)
         return module.penMode and module.penSubmode == "chord"
     end
 
+    function module.isBrushPenMode()
+        return module.penMode and module.penSubmode == "brush"
+    end
+
     function module.setPenSubmode(submode)
+        if module.penSubmode ~= submode and mouse.finishNoteBrush then mouse.finishNoteBrush() end
         module.penSubmode = submode
         module.setNoteEditMode("pen")
     end
 
+    local nextPenSubmode = {normal = "brush", brush = "chord", chord = "normal"}
+
     function module.pressPenButton()
         if module.penMode then
-            module.setPenSubmode(module.penSubmode == "chord" and "normal" or "chord")
+            module.setPenSubmode(nextPenSubmode[module.penSubmode])
         else
             module.setNoteEditMode("pen")
         end
@@ -81,6 +89,7 @@ return function(modules)
 
     function module.setNoteEditMode(mode)
         if module.penMode ~= (mode == "pen") or module.audioPreviewMode ~= (mode == "preview") then
+            if mouse.finishNoteBrush then mouse.finishNoteBrush() end
             mouse.cancelSongScrub()
             mouse.cancelGridPreview()
         end
