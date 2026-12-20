@@ -137,7 +137,7 @@ return function(modules)
             end,
         }
         knob.accent = vb:button {
-            text = "A",
+            bitmap = "Icons/ArrowUp.bmp",
             width = 28,
             tooltip = "Accent: Play this note with velocity 127",
             notifier = function()
@@ -147,7 +147,7 @@ return function(modules)
             end,
         }
         knob.slide = vb:button {
-            text = "S",
+            bitmap = "Icons/Instrument_Legato.bmp",
             width = 28,
             notifier = function()
                 knob.step.slide = not knob.step.slide
@@ -187,7 +187,7 @@ return function(modules)
         for index = stepCount + 1, count do
             local rowIndex = math.floor((index - 1) / stepsPerRow) + 1
             if not rows[rowIndex] then
-                rows[rowIndex] = vb:horizontal_aligner {width = "100%", mode = "center", spacing = 2}
+                rows[rowIndex] = vb:horizontal_aligner {width = "100%", mode = "center", spacing = 10}
             end
             if not knobs[index] then knobs[index] = makeKnob(index) end
             local knob = knobs[index]
@@ -230,7 +230,7 @@ return function(modules)
     end
 
     local function buildContent()
-        stepRows = vb:column {width = "100%", spacing = 6}
+        stepRows = vb:column {width = "100%", spacing = 10}
         setStepCount(8)
         keySelector = vb:popup {
             width = 48,
@@ -255,10 +255,7 @@ return function(modules)
         }
         scope = vb:text {text = " ", width = "100%", align = "center"}
         local generateButton = vb:button {text = "Generate", active = true, notifier = function() generate() end}
-        liveToggle = vb:checkbox {
-            value = false,
-            notifier = function(value) generateButton.active = not value end,
-        }
+        liveToggle = vb:checkbox {value = false}
         randomPitch = vb:checkbox {value = true, notifier = refreshRandomizeButton}
         randomKind = vb:checkbox {value = false, notifier = refreshRandomizeButton}
         randomAccent = vb:checkbox {value = false, notifier = refreshRandomizeButton}
@@ -271,6 +268,7 @@ return function(modules)
         }
         randomizeButton = vb:button {
             text = "Randomize",
+            tooltip = "Randomize the selected step properties",
             active = true,
             notifier = function()
                 module.refreshTarget()
@@ -339,37 +337,43 @@ return function(modules)
                 labelled("Scale", scaleButton),
                 labelled("Key", keySelector),
             },
-            vb:column {style = "group", width = "100%", margin = 6, stepRows},
+            vb:column {
+                style = "group", width = "100%", margin = 6, spacing = 6,
+                stepRows,
+                vb:horizontal_aligner {
+                    width = "100%", mode = "center", spacing = 8,
+                    vb:button {text = "Shift Left", notifier = function() shiftSteps(-1) end},
+                    vb:button {text = "Shift Right", notifier = function() shiftSteps(1) end},
+                },
+            },
             scope,
             vb:horizontal_aligner {
                 width = "100%", mode = "center", spacing = 8,
-                randomizeButton,
-                randomPitch, vb:text {text = "Pitch"},
-                complexRandomOptions,
-            },
-            vb:horizontal_aligner {
-                width = "100%",
-                mode = "center",
-                spacing = 8,
-                vb:button {
-                    text = "Shift Left",
-                    notifier = function() shiftSteps(-1) end,
+                vb:column {
+                    style = "group", width = 310, margin = 6, spacing = 4,
+                    vb:horizontal_aligner {width = "100%", mode = "center", randomizeButton},
+                    vb:horizontal_aligner {
+                        width = "100%", mode = "center", spacing = 8,
+                        randomPitch, vb:text {text = "Pitch"},
+                        complexRandomOptions,
+                    },
                 },
-                vb:button {
-                    text = "Shift Right",
-                    notifier = function() shiftSteps(1) end,
+                vb:column {
+                    style = "group", width = 310, margin = 6, spacing = 4,
+                    vb:horizontal_aligner {width = "100%", mode = "center", generateButton},
+                    vb:horizontal_aligner {
+                        width = "100%", mode = "center", spacing = 8,
+                        vb:checkbox {
+                            value = settings.loop,
+                            notifier = function(value)
+                                settings.loop = value
+                                generateIfLive()
+                            end,
+                        },
+                        vb:text {text = "Loop"},
+                        liveToggle, vb:text {text = "Live Generate"},
+                    },
                 },
-                vb:checkbox {
-                    value = settings.loop,
-                    notifier = function(value)
-                        settings.loop = value
-                        generateIfLive()
-                    end,
-                },
-                vb:text {text = "Loop"},
-                generateButton,
-                liveToggle,
-                vb:text {text = "Live Generate"},
             },
         }
     end

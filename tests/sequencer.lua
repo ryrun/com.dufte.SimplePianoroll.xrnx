@@ -461,18 +461,24 @@ modules.dialog = {restoreFocus = function() end}
 require("pianoroll.ui.sequencer_dialog")(modules)
 modules.controls.currentNoteLength = 3
 modules.sequencerDialog.show()
-local modeRow, options, group, scope, randomOptions, buttons = unpack(window.view.children)
+local modeRow, options, group, scope, actions = unpack(window.view.children)
 local mode = modeRow.children[1]
 local steps, range, octave, transpose, length, scale, key = unpack(options.children)
 local rows = group.children[1].children
 local stepField, rangeField, lengthField = steps.children[2], range.children[2], length.children[2]
 local transposeField = transpose.children[2]
 local scaleButton, keyField = scale.children[2], key.children[2]
-local randomize, randomPitch, _, advancedRandom = unpack(randomOptions.children)
+local randomGroup, generateGroup = unpack(actions.children)
+assert(randomGroup.style == "group" and generateGroup.style == "group" and randomGroup.width == generateGroup.width)
+local randomize = randomGroup.children[1].children[1]
+local randomPitch, _, advancedRandom = unpack(randomGroup.children[2].children)
+assert(randomize.text == "Randomize" and not randomize.bitmap)
 local randomKind, _, randomAccent, _, randomSlide = unpack(advancedRandom.children)
-local shiftLeft, shiftRight, loop, _, generate, live, liveLabel = unpack(buttons.children)
+local shiftLeft, shiftRight = unpack(group.children[2].children)
+local generate = generateGroup.children[1].children[1]
+local loop, _, live, liveLabel = unpack(generateGroup.children[2].children)
 assert(stepField.value == 8 and #rows == 1 and #rows[1].children == 8)
-assert(options.mode == "center" and buttons.mode == "center" and scope.align == "center")
+assert(options.mode == "center" and actions.mode == "center" and scope.align == "center")
 assert(rangeField.value == 3 and generate.active and not live.value and liveLabel.text == "Live Generate")
 assert(stepField.tonumber("17") == 17 and stepField.tonumber("17.5") == nil)
 assert(stepField.tonumber("0") == nil and stepField.tonumber("65") == nil)
@@ -540,7 +546,7 @@ local firstRotary = firstKnob.children[2].children[1]
 firstRotary.value = 0.125
 assert(generationCount == 0)
 live.value = true
-assert(not generate.active and generationCount == 0)
+assert(generate.active and generationCount == 0)
 firstRotary.value = 0.25
 assert(generationCount == 1 and generated.steps[1] == 0.25)
 assert(firstKnob.children[3].text == "2.0000 V")
@@ -606,7 +612,8 @@ mode.value = 2
 assert(firstOptions.visible and advancedRandom.visible and not randomSlide.active)
 local stepType, stepButtons = unpack(firstOptions.children)
 assert(stepType.kind == "popup" and table.concat(stepType.items, "/") == "Note/Tie/Rest")
-assert(stepButtons.children[1].text == "A" and stepButtons.children[2].text == "S")
+assert(stepButtons.children[1].bitmap == "Icons/ArrowUp.bmp" and not stepButtons.children[1].text)
+assert(stepButtons.children[2].bitmap == "Icons/Instrument_Legato.bmp" and not stepButtons.children[2].text)
 for _ = 1, 3 do
     mode.value = 1
     assert(firstKnob.width == 58 and not firstOptions.visible)
@@ -700,6 +707,9 @@ math.random = function() error("All steps are locked") end
 randomize.notifier()
 math.random = random
 assert(generationCount == 22, "Randomize must not write when all steps are locked")
+assert(live.value and generate.active)
+generate.notifier()
+assert(generationCount == 23, "Generate remains available with Live Generate enabled")
 
 sequencer.generate = generateNotes
 
