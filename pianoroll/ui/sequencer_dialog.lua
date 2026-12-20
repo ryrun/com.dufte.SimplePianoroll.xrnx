@@ -2,48 +2,106 @@ return function(modules)
     local auxiliaryUi = modules.auxiliaryUi
     local vb, dialogs = auxiliaryUi.vbp, auxiliaryUi.dialogVars
     local controls = modules.controls
+    local colors = modules.colors
     local host = modules.host
     local music = modules.music
     local module = modules.sequencerDialog
 
     local stepsPerRow, maxSteps = 8, 64
+    local stepWidth = 58
     local maxVoltage = 8
-    local settings = {steps = {}, octaveRange = 3, rootOctave = 4, transpose = 0, loop = false}
+    local kinds = {"note", "tie", "rest"}
+    local kindIndices = {note = 1, tie = 2, rest = 3}
+    local settings = {octaveRange = 3, rootOctave = 4, transpose = 0, loop = false}
     local content, stepRows, scope, scaleButton, keySelector, liveToggle
+    local randomizeButton, randomPitch, randomKind, randomAccent, randomSlide, complexRandomOptions
     local rows, knobs = {}, {}
     local stepCount = 0
     local updatingSteps = false
+    local complexMode, slideAvailable = false, false
 
-    local function stepPositions()
+    local function activeSteps()
         local steps = {}
-        for index = 1, stepCount do steps[index] = knobs[index].rotary.value end
+        for index = 1, stepCount do steps[index] = knobs[index].step end
         return steps
     end
 
-    local function generate()
-        settings.steps = stepPositions()
-        local ok, result = modules.sequencer.generate(settings)
+    local function generate(live)
+        local steps = activeSteps()
+        settings.stepOptions = complexMode and steps or nil
+        settings.steps = {}
+        for index, step in ipairs(steps) do settings.steps[index] = step.pitch end
+        local ok, result = modules.sequencer.generate(settings, live)
         controls.showStatus(ok and string.format("%d notes generated.", result) or result)
     end
 
     local function generateIfLive()
         local window = dialogs.sequencerObj
-        if window and window.visible and liveToggle.value and not updatingSteps then generate() end
+        if window and window.visible and liveToggle.value and not updatingSteps then generate(true) end
     end
 
-    local function updateSteps(positionAt)
+    local function refreshStepButtons(knob)
+        local playsNote = knob.step.kind == "note"
+        knob.accent.active = playsNote
+        knob.accent.color = knob.step.accent and colors.colorStepOn or colors.colorDefault
+        knob.slide.active = playsNote and slideAvailable
+        knob.slide.color = knob.step.slide and colors.colorStepOn or colors.colorDefault
+        knob.slide.tooltip = slideAvailable and "Slide: Overlap the next note for mono legato"
+            or "Slide: Enable the Delay column in the current track or phrase"
+        knob.lock.color = knob.step.locked and colors.colorStepOn or colors.colorDefault
+        knob.lock.tooltip = knob.step.locked and "Unlock this step for randomizing" or "Lock this step when randomizing"
+    end
+
+    local function randomizeOptions()
+        return {
+            pitch = randomPitch.value,
+            kind = complexMode and randomKind.value,
+            accent = complexMode and randomAccent.value,
+            slide = complexMode and slideAvailable and randomSlide.value,
+        }
+    end
+
+    local function refreshRandomizeButton()
+        if not randomizeButton then return end
+        local options = randomizeOptions()
+        randomizeButton.active = options.pitch or options.kind or options.accent or options.slide
+    end
+
+    function module.refreshTarget()
+        local window = dialogs.sequencerObj
+        if not complexMode or not window or not window.visible then return end
+        local target = host.canEditNotes() and host.noteTarget()
+        local enabled = target and target.columns.delay_column_visible == true or false
+        if slideAvailable == enabled then return end
+        slideAvailable = enabled
+        randomSlide.active = enabled
+        refreshRandomizeButton()
+        for _, knob in ipairs(knobs) do refreshStepButtons(knob) end
+    end
+
+    local function updateSteps(steps)
         updatingSteps = true
-        for index = 1, stepCount do knobs[index].rotary.value = positionAt(index) end
+        for index, step in ipairs(steps) do
+            local knob = knobs[index]
+            knob.step = step
+            knob.rotary.value = step.pitch
+            knob.kind.value = kindIndices[step.kind]
+            refreshStepButtons(knob)
+        end
         updatingSteps = false
         generateIfLive()
     end
 
+    local function randomizeSteps(options)
+        local steps = activeSteps()
+        if modules.sequencer.randomizeSteps(steps, options) then updateSteps(steps) end
+    end
+
     local function shiftSteps(direction)
         if stepCount < 2 then return end
-        local steps = stepPositions()
-        updateSteps(function(index)
-            return steps[(index - 1 - direction) % stepCount + 1]
-        end)
+        local steps, shifted = activeSteps(), {}
+        for index = 1, stepCount do shifted[index] = steps[(index - 1 - direction) % stepCount + 1] end
+        updateSteps(shifted)
     end
 
     local function updateVoltage(knob, position)
@@ -52,6 +110,7 @@ return function(modules)
 
     local function makeKnob(index)
         local knob = {
+            step = {pitch = 0, kind = "note", accent = false, slide = false},
             voltage = vb:text {text = "0.0000 V", width = "100%", align = "center", font = "mono"},
         }
         knob.rotary = vb:rotary {
@@ -61,16 +120,65 @@ return function(modules)
             value = 0,
             size = {width = 28, height = 28},
             notifier = function(position)
+                knob.step.pitch = position
                 updateVoltage(knob, position)
                 generateIfLive()
             end,
         }
+        knob.kind = vb:popup {
+            width = stepWidth,
+            items = {"Note", "Tie", "Rest"},
+            tooltip = "Step type: Note, Tie or Rest",
+            value = 1,
+            notifier = function(value)
+                knob.step.kind = kinds[value]
+                refreshStepButtons(knob)
+                generateIfLive()
+            end,
+        }
+        knob.accent = vb:button {
+            text = "A",
+            width = 28,
+            tooltip = "Accent: Play this note with velocity 127",
+            notifier = function()
+                knob.step.accent = not knob.step.accent
+                refreshStepButtons(knob)
+                generateIfLive()
+            end,
+        }
+        knob.slide = vb:button {
+            text = "S",
+            width = 28,
+            notifier = function()
+                knob.step.slide = not knob.step.slide
+                refreshStepButtons(knob)
+                generateIfLive()
+            end,
+        }
+        knob.lock = vb:button {
+            bitmap = "Icons/Lock.bmp",
+            width = 24,
+            notifier = function()
+                knob.step.locked = not knob.step.locked
+                refreshStepButtons(knob)
+            end,
+        }
+        knob.options = vb:column {
+            width = stepWidth,
+            visible = complexMode,
+            spacing = 2,
+            knob.kind,
+            vb:row {spacing = 2, knob.accent, knob.slide},
+        }
+        refreshStepButtons(knob)
         knob.view = vb:column {
-            width = 58,
+            width = stepWidth,
             spacing = 2,
             vb:text {text = tostring(index), width = "100%", align = "center"},
             vb:horizontal_aligner {width = "100%", mode = "center", knob.rotary},
             knob.voltage,
+            knob.options,
+            vb:horizontal_aligner {width = "100%", mode = "center", knob.lock},
         }
         return knob
     end
@@ -146,15 +254,49 @@ return function(modules)
             end,
         }
         scope = vb:text {text = " ", width = "100%", align = "center"}
-        local generateButton = vb:button {text = "Generate", active = true, notifier = generate}
+        local generateButton = vb:button {text = "Generate", active = true, notifier = function() generate() end}
         liveToggle = vb:checkbox {
             value = false,
             notifier = function(value) generateButton.active = not value end,
+        }
+        randomPitch = vb:checkbox {value = true, notifier = refreshRandomizeButton}
+        randomKind = vb:checkbox {value = false, notifier = refreshRandomizeButton}
+        randomAccent = vb:checkbox {value = false, notifier = refreshRandomizeButton}
+        randomSlide = vb:checkbox {value = false, active = false, notifier = refreshRandomizeButton}
+        complexRandomOptions = vb:row {
+            visible = complexMode, spacing = 8,
+            randomKind, vb:text {text = "Tie / Rest"},
+            randomAccent, vb:text {text = "Accent"},
+            randomSlide, vb:text {text = "Slide"},
+        }
+        randomizeButton = vb:button {
+            text = "Randomize",
+            active = true,
+            notifier = function()
+                module.refreshTarget()
+                if randomizeButton.active then randomizeSteps(randomizeOptions()) end
+            end,
         }
         return vb:column {
             width = 704,
             margin = 8,
             spacing = 8,
+            vb:horizontal_aligner {
+                width = "100%", mode = "center",
+                vb:switch {
+                    items = {"Simple", "Complex"}, width = 160, value = 1,
+                    notifier = function(value)
+                        complexMode = value == 2
+                        for _, knob in ipairs(knobs) do
+                            knob.options.visible = complexMode
+                        end
+                        complexRandomOptions.visible = complexMode
+                        module.refreshTarget()
+                        refreshRandomizeButton()
+                        generateIfLive()
+                    end,
+                },
+            },
             vb:horizontal_aligner {
                 width = "100%",
                 mode = "center",
@@ -200,15 +342,15 @@ return function(modules)
             vb:column {style = "group", width = "100%", margin = 6, stepRows},
             scope,
             vb:horizontal_aligner {
+                width = "100%", mode = "center", spacing = 8,
+                randomizeButton,
+                randomPitch, vb:text {text = "Pitch"},
+                complexRandomOptions,
+            },
+            vb:horizontal_aligner {
                 width = "100%",
                 mode = "center",
                 spacing = 8,
-                vb:button {
-                    text = "Randomize",
-                    notifier = function()
-                        updateSteps(function() return math.random() end)
-                    end,
-                },
                 vb:button {
                     text = "Shift Left",
                     notifier = function() shiftSteps(-1) end,
@@ -235,6 +377,7 @@ return function(modules)
     function module.show()
         local window = dialogs.sequencerObj
         if window and window.visible then
+            module.refreshTarget()
             window:show()
             return
         end
@@ -258,5 +401,6 @@ return function(modules)
             end
             return keyEvent
         end)
+        module.refreshTarget()
     end
 end

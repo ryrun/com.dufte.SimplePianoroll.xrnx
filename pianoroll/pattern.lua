@@ -438,52 +438,57 @@ return function(modules)
         return newNotes, newNotes_length, usedInstruments, currentInstrument
     end
 
-    function module.cleanupNoteColumns(song)
-        local patterns = song.patterns
-        local maxColumns = song.selected_track.visible_note_columns
-        local patternTrack
-        local lineValues
-        local note_column
-        local empty
-        --go through active columns on all patterns, remove column if needed
-        if maxColumns > 1 and preferences.addNoteColumnsIfNeeded.value then
-            for c = maxColumns, 2, -1 do
-                empty = true
-                for i = 1, #patterns do
-                    patternTrack = patterns[i]:track(song.selected_track_index)
-                    lineValues = patternTrack.lines
-                    for line = 1, #patternTrack.lines do
-                        note_column = lineValues[line]:note_column(c)
-                        if song.selected_track:column_is_muted(c) then
-                            empty = false
-                            break
-                        end
-                        if not note_column.is_empty then
-                            if not (line == 1 and note_column.note_value == 120) then
-                                empty = false
-                                break
-                            end
-                        end
-                    end
-                    if not empty then
-                        break
-                    end
-                end
-                if not empty then
-                    break
-                else
-                    song.selected_track.visible_note_columns = c - 1
+    function module.hasNoteColumnContent(sequence, column)
+        for line, row in ipairs(sequence.lines) do
+            local cell = row:note_column(column)
+            if not cell.is_empty then
+                -- A standalone, unmodified loop Note-Off at line 1 does not occupy a column.
+                if line ~= 1 or cell.note_value ~= 120 or cell.delay_value ~= 0
+                    or cell.instrument_value ~= 255 or cell.volume_value ~= 255 or cell.panning_value ~= 255
+                    or cell.effect_number_value ~= 0 or cell.effect_amount_value ~= 0 then
+                    return true
                 end
             end
         end
+        return false
+    end
+
+    function module.trimEmptyNoteColumns(song, target)
+        if not preferences.addNoteColumnsIfNeeded.value then return end
+        local columns = target.columns
+        local lastVisible = columns.visible_note_columns
+        if lastVisible <= 1 then return end
+
+        local sequences = {target.sequence}
+        if not target.isPhrase then
+            for index, pattern in ipairs(song.patterns) do
+                sequences[index] = pattern:track(song.selected_track_index)
+            end
+        end
+        local function occupied(column)
+            if columns:column_is_muted(column) then return true end
+            for _, sequence in ipairs(sequences) do
+                if module.hasNoteColumnContent(sequence, column) then return true end
+            end
+            return false
+        end
+        local visible = lastVisible
+        for column = lastVisible, 2, -1 do
+            if occupied(column) then break end
+            visible = column - 1
+        end
+        if visible ~= lastVisible then columns.visible_note_columns = visible end
+    end
+
+    function module.cleanupNoteColumns(song)
+        local target = host.noteTarget(song)
+        if not target then return end
+        module.trimEmptyNoteColumns(song, target)
         --add missing note off for current track
-        if preferences.addNoteOffToEmptyNoteColumns.value then
-            maxColumns = song.selected_track.visible_note_columns
-            patternTrack = patterns[song.selected_pattern_index]:track(song.selected_track_index)
-            lineValues = patternTrack.lines
-            for c = 1, maxColumns do
-                note_column = lineValues[1]:note_column(c)
-                if not song.selected_track:column_is_muted(c) and note_column.note_value == 121 then
+        if not target.isPhrase and preferences.addNoteOffToEmptyNoteColumns.value then
+            for c = 1, target.columns.visible_note_columns do
+                local note_column = target.sequence.lines[1]:note_column(c)
+                if not target.columns:column_is_muted(c) and note_column.note_value == 121 then
                     note_column.note_value = 120
                 end
             end

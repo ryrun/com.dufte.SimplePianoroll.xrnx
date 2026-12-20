@@ -225,6 +225,8 @@ return function(modules)
 
     --refresh all controls
     function module.refreshNoteControls()
+        local sequencerDialog = modules.sequencerDialog
+        if sequencerDialog and sequencerDialog.refreshTarget then sequencerDialog.refreshTarget() end
         local track = host.song.selected_track
 
         local canEditNotes = host.canEditNotes()
