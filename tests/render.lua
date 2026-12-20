@@ -698,8 +698,9 @@ local function testRedraw()
     local mappings = {snareMapping, lastMapping, kickMapping}
     local mappingChanges = observable()
     local mappingReads = 0
-    local phraseModeChanges = observable()
+    local phraseModeChanges, phraseListChanges = observable(), observable()
     local kitInstrument = setmetatable({samples = {kick, snare, unnamed}, sample_mappings_observable = mappingChanges,
+        phrases = {}, phrases_observable = phraseListChanges,
         phrase_playback_mode = renoise.Instrument.PHRASES_OFF, phrase_playback_mode_observable = phraseModeChanges}, {
         __index = function(_, key)
             if key == "sample_mappings" then
@@ -779,7 +780,7 @@ local function testRedraw()
     assertFlatFoldColors()
     grid.toggleFold(true)
     grid.resetDrumKit()
-    assert(not kick.name_observable.callback and not mappingChanges.callback)
+    assert(not kick.name_observable.callback and not mappingChanges.callback and not phraseListChanges.callback)
     grid.fillPianoRoll(nil, true)
     assertKit()
 
@@ -816,11 +817,27 @@ local function testRedraw()
     kitInstrument.phrase_playback_mode = renoise.Instrument.PHRASES_PLAY_SELECTIVE
     phraseModeChanges.callback()
     grid.fillPianoRoll()
-    assert(views.foldnotes.tooltip == "Fold: Off" and noteButtonText(2) == "C-4")
+    assertKit()
     kitInstrument.phrase_playback_mode = renoise.Instrument.PHRASES_PLAY_KEYMAP
+    phraseModeChanges.callback()
+    grid.fillPianoRoll()
+    assertKit()
+    kitInstrument.phrases[1] = {}
+    phraseListChanges.callback()
+    grid.fillPianoRoll()
+    assert(views.foldnotes.tooltip == "Fold: Off" and noteButtonText(2) == "C-4")
+    kitInstrument.phrase_playback_mode = renoise.Instrument.PHRASES_PLAY_SELECTIVE
     phraseModeChanges.callback()
     grid.fillPianoRoll(nil, true)
     assert(views.foldnotes.tooltip == "Fold: Off")
+    kitInstrument.phrases[1] = nil
+    phraseListChanges.callback()
+    grid.fillPianoRoll()
+    grid.toggleFold()
+    grid.fillPianoRoll()
+    assertKit()
+    kitInstrument.phrases[1] = {}
+    phraseListChanges.callback()
     lastMapping.base_note, lastMapping.note_range = 62, {62, 62}
     kitInstrument.phrase_playback_mode = renoise.Instrument.PHRASES_OFF
     phraseModeChanges.callback()

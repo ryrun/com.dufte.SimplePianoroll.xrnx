@@ -24,7 +24,8 @@ return function(requestRefresh)
     local function readKit(current, editingPhrase)
         if not editingPhrase then
             observe(current.phrase_playback_mode_observable)
-            if current.phrase_playback_mode ~= renoise.Instrument.PHRASES_OFF then return end
+            observe(current.phrases_observable)
+            if current.phrase_playback_mode ~= renoise.Instrument.PHRASES_OFF and #current.phrases > 0 then return end
         end
 
         local mappings = current.sample_mappings
