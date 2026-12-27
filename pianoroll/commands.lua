@@ -221,6 +221,8 @@ return function(modules)
             invoke = function()
                 if dialog.windowObj and dialog.windowObj.visible then
                     dialog.windowObj:close()
+                elseif host.app.window.active_middle_frame == renoise.ApplicationWindow.MIDDLE_FRAME_INSTRUMENT_PHRASE_EDITOR then
+                    session.openPhrase()
                 else
                     --focus pattern editor
                     host.app.window.active_middle_frame = renoise.ApplicationWindow.MIDDLE_FRAME_PATTERN_EDITOR

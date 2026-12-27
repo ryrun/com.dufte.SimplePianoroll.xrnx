@@ -401,7 +401,30 @@ defaults.gridStepSizeW, defaults.gridStepSizeH = 16, 15
 preferences.gridSpacing, preferences.gridHeight = {value = 4}, {value = 24}
 
 buildInfo = "Beta · Build date: 2026-12-02 12:00 UTC, Commit: a123456"
-modules.session.openPhrase()
+renoise.ApplicationWindow = {
+    MIDDLE_FRAME_PATTERN_EDITOR = 1, MIDDLE_FRAME_MIXER = 2, MIDDLE_FRAME_INSTRUMENT_PHRASE_EDITOR = 3,
+}
+local appWindow = {active_middle_frame = renoise.ApplicationWindow.MIDDLE_FRAME_INSTRUMENT_PHRASE_EDITOR}
+modules.host.app.window = appWindow
+local keybindings = {}
+function tool:add_menu_entry() end
+function tool:add_keybinding(entry) keybindings[entry.name] = entry.invoke end
+modules.commands = {}
+require("pianoroll.commands")(modules)
+modules.commands.registerCommands()
+local openFromGlobalShortcut = assert(keybindings["Global:Simple Pianoroll:Edit with Simple Pianoroll ..."])
+
+local status
+modules.host.app.show_status = function(_, message) status = message end
+dialog.windowObj:close()
+song.selected_phrase = nil
+openFromGlobalShortcut()
+assert(dialogs == 0 and not dialog.windowObj.visible)
+assert(status == "Simple Pianoroll: Select a phrase in the Phrase Editor first.")
+assert(appWindow.active_middle_frame == renoise.ApplicationWindow.MIDDLE_FRAME_INSTRUMENT_PHRASE_EDITOR)
+song.selected_phrase = phraseA
+openFromGlobalShortcut()
+assert(appWindow.active_middle_frame == renoise.ApplicationWindow.MIDDLE_FRAME_INSTRUMENT_PHRASE_EDITOR)
 assert(dialogs == 1 and title == "Simple Pianoroll vtest - Beta (a123456)")
 local target = assert(modules.host.noteTarget())
 assert(target.sequence == phraseA and target.lpb == 7 and target.numberOfLines == 23)
@@ -945,9 +968,14 @@ renoise.song = function() return nextSong end
 tool.app_new_document_observable:notify()
 assert(rawequal(modules.host.song, nextSong) and modules.host.canEditNotes() and not nextSong.transport.follow_player)
 assert(nextPatternLines.count == 1 and not dialog.windowObj.visible)
-modules.session.main_function()
+appWindow.active_middle_frame = renoise.ApplicationWindow.MIDDLE_FRAME_MIXER
+openFromGlobalShortcut()
 assert(dialog.windowObj.visible and modules.host.noteTarget().sequence == nextSong.selected_pattern_track)
-modules.session.openPhrase()
+assert(appWindow.active_middle_frame == renoise.ApplicationWindow.MIDDLE_FRAME_PATTERN_EDITOR)
+openFromGlobalShortcut()
+assert(not dialog.windowObj.visible)
+appWindow.active_middle_frame = renoise.ApplicationWindow.MIDDLE_FRAME_INSTRUMENT_PHRASE_EDITOR
+openFromGlobalShortcut()
 assert(dialog.windowObj.visible and modules.host.noteTarget().sequence == nextPhrase and nextPhraseLines.count == 1)
 
 -- A late mouse move in Pattern mode must also skip the released Song handle.
