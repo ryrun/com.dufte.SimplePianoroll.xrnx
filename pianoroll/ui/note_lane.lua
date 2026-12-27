@@ -25,7 +25,7 @@ return function(modules)
     local mode, width, height = 1
     local modePopup, modeIndices, syncingMode, syncAvailability, availabilityCache
     local panelVisible = false
-    local graph, modePanel, background, overlay, markers
+    local graph, modePanel, background, overlay, markers, markerLayers
     local entries, byCell, pool = {}, {}, {}
     local targetSequence, sequenceIndex, gesture, anchor, raster, layout
     local margin, hitRadius = 4, 4
@@ -100,9 +100,24 @@ return function(modules)
         entry.handle.color = color
     end
 
-    function module.setNoteColor(note, color)
+    local function placeEntry(entry, selected)
+        if entry.selected == selected then return end
+        if entry.selected ~= nil then
+            local previousLayer = markerLayers[entry.selected]
+            previousLayer:remove_child(entry.bar)
+            previousLayer:remove_child(entry.handle)
+        end
+        local layer = markerLayers[selected]
+        layer:add_child(entry.bar)
+        layer:add_child(entry.handle)
+        entry.selected = selected
+    end
+
+    function module.setNoteColor(note, color, selected)
         local entry = byCell[cellKey(note)]
-        if entry then colorEntry(entry, color) end
+        if not entry then return end
+        colorEntry(entry, color)
+        if selected ~= nil then placeEntry(entry, not not selected) end
     end
 
     local function layoutEntry(entry)
@@ -242,8 +257,6 @@ return function(modules)
     local function newEntry()
         local bar = dialog.vb:button {width = barWidth, height = 1}
         local handle = dialog.vb:button {width = handleWidth, height = handleHeight}
-        markers:add_child(bar)
-        markers:add_child(handle)
         return {bar = bar, handle = handle}
     end
 
@@ -306,6 +319,7 @@ return function(modules)
             local entry = pool[index] or newEntry()
             pool[index], entries[index], byCell[item.key] = entry, entry, entry
             entry.note, entry.key, entry.locked = note, item.key, locked
+            placeEntry(entry, selected[item.key] ~= nil)
             entry.startX, entry.x = item.x, math.min(width - 1, round(item.x))
             entry.raw, entry.sourceKey = item.raw, item.sourceKey
             local tooltip = ""
@@ -676,6 +690,12 @@ return function(modules)
         local vb = dialog.vb
         background = vb:canvas {width = width, height = height, mode = "plain", render = profile("canvas.render.note_lane", renderBackground)}
         markers = vb:stack {width = width, height = height, autosize = false}
+        markerLayers = {
+            [false] = vb:stack {width = width, height = height, autosize = false},
+            [true] = vb:stack {width = width, height = height, autosize = false},
+        }
+        markers:add_child(markerLayers[false])
+        markers:add_child(markerLayers[true])
         overlay = vb:canvas {width = width, height = height, mode = "transparent", visible = false, render = profile("canvas.render.note_lane_overlay", renderOverlay)}
         graph:add_child(background)
         graph:add_child(markers)
@@ -770,7 +790,7 @@ return function(modules)
         graph:remove_child(overlay)
         graph:remove_child(markers)
         graph:remove_child(background)
-        background, overlay, markers = nil, nil, nil
+        background, overlay, markers, markerLayers = nil, nil, nil, nil
         pool = {}
     end
 
@@ -822,7 +842,7 @@ return function(modules)
         availabilityCache = nil
         module.visible = false
         panelVisible = false
-        background, markers, overlay, pool = nil, nil, nil, {}
+        background, markers, overlay, markerLayers, pool = nil, nil, nil, nil, {}
         width, height = paneWidth, paneHeight
         graph = dialog.vb:stack {
             width = width, height = height, autosize = false, visible = false,

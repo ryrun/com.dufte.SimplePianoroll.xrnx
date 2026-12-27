@@ -15,8 +15,14 @@ local function view(properties)
 end
 
 local canvasUpdates, overlayUpdates, undoCount, delayReads = 0, 0, 0, 0
+local buttonCount = 0
 local vb = {stack = function(_, props) return view(props) end}
-vb.column, vb.popup, vb.button, vb.space, vb.row = vb.stack, vb.stack, vb.stack, vb.stack, vb.stack
+vb.column, vb.popup, vb.space, vb.row = vb.stack, vb.stack, vb.stack, vb.stack
+function vb:button(props)
+    buttonCount = buttonCount + 1
+    props.creationOrder = buttonCount
+    return view(props)
+end
 function vb:canvas(props)
     function props:update()
         if self.mode == "plain" then canvasUpdates = canvasUpdates + 1 else overlayUpdates = overlayUpdates + 1 end
@@ -80,9 +86,14 @@ function selection.noteInSelection(note)
 end
 function selection.updateNoteSelection(notes, clear)
     assert(clear)
+    local old = selection.noteSelection
     selection.noteSelection = notes or {}
+    for _, note in ipairs(old) do
+        if not selection.noteInSelection(note) then modules.colors.setNoteColor(note, nil, false) end
+    end
+    for _, note in ipairs(selection.noteSelection) do modules.colors.setNoteColor(note, nil, true) end
 end
-function modules.colors.setNoteColor(note) lane.setNoteColor(note, colors[note.ins]) end
+function modules.colors.setNoteColor(note, _, selected) lane.setNoteColor(note, colors[note.ins], selected) end
 modules.colors.colorNoteVelocity = function(_, _, _, instrument) return colors[instrument] end
 
 local function addNote(line, column, volume, pan, instrument, delay)
@@ -121,7 +132,15 @@ local function click(x, y, shift)
     event("down", x, y, shift)
     event("up", x, y, shift)
 end
-local function handle(index) return graph.children[2].children[index * 2] end
+local function marker(index)
+    local views = {}
+    for _, layer in ipairs(graph.children[2].children) do
+        for _, child in ipairs(layer.children) do views[#views + 1] = child end
+    end
+    table.sort(views, function(a, b) return a.creationOrder < b.creationOrder end)
+    return views[index]
+end
+local function handle(index) return marker(index * 2) end
 
 lane.refresh()
 assert(delayReads == 0 and canvasUpdates == 0 and #graph.children == 0)
@@ -129,7 +148,7 @@ lane.setVisible(true)
 lane.refresh()
 assert(graph.visible and modes.visible and modules.auxiliaryUi.vbwp.show_note_lane.value)
 assert(leftDivider.visible and gridDivider.visible and gridDivider.height == 6)
-local firstBar = graph.children[2].children[1]
+local firstBar = marker(1)
 assert(handle(1).size.width == 10 and firstBar.size.width == 6)
 assert(firstBar.origin.y + firstBar.size.height == graph.height)
 assert(canvasUpdates == 1 and delayReads == 5)
@@ -191,7 +210,7 @@ modes.children[1].notifier(2)
 assert(canvasUpdates == 2 and handle(1).origin.y == 37) -- Empty pan is centered.
 assert(handle(2).tooltip:find("Q6", 1, true))
 assert(handle(3).origin.y == 1 and handle(4).origin.y == 73)
-local leftPanBar, rightPanBar = graph.children[2].children[5], graph.children[2].children[7]
+local leftPanBar, rightPanBar = marker(5), marker(7)
 assert(leftPanBar.origin.y + leftPanBar.size.height == 42 and rightPanBar.origin.y == 38)
 pen = false
 event("move", 58, 4)
@@ -673,3 +692,39 @@ lane.setVisible(false)
 modules.session.noteContentRevision = 3
 lane.refresh(false, target, 3)
 assert(fxReads == 4)
+
+-- Selection raises both views of a note without touching the background or the pool.
+sequence = {lines = {}}
+columns.volume_column_visible, columns.panning_column_visible = true, true
+target = {sequence = sequence, columns = columns, tpl = 12, numberOfLines = 64}
+grid.noteData = {}
+geometry.stepOffset, geometry.horizontalPhase = 0, 0
+modules.settings.preferences.gridXZoom.value = 1
+selection.noteSelection = {}
+local raised = addNote(3, 1, "40", "40", 1)
+local other = addNote(3, 2, "40", "40", 2)
+lane.setVisible(true)
+lane.refresh(false, target, 4)
+modes.children[1].notifier(1)
+assert(popup.items[popup.value] == "Velocity")
+local normalLayer, selectedLayer = unpack(graph.children[2].children)
+local bar, grip, otherBar, otherGrip = unpack(normalLayer.children)
+assert(grip.origin.x == otherGrip.origin.x and grip.origin.y == otherGrip.origin.y)
+local beforeSelectionRenders, beforeSelectionButtons = canvasUpdates, buttonCount
+
+selection.updateNoteSelection({grid.noteData["3_1"]}, true)
+assert(#normalLayer.children == 2 and #selectedLayer.children == 2)
+assert(normalLayer.children[1] == otherBar and normalLayer.children[2] == otherGrip)
+assert(selectedLayer.children[1] == bar and selectedLayer.children[2] == grip)
+pen = false
+event("down", grip.origin.x + 3, grip.origin.y + 3)
+event("drag", grip.origin.x + 3, 4)
+event("up", grip.origin.x + 3, 4)
+assert(raised.volume_string == "7F" and other.volume_string == "40")
+
+selection.updateNoteSelection({grid.noteData["3_2"]}, true)
+assert(normalLayer.children[1] == bar and normalLayer.children[2] == grip)
+assert(selectedLayer.children[1] == otherBar and selectedLayer.children[2] == otherGrip)
+selection.updateNoteSelection(nil, true)
+assert(#selectedLayer.children == 0 and #normalLayer.children == 4)
+assert(canvasUpdates == beforeSelectionRenders and buttonCount == beforeSelectionButtons)

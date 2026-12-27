@@ -185,7 +185,7 @@ return function(modules)
         if nB or laneVisible then
             local color = module.colorNoteVelocity(note_data.vel, isOnStep, isInSelection, note_data.ins)
             if nB then nB.color = color end
-            if laneVisible then modules.noteLane.setNoteColor(note_data, color) end
+            if laneVisible then modules.noteLane.setNoteColor(note_data, color, isInSelection) end
         end
     end
 

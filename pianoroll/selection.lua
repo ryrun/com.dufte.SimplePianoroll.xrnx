@@ -386,7 +386,7 @@ return function(modules)
         --change color of old notes back
         for key, val in pairs(wasInSelection) do
             if val == 1 and grid.noteData[key] then
-                colors.setNoteColor(grid.noteData[key])
+                colors.setNoteColor(grid.noteData[key], nil, false)
             end
         end
         --jump sel start
