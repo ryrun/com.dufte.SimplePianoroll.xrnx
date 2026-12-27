@@ -59,11 +59,16 @@
 
 ## Videos on Youtube
 
-Showing version 5.3 in action:
+Showing version 5.6 in action:
 
-[<img src="https://img.youtube.com/vi/cw2Mbst8Hgc/0.jpg" width="400">](https://www.youtube.com/watch?v=cw2Mbst8Hgc)
+[<img src="https://img.youtube.com/vi/an2ybtQbXaE/0.jpg" alt="Simple Pianoroll 5.6 feature overview" width="400">](https://www.youtube.com/watch?v=an2ybtQbXaE)
 
 ### Older ones
+
+v5.3:
+
+[<img src="https://img.youtube.com/vi/cw2Mbst8Hgc/0.jpg" alt="Simple Pianoroll 5.3 in action" width="150">](https://www.youtube.com/watch?v=cw2Mbst8Hgc)
+
 v2.0:
 
 [<img src="https://img.youtube.com/vi/EZJcpnwaY1I/0.jpg" width="150">](https://www.youtube.com/watch?v=EZJcpnwaY1I)
