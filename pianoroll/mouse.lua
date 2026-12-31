@@ -562,16 +562,18 @@ return function(modules)
                 module.xypadpos.leftClick = true
                 session.refreshStates.refreshChordDetection = true
             elseif controls.checkMode("pen") then
-                module.xypadpos.scalemode = true
-                module.xypadpos.wasnewnote = true
-                if preferences.resetNoteSizeOnNoteDraw.value then
-                    module.xypadpos.resetscale = true
-                else
-                    module.xypadpos.resetscale = false
-                    module.xypadpos.nx = module.xypadpos.nx - controls.currentNoteLength
+                local state = module.xypadpos
+                state.moveNewNote = preferences.dragNewNoteMode and preferences.dragNewNoteMode.value == 2
+                state.scalemode = not state.moveNewNote
+                state.wasnewnote = true
+                state.notemode = state.scalemode
+                if state.scalemode then
+                    if preferences.resetNoteSizeOnNoteDraw.value then
+                        state.resetscale = true
+                    else
+                        state.nx = state.nx - controls.currentNoteLength
+                    end
                 end
-                module.xypadpos.notemode = true
-                module.xypadpos.previewmode = false
             else
                 module.xypadpos.notemode = false
                 module.xypadpos.leftClick = true
@@ -597,6 +599,8 @@ return function(modules)
                 local notesOnLine
                 local note_data
                 local new_note_data
+                local drewNote = false
+                local moveNewNote = module.xypadpos.moveNewNote
                 --move x by stepoffset, aligned to the grid
                 x = geometry.computeAlignedGridSkipX(x + geometry.stepOffset)
                 --check if current note length is too long for pattern size, reduce len if needed
@@ -643,7 +647,7 @@ return function(modules)
                             controls.currentNoteEndDelay)
                         --no column found
                         if column == nil then
-                            --no space for this note
+                            if moveNewNote and drewNote then break end
                             return false
                         end
                         --
@@ -722,20 +726,20 @@ return function(modules)
                         end
                         grid.reindexNotes(notesOnLine)
                         --clear selection and add new note as new selection
-                        if cidx > 1 then
-                            selection.updateNoteSelection(new_note_data, false)
-                        else
-                            selection.updateNoteSelection(new_note_data, true)
-                        end
+                        selection.updateNoteSelection(new_note_data,
+                            (moveNewNote and not drewNote) or cidx == 1)
+                        drewNote = true
                     else
                         controls.showStatus(
                             "Some notes are outside the valid range or have already been drawn. These notes were skipped.")
                     end
                 end
+                if moveNewNote and not drewNote then return false end
                 --trigger new notes
                 previewEditedNotes(selection.noteSelection)
                 session.refreshStates.refreshPianoRollNeeded = true
                 session.refreshStates.refreshChordDetection = true
+                return drewNote
             else
                 --deselect selected notes
                 if #selection.noteSelection > 0 then
@@ -1639,6 +1643,7 @@ return function(modules)
             hideAdjacentResize()
             module.xypadpos.gestureActive = true
             module.xypadpos.duplicateFailed = false
+            module.xypadpos.moveNewNote = nil
             module.xypadpos.leftResize = nil
             module.xypadpos.edgeResize = nil
             module.xypadpos.rightResizeOffset = nil
@@ -1649,13 +1654,16 @@ return function(modules)
             return
         elseif event.type == "up" or (module.noteGestureActive() and (event.type == "enter" or event.type == "move")
             and event.button_flags and not (event.button_flags.left or event.button_flags.right or event.button_flags.middle)) then
-            if event.type ~= "up" and state.adjacentResize then
+            if event.type ~= "up" and (state.adjacentResize or (state.moveNewNote and state.dragging)) then
                 state.dragging, state.scalemode = false, false
                 grid.finishDragMeasurement()
                 session.finishNoteDrag()
             end
             module.cancelGridPreview()
             module.xypadpos.gestureActive = false
+            if state.moveNewNote then
+                state.moveNewNote, state.notemode = nil, false
+            end
             module.xypadpos.leftResize = nil
             module.xypadpos.edgeResize = nil
             hideAdjacentResize()
@@ -1830,8 +1838,10 @@ return function(modules)
                     if not module.xypadpos.dragging then
                         module.xypadpos.dragging = true
                         module.xypadpos.distanceblock = true
-                        state.x = xDirection ~= 0 and not state.scalemode and state.nx or val_x
-                        state.y = (geometry.foldedRows() or (yDirection ~= 0 and not state.scalemode)) and state.ny or val_y
+                        if not state.moveNewNote then
+                            state.x = xDirection ~= 0 and not state.scalemode and state.nx or val_x
+                            state.y = (geometry.foldedRows() or (yDirection ~= 0 and not state.scalemode)) and state.ny or val_y
+                        end
                     end
 
                     --disable distant block
@@ -1956,7 +1966,7 @@ return function(modules)
                         forceFullRefresh = forceFullRefresh or didDuplicate
                         if event.button_flags.left then updateNoteDragScroll(xDirection, yDirection, val_x, val_y) end
                     end
-                else
+                elseif not state.moveNewNote then
                     if module.xypadpos.x ~= math.floor(val_x) or module.xypadpos.y ~= math.floor(val_y) then
                         drawSelectionRectangle(math.floor(val_x), math.floor(val_y), input.modifier.keyShift)
                     end
@@ -2031,7 +2041,12 @@ return function(modules)
                         return module.handleMouse(event)
                     elseif hitGrid and event.type == "down" and event.button == "left" then
                         pianoGridClick(x, y, false)
-                        pianoGridClick(x, y, true)
+                        local drewNote = pianoGridClick(x, y, true)
+                        if state.moveNewNote and drewNote then
+                            state.notemode = true
+                            state.x, state.y, state.lastx = val_x, y, -1
+                            state.duplicate = false
+                        end
                     end
                 end
             end

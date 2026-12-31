@@ -950,29 +950,36 @@ do
     local host, input, stamping = modules.host, modules.input, modules.chordStamping
     local isPhraseMode, noteTarget = host.isPhraseMode, host.noteTarget
     local previousChord, previousLimit = stamping.chordPainter, stamping.chordPainterUpperNoteLimit
-    stamping.chordPainter, stamping.chordPainterUpperNoteLimit = {0, 4}, 61
     prefs.sortNewNotesMode = {value = 1}
+    prefs.dragNewNoteMode = {value = 1}
     song.instruments = {}
     modules.controls.currentInstrument = 0
 
+    local function useEmptyTarget(inPhrase)
+        local data = sequence(8)
+        data.visible_note_columns, data.max_note_columns = 2, 2
+        host.isPhraseMode = function() return inPhrase end
+        if inPhrase then
+            phrase, context.phrase, host.phraseContext = data, data, context
+            host.noteTarget = noteTarget
+        else
+            host.phraseContext = nil
+            song.selected_pattern, song.selected_pattern_track, song.selected_track = data, data, data
+            host.noteTarget = function() return targets.forSong(song) end
+        end
+        modules.grid.noteData = {}
+        return data
+    end
+
     for _, inPhrase in ipairs({true, false}) do
+        stamping.chordPainter, stamping.chordPainterUpperNoteLimit = {0, 4}, 61
+        prefs.dragNewNoteMode.value = 1
         input.setPenSubmode("normal")
         input.setNoteEditMode(inPhrase and "select" or "preview")
         input.pressPenButton()
         assert(input.penMode and not input.audioPreviewMode and not input.isChordPenMode())
         for _, submode in ipairs({"normal", "brush", "chord"}) do
-            local data = sequence(8)
-            data.visible_note_columns, data.max_note_columns = 2, 2
-            host.isPhraseMode = function() return inPhrase end
-            if inPhrase then
-                phrase, context.phrase = data, data
-                host.noteTarget = noteTarget
-            else
-                host.phraseContext = nil
-                song.selected_pattern, song.selected_pattern_track, song.selected_track = data, data, data
-                host.noteTarget = function() return targets.forSong(song) end
-            end
-            modules.grid.noteData = {}
+            local data = useEmptyTarget(inPhrase)
             assert(input.isBrushPenMode() == (submode == "brush"))
             assert(input.isChordPenMode() == (submode == "chord"))
             if submode == "brush" then
@@ -1013,6 +1020,49 @@ do
             input.pressPenButton()
         end
         assert(input.penMode and not input.isChordPenMode())
+
+        prefs.dragNewNoteMode.value = 2
+        prefs.setVelocityWhenDrawingNotes.value = true
+        local controls = modules.controls
+        local savedLength, savedVelocity = controls.currentNoteLength, controls.currentNoteVelocity
+        local savedPause = modules.session.pauseFollowPlayerWhileEditing
+        modules.session.pauseFollowPlayerWhileEditing = function() end
+        stamping.chordPainter, stamping.chordPainterUpperNoteLimit = {0, 2}, 72
+        for _, submode in ipairs({"normal", "chord"}) do
+            local data = useEmptyTarget(inPhrase)
+            input.setPenSubmode(submode)
+            controls.currentNoteLength, controls.currentNoteVelocity = 2, 64
+            local canvas = {{id = "canvas"}}
+            mouseEvent("down", 18, 64, canvas)
+            mouseEvent("up", 18, 64)
+            assert(data:line(2):note_column(1).note_value == 61 and data:line(4):note_column(1).note_value == 120)
+
+            data = useEmptyTarget(inPhrase)
+            mouseEvent("down", 18, 64, canvas)
+            mouseEvent("drag", 50, 64) -- A first drag event already moves from the original click.
+            assert(data:line(2):note_column(1).note_value == 121)
+            assert(data:line(4):note_column(1).note_value == 61)
+            mouseEvent("drag", 50, 54)
+            mouseEvent("up", 50, 54)
+            assert(data:line(4):note_column(1).note_value == 62)
+            assert(data:line(4):note_column(1).volume_string == "40")
+            assert(data:line(6):note_column(1).note_value == 120)
+            assert(data:line(4):note_column(2).note_value == (submode == "chord" and 64 or 121))
+            for _, moved in ipairs(modules.selection.noteSelection) do assert(moved.len == 2 and moved.vel == 64) end
+
+            local allocate = pattern.returnColumnWhenEnoughSpaceForNote
+            pattern.returnColumnWhenEnoughSpaceForNote = function() end
+            local selectedNote = modules.selection.noteSelection[1]
+            mouseEvent("down", 18, 64, canvas)
+            mouseEvent("drag", 98, 54)
+            mouseEvent("up", 98, 54)
+            assert(data:line(4):note_column(1).note_value == 62)
+            assert(modules.selection.noteSelection[1] == selectedNote and selectedNote.line == 4)
+            pattern.returnColumnWhenEnoughSpaceForNote = allocate
+        end
+        prefs.setVelocityWhenDrawingNotes.value = false
+        controls.currentNoteLength, controls.currentNoteVelocity = savedLength, savedVelocity
+        modules.session.pauseFollowPlayerWhileEditing = savedPause
     end
 
     stamping.chordPainter, stamping.chordPainterUpperNoteLimit = previousChord, previousLimit
@@ -1021,6 +1071,7 @@ do
     song.transport.edit_mode = true
     phrase, context.phrase = previousPhrase, previousPhrase
     modules.grid.noteData, modules.selection.noteSelection = previousNotes, previousSelection
+    prefs.dragNewNoteMode.value = 1
     input.setPenSubmode("normal")
 end
 
@@ -1192,6 +1243,8 @@ modules.grid.startDragMeasurement = function() end
 local redrawn
 modules.grid.redrawNotes = function(notes) redrawn = notes[1] end
 modules.session.editDraggedNotes = function(edit, ...) return edit(...) end
+prefs.dragNewNoteMode.value = 2
+assert(key("f1"))
 mouseEvent("down", 82, 75, hoverNote, {alt = true})
 mouseEvent("drag", 82, 64, nil, {alt = true})
 assert(delayed.line == 6 and delayed.dly == 16 and delayed.note == 60 and redrawn == nil)
@@ -1201,6 +1254,8 @@ local delayedOff = phrase:line(8):note_column(delayed.column)
 assert(delayedOff.note_value == 120 and delayedOff.delay_string == "20")
 mouseEvent("up", 78, 64, nil, {alt = true})
 assert(not modules.mouse.xypadpos.leftResize)
+prefs.dragNewNoteMode.value = 1
+assert(key("f2"))
 
 -- A stationary pointer outside the grid scrolls one step per timer tick.
 local scrollTimer

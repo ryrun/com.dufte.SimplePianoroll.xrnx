@@ -41,6 +41,7 @@ local function checkStartup(enableExtras, buildInfo, autoReload, savedPreference
     assert(tool.preferences.noNotePreviewDuringSongPlayback.value
         == (savedPreferences and savedPreferences.noNotePreviewDuringSongPlayback == true or false))
     assert(tool.preferences.resizeNotesFromLeftEdge.value == false)
+    assert(tool.preferences.dragNewNoteMode.value == (savedPreferences and savedPreferences.dragNewNoteMode or 1))
     assert(tool.preferences.scaleHighlightingMethod.value == (expectedMethod or 1))
     assert(tool.preferences.manualScale.value == (expectedScale or 2))
     assert(menus["Pattern Editor:Edit with Simple Pianoroll ..."])
@@ -62,6 +63,7 @@ checkStartup(false, "Dev · Build date: 2026-11-30 18:42 UTC, Commit: a123456", 
 checkStartup(false, "Beta · Build date: 2026-11-30 18:42 UTC, Commit: a123456", nil)
 checkStartup(false, "Stable", nil)
 checkStartup(false, "Stable", nil, {noNotePreviewDuringSongPlayback = true})
+checkStartup(false, "Stable", nil, {dragNewNoteMode = 2})
 checkStartup(false, "", nil)
 checkStartup(false, "Stable", nil, {scaleHighlightingType = 4}, 2, 2)
 checkStartup(false, "Stable", nil, {scaleHighlightingType = 5}, 3, 2)

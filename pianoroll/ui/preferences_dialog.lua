@@ -929,6 +929,15 @@ return function(modules)
                                     text = "Enable Invisible Lasso selection",
                                 },
                             },
+                            auxiliaryUi.vbp:horizontal_aligner {
+                                width = "100%",
+                                mode = "justify",
+                                auxiliaryUi.vbp:text {text = "Drag after drawing notes:", width = "50%"},
+                                auxiliaryUi.vbp:popup {
+                                    width = "50%", items = {"Resize", "Move"}, bind = preferences.dragNewNoteMode,
+                                    tooltip = "Choose how the current drag edits newly drawn notes in Pen and Chord modes",
+                                },
+                            },
                             auxiliaryUi.vbp:row {
                                 auxiliaryUi.vbp:checkbox {
                                     bind = preferences.resetNoteSizeOnNoteDraw,
