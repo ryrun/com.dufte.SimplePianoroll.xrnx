@@ -309,7 +309,7 @@ return function(modules)
         return position
     end
 
-    local function resizeFromLeft(drag, pointerLine, minGridStep)
+    local function leftResizeDelta(drag, pointerLine, minGridStep)
         local movement = math.floor((pointerLine - drag.pointerLine) * 0x100 + 0.5)
         local start = drag.start + movement
         if movement ~= 0 then
@@ -321,12 +321,13 @@ return function(modules)
                 start = geometry.snapDown(start + step / 2, step)
             end
         end
-        local delta = start - drag.start - drag.applied
-        if delta ~= 0 and session.editDraggedNotes(editor.resizeSelectedNoteStarts, delta) then
-            drag.applied = drag.applied + delta
-            return true
-        end
-        return false
+        return start - drag.start - drag.applied
+    end
+
+    local function shouldMoveFromResize(state, pointerRow)
+        if state.scaling or state.distanceblock then return false end
+        local startRow = math.floor(state.y)
+        return startRow > math.floor(pointerRow + 0.5) or startRow < math.floor(pointerRow - 0.5)
     end
 
     local function boundaryOf(note, edge, delayVisible)
@@ -1840,7 +1841,9 @@ return function(modules)
                         module.xypadpos.distanceblock = true
                         if not state.moveNewNote then
                             state.x = xDirection ~= 0 and not state.scalemode and state.nx or val_x
-                            state.y = (geometry.foldedRows() or (yDirection ~= 0 and not state.scalemode)) and state.ny or val_y
+                            if not state.leftResize then
+                                state.y = (geometry.foldedRows() or (yDirection ~= 0 and not state.scalemode)) and state.ny or val_y
+                            end
                         end
                     end
 
@@ -1867,9 +1870,20 @@ return function(modules)
                     end
                     if linked then
                         quickRefresh = resizedNeighbors ~= nil
-                    elseif module.xypadpos.leftResize then
-                        module.xypadpos.mouseCursor = "resize_horizontal"
-                        quickRefresh = resizeFromLeft(module.xypadpos.leftResize, val_x + geometry.stepOffset, minGridStep)
+                    elseif state.leftResize then
+                        state.mouseCursor = "resize_horizontal"
+                        local drag = state.leftResize
+                        local delta = leftResizeDelta(drag, val_x + geometry.stepOffset, minGridStep)
+                        if delta ~= 0 then
+                            quickRefresh = session.editDraggedNotes(editor.resizeSelectedNoteStarts, delta)
+                            if quickRefresh then
+                                drag.applied = drag.applied + delta
+                                state.scaling = true
+                            end
+                        elseif shouldMoveFromResize(state, val_y) then
+                            state.scalemode, state.leftResize, state.edgeResize = false, nil, nil
+                            state.x = val_x
+                        end
                     elseif module.xypadpos.scalemode then
                         if module.xypadpos.wasnewnote then
                             module.xypadpos.mouseCursor = "pencil"
@@ -1927,12 +1941,8 @@ return function(modules)
                                     module.xypadpos.scaling = true
                                     module.xypadpos.resetscale = false
                                 end
-                            elseif not module.xypadpos.scaling then
-                                if math.floor(module.xypadpos.y) - math.floor(val_y + 0.5) > 0 then
-                                    module.xypadpos.scalemode = false
-                                elseif math.floor(module.xypadpos.y) - math.floor(val_y - 0.5) < 0 then
-                                    module.xypadpos.scalemode = false
-                                end
+                            elseif shouldMoveFromResize(state, val_y) then
+                                state.scalemode = false
                             end
                             --set velocity while drawing feature
                             if preferences.setVelocityWhenDrawingNotes.value and module.xypadpos.wasnewnote and not module.xypadpos.resetscale then
@@ -2028,7 +2038,8 @@ return function(modules)
                             state.edgePointer = val_x + geometry.stepOffset
                         end
                         if forceScaling == "left" then
-                            module.xypadpos.leftResize = {
+                            state.y = val_y
+                            state.leftResize = {
                                 pointerLine = val_x + geometry.stepOffset,
                                 start = (clickedNote.line - 1) * 0x100 + clickedNote.dly,
                                 length = clickedNote.len,

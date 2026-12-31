@@ -1204,7 +1204,7 @@ pattern.writeNote(song, duplicateBlocker)
 assert(not action("duplicate_selected_notes"))
 assert(modules.selection.noteSelection[1] == original)
 
--- A left grip keeps its direction, and a small Alt-drag crosses a line without moving Note-Off.
+-- A small left-edge Alt-drag crosses a line without moving Note-Off, then stays in resize mode.
 prefs.resizeNotesFromLeftEdge, prefs.snapToGridSize = {value = false}, {value = 0}
 prefs.addNoteColumnsIfNeeded.value = true
 phrase.delay_column_visible = true
@@ -1246,16 +1246,43 @@ modules.session.editDraggedNotes = function(edit, ...) return edit(...) end
 prefs.dragNewNoteMode.value = 2
 assert(key("f1"))
 mouseEvent("down", 82, 75, hoverNote, {alt = true})
-mouseEvent("drag", 82, 64, nil, {alt = true})
+mouseEvent("drag", 82, 75, nil, {alt = true})
 assert(delayed.line == 6 and delayed.dly == 16 and delayed.note == 60 and redrawn == nil)
-mouseEvent("drag", 78, 64, nil, {alt = true})
+mouseEvent("drag", 78, 75, nil, {alt = true})
 assert(redrawn == delayed and delayed.line == 5 and delayed.dly == 208 and delayed.len == 3)
 local delayedOff = phrase:line(8):note_column(delayed.column)
 assert(delayedOff.note_value == 120 and delayedOff.delay_string == "20")
+mouseEvent("drag", 78, 64, nil, {alt = true})
+assert(delayed.note == 60 and views.pianorollColumns.cursor == "resize_horizontal")
 mouseEvent("up", 78, 64, nil, {alt = true})
 assert(not modules.mouse.xypadpos.leftResize)
 prefs.dragNewNoteMode.value = 1
 assert(key("f2"))
+
+-- A vertical left-edge drag moves the note in either direction without changing its length or delays.
+do
+    local originalPhrase = phrase
+    local originalNotes, originalSelection = modules.grid.noteData, modules.selection.noteSelection
+    for _, direction in ipairs({-1, 1}) do
+        phrase = sequence(8)
+        phrase.delay_column_visible, context.phrase = true, phrase
+        local dragged = note(1, 4, 64, 0)
+        dragged.idx = "first"
+        pattern.writeNote(song, dragged)
+        modules.grid.noteData, modules.selection.noteSelection = {first = dragged}, {dragged}
+        views.first.origin.x, views.first.width = 49, 32
+        local y = 35 - 11 * direction
+        mouseEvent("down", 50, 35, hoverNote)
+        mouseEvent("drag", 50, y)
+        assert(views.pianorollColumns.cursor == "move" and dragged.note == 64 + direction and dragged.line == 4)
+        mouseEvent("drag", 66, y)
+        assert(dragged.line == 5 and dragged.len == 2 and dragged.dly == 16 and dragged.end_dly == 32)
+        assert(phrase:line(5):note_column(dragged.column).note_value == 64 + direction)
+        mouseEvent("up", 66, y)
+    end
+    phrase, context.phrase = originalPhrase, originalPhrase
+    modules.grid.noteData, modules.selection.noteSelection = originalNotes, originalSelection
+end
 
 -- A stationary pointer outside the grid scrolls one step per timer tick.
 local scrollTimer

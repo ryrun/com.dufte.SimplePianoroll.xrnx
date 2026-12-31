@@ -18,9 +18,10 @@ sequencer tracks.
 - Enable **Resize notes from the left edge**. In Single Pattern, Song Sequence
   and a pattern phrase, drag the start of one note and of a selection. The end
   of each note should stay in place as the starts move, including a delayed
-  Note-Off when Alt-dragging across a line with Delay visible. Try vertical
-  movement during the drag, short notes, a clipped left edge and a blocked
-  destination. Check Undo and Redo in Renoise, then turn the preference off
+  Note-Off when Alt-dragging across a line with Delay visible. Drag vertically
+  from the edge before resizing to move the note. After resizing, verify that
+  a vertical drag stays in resize mode. Try short notes, a clipped left edge
+  and a blocked destination. Check Undo and Redo in Renoise, then turn the preference off
   and confirm the left side moves notes again while the right edge still resizes.
 - Build a pattern with note delays, delayed Note-Offs, Cut and Retrigger
   commands, a muted column, and overlapping notes. Scroll or zoom to force a
