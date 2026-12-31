@@ -411,17 +411,12 @@ return function(modules)
                                     "Random"
                                 },
                             }),
-                            noteTool("valuebox", {
+                            dialog.noteLengthControl {
                                 id = "arp_notelen",
-                                tooltip = "Note length for the arp",
+                                tooltip = "Note length for the arp. Right-click for presets.",
                                 width = "50%",
-                                steps = { 1, 2 },
-                                min = 1,
-                                max = 512,
                                 value = controls.currentNoteLength,
-                                tonumber = controls.parseNoteLength,
-                                tostring = controls.formatNoteLength,
-                            }),
+                            },
                         },
                         noteTool("button", {
                             text = "Apply",

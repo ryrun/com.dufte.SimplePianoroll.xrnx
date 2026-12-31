@@ -764,10 +764,10 @@ return function(modules)
             local lpb = host.noteTarget().lpb
             local skipX = geometry.computeAlignedGridSkipX()
             if lpb > 0 and skipX > 0 then
-                dialog.vbw["gridresolution"].text = "1/" .. tostring(lpb * 4 / skipX)
+                local resolution = controls.formatMusicalLength(skipX, lpb)
+                dialog.vbw["gridresolution"].text = resolution
                 dialog.vbw["gridresolutiontooltip"].tooltip =
-                    string.format("Grid resolution: 1/%d\n", lpb * 4 / skipX) ..
-                    string.format("Zoom: %.2fx", 1 / preferences.gridXZoom.value)
+                    string.format("Grid resolution: %s\nZoom: %.2fx", resolution, 1 / preferences.gridXZoom.value)
             end
         end
     end

@@ -439,15 +439,15 @@ local vb = setmetatable({}, {__index = function(_, kind)
         })
     end
 end})
-local window, menu
+local window, menu, menuAnchor
 modules.host.manifest = {property = function(_, name)
     assert(name == "Version")
     return {value = "test"}
 end}
 modules.host.app = {
-    show_menu = function(_, owner, entries)
+    show_menu = function(_, owner, entries, anchor)
         assert(owner == window)
-        menu = entries
+        menu, menuAnchor = entries, anchor
     end,
     show_status = function(_, message) status = message end,
     show_custom_dialog = function(_, title, view, handler)
@@ -465,7 +465,8 @@ local modeRow, options, group, scope, actions = unpack(window.view.children)
 local mode = modeRow.children[1]
 local steps, range, octave, transpose, length, scale, key = unpack(options.children)
 local rows = group.children[1].children
-local stepField, rangeField, lengthField = steps.children[2], range.children[2], length.children[2]
+local stepField, rangeField, lengthMenu = steps.children[2], range.children[2], length.children[2]
+local lengthField = lengthMenu.children[1]
 local transposeField = transpose.children[2]
 local scaleButton, keyField = scale.children[2], key.children[2]
 local randomGroup, generateGroup = unpack(actions.children)
@@ -487,6 +488,7 @@ assert(transposeField.tonumber("-12") == -12 and transposeField.tonumber("+12") 
 assert(transposeField.tonumber("-13") == nil and transposeField.tonumber("+13") == nil)
 assert(transposeField.tonumber("2.5") == nil and transposeField.tostring(2) == "+2")
 assert(lengthField.value == 3 and lengthField.tonumber("1/16") == 2 and lengthField.tostring(2) == "1/16")
+assert(lengthField.tostring(32) == "Bar")
 assert(scaleButton.text == modules.music.manualScaleNames[2] .. " ▾" and keyField.value == 2)
 assert(scope.text:find("current phrase", 1, true))
 stepField.value = 9
@@ -557,7 +559,10 @@ assert(generationCount == 3 and generated.octaveRange == 4)
 assert(firstKnob.children[3].text == "2.0000 V")
 octave.children[2].value = 3
 assert(generationCount == 4 and generated.rootOctave == 3)
-lengthField.value = 2
+assert(lengthMenu.mouse_events[2] == "up")
+assert(lengthMenu.mouse_handler({type = "up", button = "right"}) == nil)
+assert(menuAnchor == nil and menu[3].name == "1/16" and not menu[3].selected)
+menu[3].invoke()
 assert(generationCount == 5 and generated.stepLength == 2)
 loop.value = false
 assert(generationCount == 6 and not generated.loop)

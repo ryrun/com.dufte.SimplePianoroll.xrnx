@@ -17,6 +17,8 @@ return function(modules)
     local displayedLengthLPB
     local displayedLengthMode
     local refreshingLengthFields = false
+    local barLabel = "Bar"
+    local noteLengthPresets = {barLabel, "1/2", "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T", "1/64"}
 
     local function lengthLPB()
         local target = host.noteTarget()
@@ -29,11 +31,9 @@ return function(modules)
         return value == 1
     end
 
-    function module.formatNoteLength(lines)
-        if preferences.noteLengthDisplay.value == 1 then return tostring(lines) end
-        local lpb = lengthLPB()
-        if not lpb then return tostring(lines) end
+    function module.formatMusicalLength(lines, lpb)
         local wholeNote = 4 * lpb
+        if lines == wholeNote then return barLabel end
         local divisor, remainder = wholeNote, lines
         while remainder ~= 0 do
             divisor, remainder = remainder, divisor % remainder
@@ -49,11 +49,17 @@ return function(modules)
         return string.format("%d/%d", numerator, denominator)
     end
 
-    function module.parseNoteLength(text)
+    function module.formatNoteLength(lines)
+        if preferences.noteLengthDisplay.value == 1 then return tostring(lines) end
         local lpb = lengthLPB()
+        return lpb and module.formatMusicalLength(lines, lpb) or tostring(lines)
+    end
+
+    local function parseNoteLength(text, lpb)
         local lines = tonumber(text)
         if lpb then
             local unit = text:match("^%s*(%a+)%s*$")
+            unit = unit and unit:lower()
             local numerator, denominator, suffix = text:match("^%s*(%d+)%s*/%s*(%d+)([.DdTt]?)%s*$")
             if unit == "bar" then
                 lines = 4 * lpb
@@ -72,6 +78,58 @@ return function(modules)
             end
         end
         if lines and lines >= 1 and lines <= 512 and lines % 1 == 0 then return lines end
+    end
+
+    function module.parseNoteLength(text)
+        return parseNoteLength(text, lengthLPB())
+    end
+
+    function module.noteLengthField(vb, properties, getWindow, createField)
+        local width = properties.width
+        properties.width = width and "100%"
+        properties.min, properties.max, properties.steps = 1, 512, {1, 2}
+        properties.tonumber = module.parseNoteLength
+        properties.tostring = module.formatNoteLength
+        local field = (createField or vb.valuebox)(vb, properties)
+
+        local function editableTarget()
+            if field.active ~= false and field.visible ~= false and host.canEditNotes() then
+                return host.noteTarget()
+            end
+        end
+
+        return vb:row {
+            width = width,
+            mouse_events = {"down", "up"},
+            mouse_handler = function(event)
+                if event.button ~= "right" then return event end
+                local window = getWindow()
+                local target = window and window.visible and editableTarget()
+                if not target then return event end
+                -- Consume the press so Renoise doesn't step the value. Open on release so it doesn't dismiss the menu.
+                if event.type ~= "up" then return end
+
+                local entries = {}
+                for _, name in ipairs(noteLengthPresets) do
+                    local lines = parseNoteLength(name, target.lpb)
+                    if lines and lines <= target.numberOfLines then
+                        entries[#entries + 1] = {
+                            name = name,
+                            selected = field.value == lines,
+                            invoke = function()
+                                local current = window.visible and editableTarget()
+                                if current and current.lpb == target.lpb and lines <= current.numberOfLines then
+                                    field.value = lines
+                                end
+                            end,
+                        }
+                    end
+                end
+                if #entries == 0 then return event end
+                host.app:show_menu(window, entries)
+            end,
+            field,
+        }
     end
 
     function module.setNoteLengthFromField(lines)

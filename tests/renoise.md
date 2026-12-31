@@ -76,6 +76,13 @@ sequencer tracks.
   column and use **Paste with Cur. Sample**. Try a paste beyond the last
   line and check that the phrase and selection survive. Open a Phrase Script
   and check that the Tool Panel is disabled.
+- Right-click **Len**, the Quick Arp length and **Step Length** in a song and
+  in a pattern phrase with a different LPB. Check the menu opens on release
+  and stays open for selection. Check the current value is marked
+  and that fractional line lengths and presets longer than the pattern or
+  phrase are omitted. Select a length with notes selected, apply Quick Arp,
+  and change Step Length with Live Generate on. Verify that left-click,
+  dragging and manual entry still work and that read-only targets have no menu.
 - With the Piano Roll open, edit and delete notes directly in the Renoise
   Pattern Editor. Undo and redo there and check that the raster reflects the
   live pattern. Move a selected note to another column in the same row and

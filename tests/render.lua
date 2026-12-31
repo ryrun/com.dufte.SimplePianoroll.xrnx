@@ -50,6 +50,7 @@ local function testRedraw()
     modules.geometry.noteValue2GridRowOffset = rowForNote
     require("pianoroll.ui.dialog")(modules)
     require("pianoroll.selection")(modules)
+    require("pianoroll.ui.controls")(modules)
     require("pianoroll.ui.grid")(modules)
     require("pianoroll.music")(modules)
     local notes = {
@@ -273,8 +274,10 @@ local function testRedraw()
     views.canvas.width = 1024
     views.canvas.update = function() end
     views.gridresolution, views.gridresolutiontooltip = {}, {}
+    states.updateGridCanvas = true
     grid.fillPianoRoll(true)
     assert(prefs.gridXZoom.value == 4 and geometry.stepOffset == 0)
+    assert(views.gridresolution.text == "1/4" and views.gridresolutiontooltip.tooltip == "Grid resolution: 1/4\nZoom: 0.25x")
     assert(modules.dialog.stepSlider.value == 0 and modules.dialog.stepSlider.pagestep == 256)
 
     modules.host.song.selected_pattern.number_of_lines = 64

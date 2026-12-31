@@ -355,6 +355,12 @@ return function(modules)
         return registerControl(kind, properties, supportsPhrase and "notes" or "pattern")
     end
 
+    function module.noteLengthControl(properties)
+        return modules.controls.noteLengthField(module.vb, properties,
+            function() return module.windowObj end,
+            function(_, field) return module.noteControl("valuebox", field, true) end)
+    end
+
     function module.songControl(kind, properties, supportsPhrase)
         return registerControl(kind, properties, supportsPhrase and "transport" or "song")
     end

@@ -201,17 +201,12 @@ return function(modules)
                 dialog.vb:text {
                     text = "Len",
                 },
-                dialog.noteControl("valuebox", {
+                dialog.noteLengthControl {
                     id = "note_len",
-                    tooltip = "Note length",
-                    steps = { 1, 2 },
-                    min = 1,
-                    max = 512,
+                    tooltip = "Note length. Right-click for presets.",
                     value = controls.currentNoteLength,
                     notifier = controls.setNoteLengthFromField,
-                    tonumber = controls.parseNoteLength,
-                    tostring = controls.formatNoteLength,
-                }, true),
+                },
                 dialog.vb:row {
                     spacing = -3,
                     dialog.noteControl("button", {

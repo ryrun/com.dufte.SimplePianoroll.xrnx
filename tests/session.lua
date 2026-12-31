@@ -209,11 +209,15 @@ local views = {
     notepreview = {}, toolpanelbtn = {}, ghosttracks = {}, ghosttrackmirror = {}, solo = {}, mute = {},
     key_state = {}, k1 = {active = false}, k2 = {active = false},
 }
-local anonymousControls = {}
+local anonymousControls, lengthMenus = {}, {}
 local vb = setmetatable({}, {__index = function(_, kind)
     return function(_, properties)
         if properties.active == nil then properties.active = true end
         if properties.id then views[properties.id] = properties end
+        local child = properties[1]
+        if properties.mouse_handler and child and (child.id == "note_len" or child.id == "arp_notelen") then
+            lengthMenus[child.id] = properties.mouse_handler
+        end
         if kind == "button" and not properties.id and properties.tooltip then
             anonymousControls[properties.tooltip] = properties
         end
@@ -490,6 +494,7 @@ assert(views.ins.tooltip == "Snare [01] - Synth")
 assert(views.note_len.active and views.note_len.tonumber("beat") == 7)
 local arpLength = views.arp_notelen.value
 assert(views.note_len.tostring(2) == "2" and views.arp_notelen.tostring(3) == "3")
+assert(views.note_len.tostring(28) == "28")
 preferences.noteLengthDisplay.value = 2
 refreshNoteControls()
 assert(views.note_len.tostring(2) == "1/14")
@@ -502,10 +507,29 @@ for _, field in ipairs({views.note_len, views.arp_notelen}) do
     assert(field.tostring(1) == "1/16T" and field.tostring(3) == "1/8")
     assert(field.tostring(2) == "1/8T" and field.tonumber("1/8T") == 2)
     assert(field.tonumber("1/8") == 3 and field.tonumber("1/16") == nil)
+    assert(field.tostring(24) == "Bar" and field.tonumber("Bar") == 24 and field.tonumber("1/1") == 24)
     assert(field.tonumber("bar") == 24 and field.tonumber(" 5 ") == 5)
     assert(field.tonumber("1/0") == nil and field.tonumber("513") == nil)
 end
 assert(views.arp_notelen.value == arpLength)
+local lengthMenu
+local leftClick = {type = "down", button = "left"}
+local rightPress, rightRelease = {type = "down", button = "right"}, {type = "up", button = "right"}
+modules.host.app.show_menu = function(_, owner, entries)
+    assert(owner == dialog.windowObj)
+    lengthMenu = entries
+end
+assert(lengthMenus.note_len(leftClick) == leftClick and lengthMenu == nil)
+assert(lengthMenus.note_len(rightPress) == nil and lengthMenu == nil)
+assert(lengthMenus.note_len(rightRelease) == nil)
+for index, name in ipairs({"1/2", "1/4", "1/8", "1/8T", "1/16T"}) do
+    assert(lengthMenu[index].name == name)
+end
+assert(#lengthMenu == 5 and lengthMenu[4].selected)
+assert(lengthMenus.arp_notelen(rightRelease) == nil)
+lengthMenu[5].invoke()
+assert(views.arp_notelen.value == 1 and views.note_len.value == 2)
+views.arp_notelen.value = arpLength
 phraseA.lpb = 7
 phraseA.lpb_observable:notify()
 refreshNoteControls()
@@ -692,6 +716,9 @@ assert(views.trackcolor.text == "Lead" and views.ins.items[1] == "Synth")
 assert(views.instrument_editor.active)
 assert(not views.note_vel.active and not views.note_pan.active and not views.note_dly.active)
 assert(not undo.active and not views.arp_mode.active and not views.arp_notelen.active)
+lengthMenu = nil
+assert(lengthMenus.note_len(rightRelease) == rightRelease and lengthMenus.arp_notelen(rightRelease) == rightRelease)
+assert(lengthMenu == nil)
 assert(not views.tool_panel_paste_current.active)
 undo.notifier()
 assert(undoCalls == 2)
@@ -733,11 +760,14 @@ assert(modules.controls.currentInstrument == 0 and song.selected_instrument_inde
 song.transport.lpb = 4
 song.transport.lpb_observable:notify()
 assert(states.refreshControls)
+assert(lengthMenus.note_len(rightRelease) == nil)
+assert(#lengthMenu == 5 and lengthMenu[1].name == "Bar" and lengthMenu[5].name == "1/16")
 for _, field in ipairs({views.note_len, views.arp_notelen}) do
     assert(field.tostring(1) == "1/16" and field.tostring(2) == "1/8" and field.tostring(3) == "1/8D")
     assert(field.tostring(5) == "5/16" and field.tonumber("1/8.") == 3)
     assert(field.tonumber("1/8D") == 3 and field.tonumber("1/8d") == 3)
     assert(field.tonumber("3/16") == 3 and field.tonumber("1/16T") == nil)
+    assert(field.tostring(16) == "Bar")
 end
 views.pianoKeys = {}
 views.gridresolution, views.gridresolutiontooltip = {}, {}

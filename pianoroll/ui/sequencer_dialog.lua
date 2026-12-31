@@ -325,15 +325,14 @@ return function(modules)
                         generateIfLive()
                     end,
                 }),
-                labelled("Step Length", vb:valuebox {
-                    min = 1, max = 512, steps = {1, 2}, value = settings.stepLength, width = 80,
-                    tonumber = controls.parseNoteLength,
-                    tostring = controls.formatNoteLength,
+                labelled("Step Length", controls.noteLengthField(vb, {
+                    value = settings.stepLength, width = 80,
+                    tooltip = "Step length. Right-click for presets.",
                     notifier = function(value)
                         settings.stepLength = value
                         generateIfLive()
                     end,
-                }),
+                }, function() return dialogs.sequencerObj end)),
                 labelled("Scale", scaleButton),
                 labelled("Key", keySelector),
             },
